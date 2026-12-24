@@ -1,38 +1,70 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   /usr/share/backgrounds/monarchy/monarchy-wallpaper.svg
-  Monarchy minimalist workstation wallpaper: charcoal-obsidian radial
-  vignette, fine hairline frame, and a barely-there crown watermark.
+  Monarchy Christendom wallpaper: warm iron-gall radial vignette,
+  illuminated-manuscript double hairline border with corner crosslets, and a
+  faint gold-line watermark of the imperial arched cross-crown (Reichskrone
+  type) above a Globus Cruciger, inscribed CHRISTUS REGNAT.
   Applied by ~/.xinitrc with: feh (no-fehbg, bg-fill)
 -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1920 1080">
   <defs>
     <radialGradient id="vignette" cx="50%" cy="46%" r="78%" fx="50%" fy="46%">
-      <stop offset="0%" stop-color="#181A1F"/>
-      <stop offset="55%" stop-color="#141519"/>
-      <stop offset="100%" stop-color="#0E0F12"/>
+      <stop offset="0%" stop-color="#1A1714"/>
+      <stop offset="55%" stop-color="#141210"/>
+      <stop offset="100%" stop-color="#0D0C0B"/>
     </radialGradient>
-    <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
-      <path d="M80 0H0V80" fill="none" stroke="#ECEBE6" stroke-width="1" opacity="0.018"/>
-    </pattern>
+
+    <!-- Cross pattee: arms narrow at the centre, flaring to the tips -->
+    <path id="pattee" d="M-6 -7 L-17 -24 L0 -20 L17 -24 L6 -7 L24 -17 L20 0 L24 17 L6 7 L17 24 L0 20 L-17 24 L-6 7 L-24 17 L-20 0 L-24 -17 Z"/>
+
+    <!-- Imperial arched cross-crown, frontal view -->
+    <g id="crown" fill="none" stroke="#C6A14A" stroke-linejoin="miter">
+      <!-- Circlet plates: left side, tall front plate, right side -->
+      <path d="M-156 34 L-160 112 L-58 112 L-56 34 Z"/>
+      <path d="M56 34 L58 112 L160 112 L156 34 Z"/>
+      <path d="M-52 -18 L-54 112 L54 112 L52 -18 Z"/>
+      <!-- Plate rims -->
+      <path d="M-157 46 H-56 M-52 -6 H52 M56 46 H157"/>
+      <path d="M-159 100 H-57 M-54 100 H54 M57 100 H159"/>
+      <!-- Enamel roundels on the side plates, quatrefoil on the front plate -->
+      <circle cx="-107" cy="73" r="13"/>
+      <circle cx="107" cy="73" r="13"/>
+      <path d="M0 52 C6 60 12 66 20 73 C12 80 6 86 0 94 C-6 86 -12 80 -20 73 C-12 66 -6 60 0 52 Z"/>
+      <!-- Single high arch (Bugel) from the front plate to the back -->
+      <path d="M-24 -18 C-26 -92 -20 -140 0 -140 C20 -140 26 -92 24 -18"/>
+      <path d="M-13 -18 C-14 -84 -11 -128 0 -128 C11 -128 14 -84 13 -18"/>
+      <!-- Cross pattee finial on the arch -->
+      <use href="#pattee" xlink:href="#pattee" transform="translate(0 -166)"/>
+    </g>
+
+    <!-- Globus Cruciger: orb with equatorial and meridian bands, Cross pattee -->
+    <g id="orb" fill="none" stroke="#C6A14A">
+      <circle cx="0" cy="0" r="62"/>
+      <ellipse cx="0" cy="0" rx="62" ry="16"/>
+      <ellipse cx="0" cy="0" rx="17" ry="62"/>
+      <path d="M0 -62 V-70"/>
+      <use href="#pattee" xlink:href="#pattee" transform="translate(0 -94) scale(0.85)"/>
+    </g>
   </defs>
 
   <rect width="1920" height="1080" fill="url(#vignette)"/>
-  <rect width="1920" height="1080" fill="url(#grid)"/>
 
-  <!-- Hairline architectural frame with corner ticks -->
-  <g fill="none" stroke="#C5A059" stroke-width="1" opacity="0.07">
-    <rect x="40.5" y="40.5" width="1839" height="999"/>
-    <path d="M40 64V40h24M1856 40h24v24M1880 1016v24h-24M64 1040H40v-24"/>
+  <!-- Illuminated-manuscript double hairline border with corner crosslets -->
+  <g fill="none" stroke="#C6A14A" stroke-width="1" opacity="0.09">
+    <rect x="36.5" y="36.5" width="1847" height="1007"/>
+    <rect x="46.5" y="46.5" width="1827" height="987"/>
+    <path d="M68 58 V82 M56 70 H80 M1852 58 V82 M1840 70 H1864 M68 998 V1022 M56 1010 H80 M1852 998 V1022 M1840 1010 H1864"/>
   </g>
 
-  <!-- Crown watermark, ~3.5% opacity -->
-  <g transform="translate(960 540)" fill="none" stroke="#C5A059" stroke-width="3"
-     stroke-linejoin="miter" opacity="0.035">
-    <path d="M-150 70 L-170 -70 L-85 -10 L0 -100 L85 -10 L170 -70 L150 70 Z"/>
-    <path d="M-150 92 H150"/>
-    <circle cx="-170" cy="-82" r="7"/>
-    <circle cx="0" cy="-112" r="7"/>
-    <circle cx="170" cy="-82" r="7"/>
+  <!-- Regalia watermark, ~5.5% opacity -->
+  <g transform="translate(960 520)" stroke-width="3" opacity="0.055">
+    <use href="#crown" xlink:href="#crown" transform="translate(0 -128)"/>
+    <use href="#orb" xlink:href="#orb" transform="translate(0 118)"/>
   </g>
+
+  <!-- Inscription in widely tracked roman capitals, ~7% opacity -->
+  <text x="960" y="872" text-anchor="middle" fill="#C6A14A" opacity="0.07"
+        font-family="Liberation Serif, 'DejaVu Serif', serif" font-size="26"
+        letter-spacing="14">CHRISTUS REGNAT</text>
 </svg>

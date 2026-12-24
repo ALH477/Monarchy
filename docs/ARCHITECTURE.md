@@ -109,7 +109,11 @@ daemons, or declarative abstraction:
 - **First-boot wizard (`scripts/monarchy-setup.sh`):** Writes clean quoted
   `KEY="value"` files to `/etc/monarchy/monarchy.conf` and
   `/etc/monarchy/firewall.conf`, validated with `monarchy-confcheck`.
-- **Openbox + Crown Bar (`desktop/`):** Flat executive obsidian /
-  champagne-gold theme, left-aligned geometric `CIML` controls, 30px `tint2` top bar,
+- **Openbox + Crown Bar (`desktop/`):** Flat Christendom heraldic theme
+  (Sable surfaces, Or gold-leaf accents, Gules only for critical states), left-aligned geometric `CIML` controls, 30px `tint2` top bar,
   `Super+Space` `monarchy-launcher` (`rofi` with `dmenu` fallback),
   `libinput` touchpad config, and ACPI backlight/audio/lid handler.
+  The palette follows the heraldic tinctures of Christendom (*Sable*,
+  *Or*, *Gules*, *Argent*, *Azure*); the wallpaper carries a faint
+  *Reichskrone*-style arched cross-crown with Cross Pattee finial above a
+  *Globus Cruciger*. See [desktop/README.md](../desktop/README.md).

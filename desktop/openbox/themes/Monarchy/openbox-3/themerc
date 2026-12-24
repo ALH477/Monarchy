@@ -1,14 +1,14 @@
-# Monarchy Openbox 3 Theme -- Executive Obsidian & Brushed Champagne Gold
+# Monarchy Openbox 3 Theme -- Christendom heraldic tinctures
 # Palette:
-#   Canvas          #111214
-#   Surface         #17181B   (bars, titlebars, panels)
-#   Inactive title  #131417
-#   Elevated/Hover  #1F2126
-#   Hairline        #2A2D34
-#   Champagne Gold  #C5A059 / #D6B676 (highlight)
-#   Primary text    #ECEBE6
-#   Muted ash       #8D9099
-#   Crimson         #A63A3A   (close hover / urgent only)
+#   Sable canvas    #121110
+#   Sable surface   #181614   (bars, titlebars, panels)
+#   Sable inactive  #141210
+#   Sable elevated  #211E1B
+#   Sable hairline  #2E2A24
+#   Or (gold leaf)  #C6A14A / #DEC073 (highlight)
+#   Argent (vellum) #EFE9DC
+#   Scriptorium ash #9B9283
+#   Gules (wax seal) #8E2424   (close hover / urgent only)
 
 # --- Geometry ---
 border.width: 1
@@ -21,101 +21,101 @@ menu.overlap.x: -1
 menu.overlap.y: 0
 
 # --- Window Borders ---
-window.active.border.color: #C5A059
-window.inactive.border.color: #2A2D34
-window.active.client.color: #111214
-window.inactive.client.color: #111214
+window.active.border.color: #C6A14A
+window.inactive.border.color: #2E2A24
+window.active.client.color: #121110
+window.inactive.client.color: #121110
 
 # --- Titlebars ---
 window.active.title.bg: flat solid
-window.active.title.bg.color: #17181B
-window.active.title.separator.color: #17181B
+window.active.title.bg.color: #181614
+window.active.title.separator.color: #181614
 window.active.label.bg: parentrelative
-window.active.label.text.color: #ECEBE6
+window.active.label.text.color: #EFE9DC
 window.label.text.justify: left
 
 window.inactive.title.bg: flat solid
-window.inactive.title.bg.color: #131417
-window.inactive.title.separator.color: #131417
+window.inactive.title.bg.color: #141210
+window.inactive.title.separator.color: #141210
 window.inactive.label.bg: parentrelative
-window.inactive.label.text.color: #8D9099
+window.inactive.label.text.color: #9B9283
 
 # --- Geometric Left-Aligned Window Buttons (11x11 masks) ---
 window.active.button.unpressed.bg: parentrelative
-window.active.button.unpressed.image.color: #8D9099
+window.active.button.unpressed.image.color: #9B9283
 
 window.active.button.hover.bg: flat solid
-window.active.button.hover.bg.color: #1F2126
-window.active.button.hover.image.color: #D6B676
+window.active.button.hover.bg.color: #211E1B
+window.active.button.hover.image.color: #DEC073
 
 window.active.button.pressed.bg: flat solid
-window.active.button.pressed.bg.color: #2A2D34
-window.active.button.pressed.image.color: #D6B676
+window.active.button.pressed.bg.color: #2E2A24
+window.active.button.pressed.image.color: #DEC073
 
 window.active.button.toggled.unpressed.bg: parentrelative
-window.active.button.toggled.unpressed.image.color: #C5A059
+window.active.button.toggled.unpressed.image.color: #C6A14A
 window.active.button.toggled.hover.bg: flat solid
-window.active.button.toggled.hover.bg.color: #1F2126
-window.active.button.toggled.hover.image.color: #D6B676
+window.active.button.toggled.hover.bg.color: #211E1B
+window.active.button.toggled.hover.image.color: #DEC073
 window.active.button.toggled.pressed.bg: flat solid
-window.active.button.toggled.pressed.bg.color: #2A2D34
-window.active.button.toggled.pressed.image.color: #D6B676
+window.active.button.toggled.pressed.bg.color: #2E2A24
+window.active.button.toggled.pressed.image.color: #DEC073
 
 window.active.button.disabled.bg: parentrelative
-window.active.button.disabled.image.color: #3A3E47
+window.active.button.disabled.image.color: #3D3831
 
-# Close button: restrained crimson on hover/press
+# Close button: restrained Gules on hover/press
 window.active.button.close.unpressed.bg: parentrelative
-window.active.button.close.unpressed.image.color: #8D9099
+window.active.button.close.unpressed.image.color: #9B9283
 window.active.button.close.hover.bg: flat solid
-window.active.button.close.hover.bg.color: #A63A3A
-window.active.button.close.hover.image.color: #ECEBE6
+window.active.button.close.hover.bg.color: #8E2424
+window.active.button.close.hover.image.color: #EFE9DC
 window.active.button.close.pressed.bg: flat solid
-window.active.button.close.pressed.bg.color: #8A2F2F
-window.active.button.close.pressed.image.color: #ECEBE6
+window.active.button.close.pressed.bg.color: #741D1D
+window.active.button.close.pressed.image.color: #EFE9DC
 
 window.inactive.button.unpressed.bg: parentrelative
-window.inactive.button.unpressed.image.color: #4B4E56
+window.inactive.button.unpressed.image.color: #565046
 window.inactive.button.hover.bg: flat solid
-window.inactive.button.hover.bg.color: #1F2126
-window.inactive.button.hover.image.color: #8D9099
+window.inactive.button.hover.bg.color: #211E1B
+window.inactive.button.hover.image.color: #9B9283
 window.inactive.button.pressed.bg: flat solid
-window.inactive.button.pressed.bg.color: #2A2D34
-window.inactive.button.pressed.image.color: #ECEBE6
+window.inactive.button.pressed.bg.color: #2E2A24
+window.inactive.button.pressed.image.color: #EFE9DC
 window.inactive.button.disabled.bg: parentrelative
-window.inactive.button.disabled.image.color: #33363D
+window.inactive.button.disabled.image.color: #35312B
 
 # --- Menus ---
 menu.border.width: 1
-menu.border.color: #2A2D34
+menu.border.color: #2E2A24
 menu.separator.width: 1
 menu.separator.padding.width: 10
 menu.separator.padding.height: 5
-menu.separator.color: #2A2D34
+menu.separator.color: #2E2A24
 
 menu.title.bg: flat solid
-menu.title.bg.color: #17181B
-menu.title.text.color: #8D9099
+menu.title.bg.color: #181614
+menu.title.text.color: #9B9283
 menu.title.text.justify: left
 
 menu.items.bg: flat solid
-menu.items.bg.color: #17181B
-menu.items.text.color: #ECEBE6
-menu.items.disabled.text.color: #5C5F68
+menu.items.bg.color: #181614
+menu.items.text.color: #EFE9DC
+menu.items.disabled.text.color: #6B6459
 
 menu.items.active.bg: flat solid
-menu.items.active.bg.color: #1F2126
-menu.items.active.text.color: #D6B676
-menu.items.active.disabled.text.color: #5C5F68
+menu.items.active.bg.color: #211E1B
+menu.items.active.text.color: #DEC073
+menu.items.active.disabled.text.color: #6B6459
 
 # --- On-Screen Display (Alt+Tab / Workspace Switch) ---
 osd.border.width: 1
-osd.border.color: #2A2D34
+osd.border.color: #2E2A24
 osd.bg: flat solid
-osd.bg.color: #17181B
+osd.bg.color: #181614
 osd.label.bg: parentrelative
-osd.label.text.color: #ECEBE6
+osd.label.text.color: #EFE9DC
 osd.hilight.bg: flat solid
-osd.hilight.bg.color: #1F2126
+osd.hilight.bg.color: #211E1B
 osd.unhilight.bg: flat solid
-osd.unhilight.bg.color: #17181B
+osd.unhilight.bg.color: #181614

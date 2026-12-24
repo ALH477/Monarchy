@@ -2,8 +2,8 @@
 # Installed by: monarchy desktop install
 #
 # Started from ~/.xinitrc only when dunst is installed.
-# Obsidian surface, hairline border, champagne-gold accent for normal
-# notifications and restrained crimson for critical ones.
+# Sable surface, hairline border, Or (gold leaf) accent for normal
+# notifications and restrained Gules for critical ones.
 
 [global]
     monitor = 0
@@ -30,7 +30,7 @@
     horizontal_padding = 12
     text_icon_padding = 12
     frame_width = 1
-    frame_color = "#2A2D34"
+    frame_color = "#2E2A24"
     separator_color = frame
     gap_size = 6
     corner_radius = 0
@@ -65,22 +65,22 @@
     mouse_right_click = close_all
 
 [urgency_low]
-    background = "#17181B"
-    foreground = "#8D9099"
-    frame_color = "#2A2D34"
-    highlight = "#C5A059"
+    background = "#181614"
+    foreground = "#9B9283"
+    frame_color = "#2E2A24"
+    highlight = "#C6A14A"
     timeout = 5
 
 [urgency_normal]
-    background = "#17181B"
-    foreground = "#ECEBE6"
-    frame_color = "#C5A059"
-    highlight = "#C5A059"
+    background = "#181614"
+    foreground = "#EFE9DC"
+    frame_color = "#C6A14A"
+    highlight = "#C6A14A"
     timeout = 8
 
 [urgency_critical]
-    background = "#17181B"
-    foreground = "#ECEBE6"
-    frame_color = "#A63A3A"
-    highlight = "#A63A3A"
+    background = "#181614"
+    foreground = "#EFE9DC"
+    frame_color = "#8E2424"
+    highlight = "#8E2424"
     timeout = 0

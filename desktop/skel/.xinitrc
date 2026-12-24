@@ -13,7 +13,7 @@ MONARCHY_WALLPAPER="/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
 if command -v feh >/dev/null 2>&1 && [ -r "$MONARCHY_WALLPAPER" ]; then
   feh --no-fehbg --bg-fill "$MONARCHY_WALLPAPER"
 elif command -v xsetroot >/dev/null 2>&1; then
-  xsetroot -solid "#111214"
+  xsetroot -solid "#121110"
 fi
 if command -v xsetroot >/dev/null 2>&1; then
   xsetroot -cursor_name left_ptr

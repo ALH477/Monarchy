@@ -1,15 +1,15 @@
 ! ~/.Xresources -- Monarchy X11 font, HiDPI, and terminal defaults
 !
 ! Updated cleanly by: monarchy display scale <1|1.25|1.5|2>
-! Executive Obsidian & Brushed Champagne Gold palette:
-!   Canvas          #111214
-!   Surface         #17181B
-!   Elevated        #1F2126
-!   Hairline        #2A2D34
-!   Champagne Gold  #C5A059 / #D6B676
-!   Primary text    #ECEBE6
-!   Muted ash       #8D9099
-!   Crimson         #A63A3A
+! Christendom heraldic tinctures (dark workstation register):
+!   Sable canvas    #121110
+!   Sable surface   #181614
+!   Sable elevated  #211E1B
+!   Sable hairline  #2E2A24
+!   Or (gold leaf)  #C6A14A / #DEC073
+!   Argent (vellum) #EFE9DC
+!   Scriptorium ash #9B9283
+!   Gules (wax seal) #8E2424
 
 ! --- HiDPI & Font Rendering ---
 Xft.dpi:        96
@@ -20,34 +20,34 @@ Xft.rgba:       rgb
 Xft.lcdfilter:  lcddefault
 
 ! --- Shared Terminal Palette ---
-*.background:   #111214
-*.foreground:   #ECEBE6
-*.cursorColor:  #C5A059
+*.background:   #121110
+*.foreground:   #EFE9DC
+*.cursorColor:  #C6A14A
 
-! Black / Obsidian
-*.color0:       #17181B
-*.color8:       #5C5F68
-! Red / Crimson
-*.color1:       #A63A3A
+! Black / Sable
+*.color0:       #181614
+*.color8:       #6B6459
+! Red / Gules
+*.color1:       #8E2424
 *.color9:       #C4554F
 ! Green / Sage
 *.color2:       #7D9A6A
 *.color10:      #98B585
-! Yellow / Champagne Gold
-*.color3:       #C5A059
-*.color11:      #D6B676
-! Blue / Slate
-*.color4:       #6B85A3
-*.color12:      #8AA3BF
+! Yellow / Or
+*.color3:       #C6A14A
+*.color11:      #DEC073
+! Blue / Azure (lapis)
+*.color4:       #3B6291
+*.color12:      #6E90BC
 ! Magenta / Dusty Plum
 *.color5:       #9A7089
 *.color13:      #B68DA4
 ! Cyan / Muted Teal
 *.color6:       #6A9A93
 *.color14:      #88B5AE
-! White / Off-white
-*.color7:       #C9C8C2
-*.color15:      #ECEBE6
+! White / Argent
+*.color7:       #CFC8B8
+*.color15:      #EFE9DC
 
 ! --- xterm ---
 xterm*termName:          xterm-256color

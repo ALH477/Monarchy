@@ -3,58 +3,67 @@
 Monarchy's X11 desktop aims for macOS-level daily ease of use without leaving
 Slackware behind: plain-text configs, zero systemd, zero hidden daemon sprawl,
 and a visual identity that is unmistakably Monarchy rather than a generic
-traffic-light clone. The look is a restrained, professional workstation:
-layered charcoal-obsidian surfaces with brushed champagne-gold accents used
-sparingly.
+traffic-light clone. The look is a restrained, professional
+workstation grounded in the historical heraldry of Christendom: layered
+Sable (iron-gall / choir oak) surfaces with Or (burnished gold leaf) accents used sparingly.
 
 ## Visual Identity
 
-Executive Obsidian & Brushed Champagne Gold:
+Christendom heraldic tinctures (dark workstation register):
 
-| Role | Hex | Usage |
-|---|---|---|
-| Canvas | `#111214` | Desktop fallback color, terminal background |
-| Surface | `#17181B` | Crown Bar, titlebars, menus, launcher, notifications, GTK headerbars |
-| Inactive title | `#131417` | Inactive window titlebars |
-| Elevated / Hover | `#1F2126` | Hover states, selected launcher row, Alt+Tab highlight |
-| Hairline / Divider | `#2A2D34` | 1px borders, Crown Bar bottom edge, inactive window borders |
-| Champagne Gold | `#C5A059` / `#D6B676` | 1px active window border, 2px active-task underline, focus cues |
-| Primary text | `#ECEBE6` | Active titles, menus, terminal foreground |
-| Muted ash | `#8D9099` | Inactive text, window buttons at rest, placeholders |
-| Crimson | `#A63A3A` | Close button hover/press, urgent tasks, critical notifications |
+| Tincture | Role | Hex | Usage |
+|---|---|---|---|
+| Sable (iron-gall / choir oak) | Canvas | `#121110` | Desktop fallback color, terminal background |
+| Sable | Surface | `#181614` | Crown Bar, titlebars, menus, launcher, notifications, GTK headerbars |
+| Sable | Inactive title | `#141210` | Inactive window titlebars |
+| Sable | Elevated / Hover | `#211E1B` | Hover states, selected launcher row, Alt+Tab highlight |
+| Sable | Hairline / Divider | `#2E2A24` | 1px borders, Crown Bar bottom edge, inactive window borders |
+| Or (burnished gold leaf) | Accent | `#C6A14A` / `#DEC073` | 1px active window border, 2px active-task underline, focus cues |
+| Argent (vellum parchment) | Primary text | `#EFE9DC` | Active titles, menus, terminal foreground |
+| Argent | Scriptorium ash | `#9B9283` | Inactive text, window buttons at rest, placeholders |
+| Gules (royal wax seal vermilion) | Critical | `#8E2424` | Close button hover/press, urgent tasks, critical notifications |
+| Azure (ultramarine / lapis lazuli) | Informational | `#3B6291` / `#2C4A70` | Subtle link accent in GTK3 and terminal blue |
 
 The `corona.exsc` and `imperium.exsc` screensavers keep their original
-royal-gold/crimson palette; the desktop uses the calmer executive calibration.
+royal-gold/crimson palette; the desktop uses the calmer heraldic calibration.
 
-- **Crown Bar (`tint2`):** 30px `#17181B` top panel with a 1px `#2A2D34`
-  bottom hairline, left `MONARCHY` launcher trigger, quiet muted-ash task
-  titles, a 2px champagne-gold underline on the active task (no filled boxes),
+- **Crown Bar (`tint2`):** 30px `#181614` top panel with a 1px `#2E2A24`
+  bottom hairline, left `✠ MONARCHY` launcher trigger (the Maltese cross
+  `U+2720` falls back to DejaVu Sans, which ships it), quiet scriptorium-ash task
+  titles, a 2px Or underline on the active task (no filled boxes),
   and right monospace battery/clock telemetry (`%a %b %d   %H:%M`).
-- **Monarchy Openbox Theme:** Flat `#17181B` active / `#131417` inactive
-  titlebars with generous padding, crisp 1px gold active borders, 11x11
-  geometric `CIML` controls (muted at rest, champagne on hover, crimson on
-  close hover), and a clean Alt+Tab OSD on `#17181B` with an elevated
-  `#1F2126` highlight.
+- **Monarchy Openbox Theme:** Flat `#181614` active / `#141210` inactive
+  titlebars with generous padding, crisp 1px Or active borders, 11x11
+  geometric `CIML` controls (muted at rest, gold on hover, Gules on
+  close hover), and a clean Alt+Tab OSD on `#181614` with an elevated
+  `#211E1B` highlight.
 - **Unified Launcher (`monarchy-launcher`):** `Super+Space` opens a centered
-  560px Spotlight-style `rofi` modal (falling back automatically to `dmenu`)
-  with both Monarchy system actions and desktop applications.
+  560px Spotlight-style `rofi` modal with a `✠ Monarchy` prompt (falling
+  back automatically to `dmenu`) with both Monarchy system actions and desktop applications.
 - **Fonts (`desktop/fontconfig/99-monarchy-fonts.conf`):** Antialiasing,
-  slight hinting, RGB subpixel order, `lcddefault` LCD filter; sans prefers
+  slight hinting, RGB subpixel order, `lcddefault` LCD filter; serif prefers
+  EB Garamond, Liberation Serif, DejaVu Serif; sans prefers
   Inter, Liberation Sans, DejaVu Sans; monospace prefers JetBrains Mono,
-  Liberation Mono, DejaVu Sans Mono. Inter and JetBrains Mono are optional;
+  Liberation Mono, DejaVu Sans Mono. EB Garamond, Inter and JetBrains Mono
+  are optional;
   Slackware's stock Liberation/DejaVu fonts are the fallbacks.
 - **GTK3 / GTK2 (`desktop/gtk/`):** GTK3 uses Adwaita-dark plus
   `gtk.css` overrides (headerbars, selections, focus rings, thin scrollbars);
   legacy GTK2 apps get matching colors from `~/.gtkrc-2.0`.
 - **Notifications (`desktop/dunst/dunstrc`):** Top-right popups 36px below the
-  Crown Bar, `#17181B` with a 1px border (champagne gold for normal,
-  crimson for critical), Sans 10, 12px padding. `~/.xinitrc` starts `dunst`
+  Crown Bar, `#181614` with a 1px border (Or for normal,
+  Gules for critical), Sans 10, 12px padding. `~/.xinitrc` starts `dunst`
   only if it is installed.
 - **Wallpaper (`desktop/wallpaper/monarchy-wallpaper.svg`):** 1920x1080
-  charcoal-obsidian radial vignette, ultra-fine grid, hairline frame, and a
-  ~3.5% opacity crown watermark. `~/.xinitrc` applies it with
-  `feh --no-fehbg --bg-fill` when `feh` and the file are present, otherwise
-  falls back to `xsetroot -solid "#111214"`.
+  warm iron-gall radial vignette (`#1A1714` center to `#0D0C0B` edges), an
+  illuminated-manuscript double hairline border with small corner crosslets
+  (~9% opacity), and a ~5.5% opacity gold-line watermark of the imperial
+  arched cross-crown (*Reichskrone* type: banded circlet with a taller front
+  plate, single high arch, Cross Pattee finial) above a *Globus Cruciger*
+  (orb with equatorial and meridian bands, Cross Pattee), inscribed
+  `CHRISTUS REGNAT` in tracked roman capitals (~7% opacity). `~/.xinitrc`
+  applies it with `feh --no-fehbg --bg-fill` when `feh` and the file are
+  present, otherwise falls back to `xsetroot -solid "#121110"`.
 
 ## Keyboard Shortcuts
 

@@ -2,7 +2,7 @@
 # Installed by: monarchy desktop install
 #
 # Uses the plain GTK2 style properties (no theme engine required) so legacy
-# GTK2 apps match the obsidian / champagne-gold desktop.
+# GTK2 apps match the Sable / Or Christendom desktop.
 
 gtk-font-name = "Sans 10"
 gtk-button-images = 0
@@ -11,29 +11,29 @@ gtk-enable-animations = 0
 gtk-cursor-theme-name = "Adwaita"
 
 style "monarchy-gtk2" {
-  fg[NORMAL]      = "#ECEBE6"
-  fg[ACTIVE]      = "#ECEBE6"
-  fg[PRELIGHT]    = "#ECEBE6"
-  fg[SELECTED]    = "#ECEBE6"
-  fg[INSENSITIVE] = "#8D9099"
+  fg[NORMAL]      = "#EFE9DC"
+  fg[ACTIVE]      = "#EFE9DC"
+  fg[PRELIGHT]    = "#EFE9DC"
+  fg[SELECTED]    = "#EFE9DC"
+  fg[INSENSITIVE] = "#9B9283"
 
-  bg[NORMAL]      = "#17181B"
-  bg[ACTIVE]      = "#1F2126"
-  bg[PRELIGHT]    = "#1F2126"
-  bg[SELECTED]    = "#2A2D34"
-  bg[INSENSITIVE] = "#17181B"
+  bg[NORMAL]      = "#181614"
+  bg[ACTIVE]      = "#211E1B"
+  bg[PRELIGHT]    = "#211E1B"
+  bg[SELECTED]    = "#2E2A24"
+  bg[INSENSITIVE] = "#181614"
 
-  text[NORMAL]      = "#ECEBE6"
-  text[ACTIVE]      = "#ECEBE6"
-  text[PRELIGHT]    = "#ECEBE6"
-  text[SELECTED]    = "#ECEBE6"
-  text[INSENSITIVE] = "#8D9099"
+  text[NORMAL]      = "#EFE9DC"
+  text[ACTIVE]      = "#EFE9DC"
+  text[PRELIGHT]    = "#EFE9DC"
+  text[SELECTED]    = "#EFE9DC"
+  text[INSENSITIVE] = "#9B9283"
 
-  base[NORMAL]      = "#111214"
-  base[ACTIVE]      = "#1F2126"
-  base[PRELIGHT]    = "#1F2126"
-  base[SELECTED]    = "#2A2D34"
-  base[INSENSITIVE] = "#17181B"
+  base[NORMAL]      = "#121110"
+  base[ACTIVE]      = "#211E1B"
+  base[PRELIGHT]    = "#211E1B"
+  base[SELECTED]    = "#2E2A24"
+  base[INSENSITIVE] = "#181614"
 }
 
 class "GtkWidget" style "monarchy-gtk2"

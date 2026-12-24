@@ -1,18 +1,18 @@
 /* ~/.config/rofi/monarchy.rasi -- Monarchy Spotlight-style launcher
- * Centered 560px modal on an obsidian surface with hairline border and
- * champagne-gold focus cues used sparingly.
+ * Centered 560px modal on a Sable surface with hairline border and
+ * Or (gold leaf) focus cues used sparingly.
  */
 
 * {
-    canvas:         #111214;
-    surface:        #17181B;
-    elevated:       #1F2126;
-    hairline:       #2A2D34;
-    gold:           #C5A059;
-    gold-bright:    #D6B676;
-    crimson:        #A63A3A;
-    text:           #ECEBE6;
-    muted:          #8D9099;
+    canvas:         #121110;
+    surface:        #181614;
+    elevated:       #211E1B;
+    hairline:       #2E2A24;
+    gold:           #C6A14A;
+    gold-bright:    #DEC073;
+    crimson:        #8E2424;
+    text:           #EFE9DC;
+    muted:          #9B9283;
 
     background-color: transparent;
     text-color:       @text;

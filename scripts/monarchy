@@ -147,7 +147,7 @@ cmd_status() {
   dpi="$(read_xft_dpi "${HOME:-/root}/.Xresources")"
   scale_desc="$(scale_for_dpi "$dpi")"
 
-  printf 'Monarchy System Status\n'
+  printf 'Monarchy Linux — Christus Regnat\n'
   printf '  Hostname:    %s\n' "$host"
   printf '  Kernel:      %s\n' "$kern"
   printf '  Firewall:    %s\n' "$fw_state"

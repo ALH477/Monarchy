@@ -3,19 +3,20 @@
  * Installed by: monarchy desktop install
  *
  * Layered on top of Adwaita-dark so GTK apps (browsers, file pickers,
- * Thunar, dialogs) match the Openbox desktop: layered charcoal-obsidian
- * surfaces, hairline #2A2D34 dividers, and champagne gold used sparingly.
+ * Thunar, dialogs) match the Openbox desktop: layered Sable surfaces,
+ * hairline #2E2A24 dividers, and Or (gold leaf) used sparingly.
  */
 
-@define-color monarchy_canvas    #111214;
-@define-color monarchy_surface   #17181B;
-@define-color monarchy_elevated  #1F2126;
-@define-color monarchy_hairline  #2A2D34;
-@define-color monarchy_gold      #C5A059;
-@define-color monarchy_gold_hi   #D6B676;
-@define-color monarchy_text      #ECEBE6;
-@define-color monarchy_muted     #8D9099;
-@define-color monarchy_crimson   #A63A3A;
+@define-color monarchy_canvas    #121110;
+@define-color monarchy_surface   #181614;
+@define-color monarchy_elevated  #211E1B;
+@define-color monarchy_hairline  #2E2A24;
+@define-color monarchy_gold      #C6A14A;
+@define-color monarchy_gold_hi   #DEC073;
+@define-color monarchy_text      #EFE9DC;
+@define-color monarchy_muted     #9B9283;
+@define-color monarchy_gules     #8E2424;
+@define-color monarchy_azure     #3B6291;
 
 /* Adwaita named colors (GTK 3.20+) */
 @define-color theme_bg_color            @monarchy_canvas;
@@ -35,7 +36,7 @@ dialog,
   color: @monarchy_text;
 }
 
-/* Header bars: flat obsidian surface with a hairline bottom divider */
+/* Header bars: flat Sable surface with a hairline bottom divider */
 headerbar,
 .titlebar {
   background-color: @monarchy_surface;
@@ -49,7 +50,7 @@ headerbar,
 
 headerbar:backdrop,
 .titlebar:backdrop {
-  background-color: #131417;
+  background-color: #141210;
   color: @monarchy_muted;
 }
 
@@ -73,8 +74,8 @@ button {
 }
 
 button:hover {
-  background-color: #262930;
-  border-color: #363A43;
+  background-color: #2A2723;
+  border-color: #3B362F;
 }
 
 button:active,
@@ -107,7 +108,7 @@ entry:focus {
   box-shadow: none;
 }
 
-/* Selections: elevated surface with a champagne-gold text cue, no loud fill */
+/* Selections: elevated surface with a Or (gold leaf) text cue, no loud fill */
 selection,
 *:selected,
 *:selected:focus {
@@ -190,7 +191,7 @@ scrollbar slider {
 }
 
 scrollbar slider:hover {
-  background-color: #3A3E47;
+  background-color: #3D3831;
 }
 
 scrollbar slider:active {
@@ -234,5 +235,12 @@ radio:checked {
 /* Destructive actions */
 button.destructive-action {
   color: @monarchy_text;
-  border-color: @monarchy_crimson;
+  border-color: @monarchy_gules;
+}
+
+/* Links: subtle Azure (lapis) informational accent */
+link,
+link label,
+*:link {
+  color: @monarchy_azure;
 }
