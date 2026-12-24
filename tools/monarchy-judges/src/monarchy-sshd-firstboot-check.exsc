@@ -1,0 +1,568 @@
+// tools/monarchy-judges/src/monarchy-sshd-firstboot-check.exsc
+// Pure-Exsecutor judge strictly for /etc/ssh/sshd_config.d/50-monarchy-firstboot.conf.
+// Allows PasswordAuthentication yes ONLY alongside PermitRootLogin no and
+// PermitEmptyPasswords no; forbids all other directives.
+// SPDX-License-Identifier: BSD-2-Clause
+
+structura FbSeen {
+    kline: acies<u32, 9>
+}
+
+functio fb_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio fb_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio fb_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio fb_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio fb_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio fb_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + fb_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio fb_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = fb_puts(s, "monarchy-sshd-firstboot-check: line ");
+    w = w + fb_putnum(s, line);
+    si col gt 0 {
+        w = w + fb_puts(s, ", column ");
+        w = w + fb_putnum(s, col);
+    }
+    w = w + fb_puts(s, ": ");
+    w = w + fb_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio fb_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+// Parse non-negative integer in buf[a..b), no leading zeros (except "0"), max 999999999.
+// Returns 1000000000 on invalid.
+functio fb_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis v: mensura = 0;
+    per i in a..b {
+        si fb_digit(buf[i]) eq 0 { redde 1000000000; }
+        v = v * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde v;
+}
+
+
+functio fb_key_char(c: u8) -> u8 {
+    si fb_alpha(c) eq 1 { redde 1; }
+    si fb_digit(c) eq 1 { redde 1; }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio fb_is_root(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a] ne 114 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 111 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    redde 1;
+}
+
+functio fb_valid_user(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    firma n: mensura = b - a;
+    si n eq 0 { redde 0; }
+    si n gt 32 { redde 0; }
+    si fb_is_root(buf, a, n) eq 1 { redde 0; }
+    firma c0: u8 = buf[a];
+    mutabilis ok0: u8 = 0;
+    si c0 ge 97 { si c0 le 122 { ok0 = 1; } }
+    si c0 eq 95 { ok0 = 1; }
+    si ok0 eq 0 { redde 0; }
+    per i in (a + 1)..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si c ge 97 { si c le 122 { ok = 1; } }
+        si c ge 48 { si c le 57 { ok = 1; } }
+        si c eq 95 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    redde 1;
+}
+
+functio fb_valid_yesno(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 3 {
+        si buf[a] eq 121 { si buf[a + 1] eq 101 { si buf[a + 2] eq 115 { redde 1; } } }
+    }
+    si n eq 2 {
+        si buf[a] eq 110 { si buf[a + 1] eq 111 { redde 1; } }
+    }
+    redde 0;
+}
+
+// Match "UsePAM" (6 bytes)
+functio fbk_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 85 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 101 { redde 0; }
+    si buf[a + 3] ne 80 { redde 0; }
+    si buf[a + 4] ne 65 { redde 0; }
+    si buf[a + 5] ne 77 { redde 0; }
+    redde 1;
+}
+
+// Match "AllowUsers" (10 bytes)
+functio fbk_eq_6(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 65 { redde 0; }
+    si buf[a + 1] ne 108 { redde 0; }
+    si buf[a + 2] ne 108 { redde 0; }
+    si buf[a + 3] ne 111 { redde 0; }
+    si buf[a + 4] ne 119 { redde 0; }
+    si buf[a + 5] ne 85 { redde 0; }
+    si buf[a + 6] ne 115 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 114 { redde 0; }
+    si buf[a + 9] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "AllowGroups" (11 bytes)
+functio fbk_eq_7(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 11 { redde 0; }
+    si buf[a + 0] ne 65 { redde 0; }
+    si buf[a + 1] ne 108 { redde 0; }
+    si buf[a + 2] ne 108 { redde 0; }
+    si buf[a + 3] ne 111 { redde 0; }
+    si buf[a + 4] ne 119 { redde 0; }
+    si buf[a + 5] ne 71 { redde 0; }
+    si buf[a + 6] ne 114 { redde 0; }
+    si buf[a + 7] ne 111 { redde 0; }
+    si buf[a + 8] ne 117 { redde 0; }
+    si buf[a + 9] ne 112 { redde 0; }
+    si buf[a + 10] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "MaxAuthTries" (12 bytes)
+functio fbk_eq_5(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 12 { redde 0; }
+    si buf[a + 0] ne 77 { redde 0; }
+    si buf[a + 1] ne 97 { redde 0; }
+    si buf[a + 2] ne 120 { redde 0; }
+    si buf[a + 3] ne 65 { redde 0; }
+    si buf[a + 4] ne 117 { redde 0; }
+    si buf[a + 5] ne 116 { redde 0; }
+    si buf[a + 6] ne 104 { redde 0; }
+    si buf[a + 7] ne 84 { redde 0; }
+    si buf[a + 8] ne 114 { redde 0; }
+    si buf[a + 9] ne 105 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "PermitRootLogin" (15 bytes)
+functio fbk_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 15 { redde 0; }
+    si buf[a + 0] ne 80 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 109 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 116 { redde 0; }
+    si buf[a + 6] ne 82 { redde 0; }
+    si buf[a + 7] ne 111 { redde 0; }
+    si buf[a + 8] ne 111 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 76 { redde 0; }
+    si buf[a + 11] ne 111 { redde 0; }
+    si buf[a + 12] ne 103 { redde 0; }
+    si buf[a + 13] ne 105 { redde 0; }
+    si buf[a + 14] ne 110 { redde 0; }
+    redde 1;
+}
+
+// Match "PermitEmptyPasswords" (20 bytes)
+functio fbk_eq_3(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 20 { redde 0; }
+    si buf[a + 0] ne 80 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 109 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 116 { redde 0; }
+    si buf[a + 6] ne 69 { redde 0; }
+    si buf[a + 7] ne 109 { redde 0; }
+    si buf[a + 8] ne 112 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 121 { redde 0; }
+    si buf[a + 11] ne 80 { redde 0; }
+    si buf[a + 12] ne 97 { redde 0; }
+    si buf[a + 13] ne 115 { redde 0; }
+    si buf[a + 14] ne 115 { redde 0; }
+    si buf[a + 15] ne 119 { redde 0; }
+    si buf[a + 16] ne 111 { redde 0; }
+    si buf[a + 17] ne 114 { redde 0; }
+    si buf[a + 18] ne 100 { redde 0; }
+    si buf[a + 19] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "PubkeyAuthentication" (20 bytes)
+functio fbk_eq_8(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 20 { redde 0; }
+    si buf[a + 0] ne 80 { redde 0; }
+    si buf[a + 1] ne 117 { redde 0; }
+    si buf[a + 2] ne 98 { redde 0; }
+    si buf[a + 3] ne 107 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 121 { redde 0; }
+    si buf[a + 6] ne 65 { redde 0; }
+    si buf[a + 7] ne 117 { redde 0; }
+    si buf[a + 8] ne 116 { redde 0; }
+    si buf[a + 9] ne 104 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 116 { redde 0; }
+    si buf[a + 13] ne 105 { redde 0; }
+    si buf[a + 14] ne 99 { redde 0; }
+    si buf[a + 15] ne 97 { redde 0; }
+    si buf[a + 16] ne 116 { redde 0; }
+    si buf[a + 17] ne 105 { redde 0; }
+    si buf[a + 18] ne 111 { redde 0; }
+    si buf[a + 19] ne 110 { redde 0; }
+    redde 1;
+}
+
+// Match "PasswordAuthentication" (22 bytes)
+functio fbk_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 22 { redde 0; }
+    si buf[a + 0] ne 80 { redde 0; }
+    si buf[a + 1] ne 97 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 115 { redde 0; }
+    si buf[a + 4] ne 119 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 114 { redde 0; }
+    si buf[a + 7] ne 100 { redde 0; }
+    si buf[a + 8] ne 65 { redde 0; }
+    si buf[a + 9] ne 117 { redde 0; }
+    si buf[a + 10] ne 116 { redde 0; }
+    si buf[a + 11] ne 104 { redde 0; }
+    si buf[a + 12] ne 101 { redde 0; }
+    si buf[a + 13] ne 110 { redde 0; }
+    si buf[a + 14] ne 116 { redde 0; }
+    si buf[a + 15] ne 105 { redde 0; }
+    si buf[a + 16] ne 99 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 116 { redde 0; }
+    si buf[a + 19] ne 105 { redde 0; }
+    si buf[a + 20] ne 111 { redde 0; }
+    si buf[a + 21] ne 110 { redde 0; }
+    redde 1;
+}
+
+// Match "KbdInteractiveAuthentication" (28 bytes)
+functio fbk_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 28 { redde 0; }
+    si buf[a + 0] ne 75 { redde 0; }
+    si buf[a + 1] ne 98 { redde 0; }
+    si buf[a + 2] ne 100 { redde 0; }
+    si buf[a + 3] ne 73 { redde 0; }
+    si buf[a + 4] ne 110 { redde 0; }
+    si buf[a + 5] ne 116 { redde 0; }
+    si buf[a + 6] ne 101 { redde 0; }
+    si buf[a + 7] ne 114 { redde 0; }
+    si buf[a + 8] ne 97 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 116 { redde 0; }
+    si buf[a + 11] ne 105 { redde 0; }
+    si buf[a + 12] ne 118 { redde 0; }
+    si buf[a + 13] ne 101 { redde 0; }
+    si buf[a + 14] ne 65 { redde 0; }
+    si buf[a + 15] ne 117 { redde 0; }
+    si buf[a + 16] ne 116 { redde 0; }
+    si buf[a + 17] ne 104 { redde 0; }
+    si buf[a + 18] ne 101 { redde 0; }
+    si buf[a + 19] ne 110 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 105 { redde 0; }
+    si buf[a + 22] ne 99 { redde 0; }
+    si buf[a + 23] ne 97 { redde 0; }
+    si buf[a + 24] ne 116 { redde 0; }
+    si buf[a + 25] ne 105 { redde 0; }
+    si buf[a + 26] ne 111 { redde 0; }
+    si buf[a + 27] ne 110 { redde 0; }
+    redde 1;
+}
+
+functio fb_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 6 {
+        si fbk_eq_4(buf, a, n) eq 1 { redde 4; }
+        redde 255;
+    }
+    si n eq 10 {
+        si fbk_eq_6(buf, a, n) eq 1 { redde 6; }
+        redde 255;
+    }
+    si n eq 11 {
+        si fbk_eq_7(buf, a, n) eq 1 { redde 7; }
+        redde 255;
+    }
+    si n eq 12 {
+        si fbk_eq_5(buf, a, n) eq 1 { redde 5; }
+        redde 255;
+    }
+    si n eq 15 {
+        si fbk_eq_2(buf, a, n) eq 1 { redde 2; }
+        redde 255;
+    }
+    si n eq 20 {
+        si fbk_eq_3(buf, a, n) eq 1 { redde 3; }
+        si fbk_eq_8(buf, a, n) eq 1 { redde 8; }
+        redde 255;
+    }
+    si n eq 22 {
+        si fbk_eq_0(buf, a, n) eq 1 { redde 0; }
+        redde 255;
+    }
+    si n eq 28 {
+        si fbk_eq_1(buf, a, n) eq 1 { redde 1; }
+        redde 255;
+    }
+    redde 255;
+}
+// Match "yes" (3 bytes)
+functio fb_eq_yes(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 3 { redde 0; }
+    si buf[a + 0] ne 121 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    redde 1;
+}
+// Match "no" (2 bytes)
+functio fb_eq_no(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 2 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    redde 1;
+}
+
+functio fb_skip_wsp(buf: acies<u8, 65536>, p0: mensura, eol: mensura) -> mensura {
+    mutabilis p: mensura = p0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si fb_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    redde p;
+}
+
+functio fb_next_tok(buf: acies<u8, 65536>, p0: mensura, eol: mensura) -> mensura {
+    mutabilis p: mensura = p0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si fb_wsp(buf[p]) eq 1 { go = 0; } aliter { p = p + 1; } }
+    }
+    redde p;
+}
+
+functio fb_check_line(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, seen: &mutabilis FbSeen) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis p: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    per q in p..eol {
+        si buf[q] lt 32 { si buf[q] ne 9 { firma w = fb_error(s, line, q - bol + 1, "control character not allowed"); redde 1; } }
+        si buf[q] ge 127 { firma w = fb_error(s, line, q - bol + 1, "non-ASCII byte not allowed"); redde 1; }
+        si fb_meta(buf[q]) eq 1 { firma w = fb_error(s, line, q - bol + 1, "shell metacharacter not allowed"); redde 1; }
+    }
+
+    firma k0: mensura = p;
+    firma k1: mensura = fb_next_tok(buf, k0, eol);
+    firma kid: u8 = fb_match_key(buf, k0, k1 - k0);
+    si kid eq 255 {
+        firma w = fb_error(s, line, k0 - bol + 1, "directive not allowed in 50-monarchy-firstboot.conf");
+        redde 1;
+    }
+    firma kidx: mensura = kid sicut mensura;
+    si (*seen).kline[kidx] gt 0 { firma w = fb_error(s, line, k0 - bol + 1, "duplicate directive"); redde 1; }
+    (*seen).kline[kidx] = line sicut u32;
+
+    firma v0: mensura = fb_skip_wsp(buf, k1, eol);
+    si v0 ge eol { firma w = fb_error(s, line, v0 - bol + 1, "missing value"); redde 1; }
+
+    si kid eq 6 {
+        mutabilis cur: mensura = v0;
+        mutabilis cnt: mensura = 0;
+        mutabilis go: u8 = 1;
+        dum go eq 1 terminus 65537 {
+            cur = fb_skip_wsp(buf, cur, eol);
+            si cur ge eol { go = 0; }
+            aliter {
+                firma t1: mensura = fb_next_tok(buf, cur, eol);
+                si fb_valid_user(buf, cur, t1) eq 0 { firma w = fb_error(s, line, cur - bol + 1, "invalid/root user in AllowUsers"); redde 1; }
+                cnt = cnt + 1; cur = t1;
+            }
+        }
+        si cnt eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "AllowUsers empty"); redde 1; }
+        redde 0;
+    }
+    si kid eq 7 {
+        mutabilis cur: mensura = v0;
+        mutabilis cnt: mensura = 0;
+        mutabilis go: u8 = 1;
+        dum go eq 1 terminus 65537 {
+            cur = fb_skip_wsp(buf, cur, eol);
+            si cur ge eol { go = 0; }
+            aliter {
+                firma t1: mensura = fb_next_tok(buf, cur, eol);
+                si fb_valid_user(buf, cur, t1) eq 0 { firma w = fb_error(s, line, cur - bol + 1, "invalid/root group in AllowGroups"); redde 1; }
+                cnt = cnt + 1; cur = t1;
+            }
+        }
+        si cnt eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "AllowGroups empty"); redde 1; }
+        redde 0;
+    }
+
+    firma v1: mensura = fb_next_tok(buf, v0, eol);
+    firma tail: mensura = fb_skip_wsp(buf, v1, eol);
+    si tail lt eol { firma w = fb_error(s, line, tail - bol + 1, "unexpected trailing token"); redde 1; }
+    firma vlen: mensura = v1 - v0;
+
+    si kid eq 0 { si fb_valid_yesno(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PasswordAuthentication must be yes or no"); redde 1; } redde 0; }
+    si kid eq 1 { si fb_eq_no(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "KbdInteractiveAuthentication must be no"); redde 1; } redde 0; }
+    si kid eq 2 { si fb_eq_no(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PermitRootLogin must be no in first-boot drop-in"); redde 1; } redde 0; }
+    si kid eq 3 { si fb_eq_no(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PermitEmptyPasswords must be no"); redde 1; } redde 0; }
+    si kid eq 4 { si fb_valid_yesno(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "UsePAM must be yes or no"); redde 1; } redde 0; }
+    si kid eq 5 {
+        firma n: mensura = fb_parse_uint(buf, v0, v1);
+        si n lt 1 { firma w = fb_error(s, line, v0 - bol + 1, "MaxAuthTries must be in 1..6"); redde 1; }
+        si n gt 6 { firma w = fb_error(s, line, v0 - bol + 1, "MaxAuthTries must be in 1..6"); redde 1; }
+        redde 0;
+    }
+    si fb_eq_yes(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PubkeyAuthentication must be yes"); redde 1; }
+    redde 0;
+}
+
+functio fb_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis seen: FbSeen = FbSeen { kline: [0; 9] };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis dirs: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = fb_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        firma p: mensura = fb_skip_wsp(buf, bol, eol);
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 { firma w = fb_error(s, line, badcol, "NUL byte"); errors = errors + 1; }
+        aliter {
+            si bad eq 2 { firma w = fb_error(s, line, badcol, "carriage return (CRLF not allowed)"); errors = errors + 1; }
+            aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        b[0] = bol; b[1] = p; b[2] = eol; b[3] = line;
+                        firma e = fb_check_line(s, buf, b, seen);
+                        errors = errors + e;
+                        si e eq 0 { dirs = dirs + 1; }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = fb_puts(s, "monarchy-sshd-firstboot-check: OK (");
+        w = w + fb_putnum(s, dirs);
+        w = w + fb_puts(s, " directives)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = fb_puts(s, "monarchy-sshd-firstboot-check: ");
+        w = w + fb_putnum(s, errors);
+        si errors eq 1 { w = w + fb_puts(s, " error"); }
+        aliter { w = w + fb_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-sshd-firstboot-check: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si fb_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}

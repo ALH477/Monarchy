@@ -1,53 +1,48 @@
 # tools/monarchy-confcheck/Makefile -- build the Exsecutor config validator.
-#
-#   make          build build/monarchy-confcheck (C11 backend)
-#   make ref      build build/monarchy-confcheck.ref (freestanding fasmg
-#                 backend, zero libc: read, write and exit_group only)
-#   make check    run the test suite on the C build and, when the .ref
-#                 binary exists, compare stdout and exit status with it
-#   make clean    remove build/
-#
-# Configurable:
-#   EXSECUTOR_DIR  checkout of ALH477/exsecutor  (default /usr/local/src/exsecutor)
-#   EXSC           exsc compiler                (default: exsc on PATH)
-#   CC             C compiler                   (default: cc)
-#   FASMG          fasmg assembler              (default: fasmg on PATH)
-#   FASMG_INCLUDE  fasmg x86 include directory  (default: $(EXSECUTOR_DIR)/vendor/fasmg-x86)
-#   HOSPES         C host for stdin/stdout      (default: $(EXSECUTOR_DIR)/examples/somnium/hospes.c)
+# SPDX-License-Identifier: BSD-2-Clause
 
 EXSECUTOR_DIR ?= /usr/local/src/exsecutor
 EXSC          ?= exsc
 CC            ?= cc
+RISCV_CC      ?= riscv64-linux-gnu-gcc
 FASMG         ?= fasmg
 FASMG_INCLUDE ?= $(EXSECUTOR_DIR)/vendor/fasmg-x86
-HOSPES        ?= $(EXSECUTOR_DIR)/examples/somnium/hospes.c
+HOSPES        ?= ../monarchy-judges/src/hospes_judge.c
+SYSCALL_AUDIT ?= $(EXSECUTOR_DIR)/tools/syscall-audit.sh
 
-CFLAGS ?= -std=c11 -O2
+CFLAGS       ?= -std=c11 -O2 -Wall -Wextra -ffp-contract=off -fno-fast-math
+RISCV_CFLAGS ?= $(CFLAGS) -static
 
 SRC   := src/monarchy-confcheck.exsc
+GEN_C := gen/monarchy-confcheck.gen.c
 BUILD := build
 BIN   := $(BUILD)/monarchy-confcheck
+RVBIN := $(BUILD)/riscv64/monarchy-confcheck
 REF   := $(BIN).ref
 
-.PHONY: all ref check clean
+.PHONY: all build-from-c emit-c check-gen riscv64 ref check clean
 
-all: $(BIN)
+all: build-from-c
+
+build-from-c: $(BIN)
+
+emit-c: $(GEN_C)
+
+riscv64: $(RVBIN)
 
 ref: $(REF)
 
-$(BUILD):
+$(BUILD) $(BUILD)/riscv64 gen:
 	mkdir -p $@
 
-$(HOSPES):
-	@echo "hospes.c not found at '$@'." >&2
-	@echo "Set EXSECUTOR_DIR=/path/to/exsecutor (or HOSPES=/path/to/hospes.c)." >&2
-	@exit 1
-
-$(BUILD)/monarchy-confcheck.c: $(SRC) | $(BUILD)
+$(GEN_C): $(SRC) | gen
 	$(EXSC) aedifica --hospes x86_64-linux --emitte c $< -o $@
 
-$(BIN): $(BUILD)/monarchy-confcheck.c $(HOSPES)
+$(BIN): $(GEN_C) $(HOSPES) | $(BUILD)
 	$(CC) $(CFLAGS) $< $(HOSPES) -o $@
+
+$(RVBIN): $(GEN_C) $(HOSPES) | $(BUILD)/riscv64
+	$(RISCV_CC) $(RISCV_CFLAGS) $< $(HOSPES) -o $@
 
 $(BUILD)/monarchy-confcheck.asm: $(SRC) | $(BUILD)
 	$(EXSC) aedifica --hospes x86_64-linux $< -o $@
@@ -55,6 +50,11 @@ $(BUILD)/monarchy-confcheck.asm: $(SRC) | $(BUILD)
 $(REF): $(BUILD)/monarchy-confcheck.asm
 	INCLUDE="$(FASMG_INCLUDE)" $(FASMG) $< $@
 	chmod +x $@
+
+check-gen: | $(BUILD)
+	$(EXSC) aedifica --hospes x86_64-linux --emitte c $(SRC) -o $(BUILD)/check.c >/dev/null 2>&1
+	diff -u $(GEN_C) $(BUILD)/check.c
+	rm -f $(BUILD)/check.c
 
 check: all
 	@bash tests/run-tests.sh ./$(BIN) $(if $(wildcard $(REF)),./$(REF))

@@ -1,0 +1,710 @@
+// tools/monarchy-judges/src/monarchy-demodcheck.exsc
+// Pure-Exsecutor judge for /etc/monarchy/demod.conf.
+// SPDX-License-Identifier: BSD-2-Clause
+
+structura DmState {
+    kline: acies<u32, 9>
+    has_rt: u8
+    has_hk: u8
+    rt_cpus: acies<u8, 64>
+    hk_cpus: acies<u8, 64>
+    has_core: u8
+    rt_core: mensura
+}
+
+functio dm_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio dm_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio dm_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio dm_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio dm_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio dm_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + dm_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio dm_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = dm_puts(s, "monarchy-demodcheck: line ");
+    w = w + dm_putnum(s, line);
+    si col gt 0 {
+        w = w + dm_puts(s, ", column ");
+        w = w + dm_putnum(s, col);
+    }
+    w = w + dm_puts(s, ": ");
+    w = w + dm_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio dm_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+// Parse non-negative integer in buf[a..b), no leading zeros (except "0"), max 999999999.
+// Returns 1000000000 on invalid.
+functio dm_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis v: mensura = 0;
+    per i in a..b {
+        si dm_digit(buf[i]) eq 0 { redde 1000000000; }
+        v = v * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde v;
+}
+
+
+// Parse CPU list like "0-1" or "0,2-3" (CPUs 0..63) into a 64-byte membership array.
+// Returns count of CPUs (>0) on success, or 0 on invalid/empty input.
+functio dm_parse_cpuset(buf: acies<u8, 65536>, a: mensura, b: mensura, out: &mutabilis acies<u8, 64>) -> mensura {
+    per k in 0..64 { (*out)[k] = 0; }
+    si a ge b { redde 0; }
+    mutabilis cnt: mensura = 0;
+    mutabilis i: mensura = a;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        mutabilis p1: mensura = i;
+        mutabilis scan: u8 = 1;
+        dum scan eq 1 terminus 65537 {
+            si p1 ge b { scan = 0; }
+            aliter {
+                si buf[p1] eq 44 { scan = 0; }
+                aliter {
+                    si buf[p1] eq 45 { scan = 0; }
+                    aliter { p1 = p1 + 1; }
+                }
+            }
+        }
+        firma lo: mensura = dm_parse_uint(buf, i, p1);
+        si lo gt 63 { redde 0; }
+        mutabilis hi: mensura = lo;
+        si p1 lt b {
+            si buf[p1] eq 45 {
+                mutabilis p2: mensura = p1 + 1;
+                mutabilis scan2: u8 = 1;
+                dum scan2 eq 1 terminus 65537 {
+                    si p2 ge b { scan2 = 0; }
+                    aliter {
+                        si buf[p2] eq 44 { scan2 = 0; }
+                        aliter { p2 = p2 + 1; }
+                    }
+                }
+                hi = dm_parse_uint(buf, p1 + 1, p2);
+                si hi gt 63 { redde 0; }
+                si hi lt lo { redde 0; }
+                i = p2;
+            } aliter {
+                i = p1;
+            }
+        } aliter {
+            i = p1;
+        }
+        mutabilis c: mensura = lo;
+        dum c le hi terminus 65 {
+            si (*out)[c] eq 0 {
+                (*out)[c] = 1;
+                cnt = cnt + 1;
+            }
+            c = c + 1;
+        }
+        si i ge b { go = 0; }
+        aliter {
+            si buf[i] ne 44 { redde 0; }
+            i = i + 1;
+            si i ge b { redde 0; }
+        }
+    }
+    redde cnt;
+}
+
+functio dm_cpuset_to_u64(cs: acies<u8, 64>) -> u64 {
+    mutabilis acc: u64 = 0;
+    mutabilis bit: u64 = 1;
+    per i in 0..64 {
+        si cs[i] eq 1 { acc = acc + bit; }
+        si i lt 63 { bit = bit * 2; }
+    }
+    redde acc;
+}
+
+
+functio dm_key_char(c: u8) -> u8 {
+    si dm_alpha(c) eq 1 { redde 1; }
+    si dm_digit(c) eq 1 { redde 1; }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio dm_is_root(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a] ne 114 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 111 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    redde 1;
+}
+
+functio dm_valid_user(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    firma n: mensura = b - a;
+    si n eq 0 { redde 0; }
+    si n gt 32 { redde 0; }
+    si dm_is_root(buf, a, n) eq 1 { redde 0; }
+    firma c0: u8 = buf[a];
+    mutabilis ok0: u8 = 0;
+    si c0 ge 97 { si c0 le 122 { ok0 = 1; } }
+    si c0 eq 95 { ok0 = 1; }
+    si ok0 eq 0 { redde 0; }
+    per i in (a + 1)..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si c ge 97 { si c le 122 { ok = 1; } }
+        si c ge 48 { si c le 57 { ok = 1; } }
+        si c eq 95 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    redde 1;
+}
+
+functio dm_valid_yesno(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 3 {
+        si buf[a] eq 121 { si buf[a + 1] eq 101 { si buf[a + 2] eq 115 { redde 1; } } }
+    }
+    si n eq 2 {
+        si buf[a] eq 110 { si buf[a + 1] eq 111 { redde 1; } }
+    }
+    redde 0;
+}
+
+// Match "DEMOD_USER" (10 bytes)
+functio dm_eq_5(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 85 { redde 0; }
+    si buf[a + 7] ne 83 { redde 0; }
+    si buf[a + 8] ne 69 { redde 0; }
+    si buf[a + 9] ne 82 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_ENGINE" (12 bytes)
+functio dm_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 12 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 69 { redde 0; }
+    si buf[a + 7] ne 78 { redde 0; }
+    si buf[a + 8] ne 71 { redde 0; }
+    si buf[a + 9] ne 73 { redde 0; }
+    si buf[a + 10] ne 78 { redde 0; }
+    si buf[a + 11] ne 69 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_RT_CPUS" (13 bytes)
+functio dm_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 82 { redde 0; }
+    si buf[a + 7] ne 84 { redde 0; }
+    si buf[a + 8] ne 95 { redde 0; }
+    si buf[a + 9] ne 67 { redde 0; }
+    si buf[a + 10] ne 80 { redde 0; }
+    si buf[a + 11] ne 85 { redde 0; }
+    si buf[a + 12] ne 83 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_RT_CORE" (13 bytes)
+functio dm_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 82 { redde 0; }
+    si buf[a + 7] ne 84 { redde 0; }
+    si buf[a + 8] ne 95 { redde 0; }
+    si buf[a + 9] ne 67 { redde 0; }
+    si buf[a + 10] ne 79 { redde 0; }
+    si buf[a + 11] ne 82 { redde 0; }
+    si buf[a + 12] ne 69 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_RT_PRIO" (13 bytes)
+functio dm_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 82 { redde 0; }
+    si buf[a + 7] ne 84 { redde 0; }
+    si buf[a + 8] ne 95 { redde 0; }
+    si buf[a + 9] ne 80 { redde 0; }
+    si buf[a + 10] ne 82 { redde 0; }
+    si buf[a + 11] ne 73 { redde 0; }
+    si buf[a + 12] ne 79 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_AUTOLINK" (14 bytes)
+functio dm_eq_6(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 14 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 65 { redde 0; }
+    si buf[a + 7] ne 85 { redde 0; }
+    si buf[a + 8] ne 84 { redde 0; }
+    si buf[a + 9] ne 79 { redde 0; }
+    si buf[a + 10] ne 76 { redde 0; }
+    si buf[a + 11] ne 73 { redde 0; }
+    si buf[a + 12] ne 78 { redde 0; }
+    si buf[a + 13] ne 75 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_CONTROL_SOCK" (18 bytes)
+functio dm_eq_7(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 18 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 67 { redde 0; }
+    si buf[a + 7] ne 79 { redde 0; }
+    si buf[a + 8] ne 78 { redde 0; }
+    si buf[a + 9] ne 84 { redde 0; }
+    si buf[a + 10] ne 82 { redde 0; }
+    si buf[a + 11] ne 79 { redde 0; }
+    si buf[a + 12] ne 76 { redde 0; }
+    si buf[a + 13] ne 95 { redde 0; }
+    si buf[a + 14] ne 83 { redde 0; }
+    si buf[a + 15] ne 79 { redde 0; }
+    si buf[a + 16] ne 67 { redde 0; }
+    si buf[a + 17] ne 75 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_REMOTE_ADDRESS" (20 bytes)
+functio dm_eq_8(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 20 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 82 { redde 0; }
+    si buf[a + 7] ne 69 { redde 0; }
+    si buf[a + 8] ne 77 { redde 0; }
+    si buf[a + 9] ne 79 { redde 0; }
+    si buf[a + 10] ne 84 { redde 0; }
+    si buf[a + 11] ne 69 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 65 { redde 0; }
+    si buf[a + 14] ne 68 { redde 0; }
+    si buf[a + 15] ne 68 { redde 0; }
+    si buf[a + 16] ne 82 { redde 0; }
+    si buf[a + 17] ne 69 { redde 0; }
+    si buf[a + 18] ne 83 { redde 0; }
+    si buf[a + 19] ne 83 { redde 0; }
+    redde 1;
+}
+
+// Match "DEMOD_HOUSEKEEPING_CPUS" (23 bytes)
+functio dm_eq_3(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 23 { redde 0; }
+    si buf[a + 0] ne 68 { redde 0; }
+    si buf[a + 1] ne 69 { redde 0; }
+    si buf[a + 2] ne 77 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 72 { redde 0; }
+    si buf[a + 7] ne 79 { redde 0; }
+    si buf[a + 8] ne 85 { redde 0; }
+    si buf[a + 9] ne 83 { redde 0; }
+    si buf[a + 10] ne 69 { redde 0; }
+    si buf[a + 11] ne 75 { redde 0; }
+    si buf[a + 12] ne 69 { redde 0; }
+    si buf[a + 13] ne 69 { redde 0; }
+    si buf[a + 14] ne 80 { redde 0; }
+    si buf[a + 15] ne 73 { redde 0; }
+    si buf[a + 16] ne 78 { redde 0; }
+    si buf[a + 17] ne 71 { redde 0; }
+    si buf[a + 18] ne 95 { redde 0; }
+    si buf[a + 19] ne 67 { redde 0; }
+    si buf[a + 20] ne 80 { redde 0; }
+    si buf[a + 21] ne 85 { redde 0; }
+    si buf[a + 22] ne 83 { redde 0; }
+    redde 1;
+}
+
+functio dm_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 10 {
+        si dm_eq_5(buf, a, n) eq 1 { redde 5; }
+        redde 255;
+    }
+    si n eq 12 {
+        si dm_eq_0(buf, a, n) eq 1 { redde 0; }
+        redde 255;
+    }
+    si n eq 13 {
+        si dm_eq_1(buf, a, n) eq 1 { redde 1; }
+        si dm_eq_2(buf, a, n) eq 1 { redde 2; }
+        si dm_eq_4(buf, a, n) eq 1 { redde 4; }
+        redde 255;
+    }
+    si n eq 14 {
+        si dm_eq_6(buf, a, n) eq 1 { redde 6; }
+        redde 255;
+    }
+    si n eq 18 {
+        si dm_eq_7(buf, a, n) eq 1 { redde 7; }
+        redde 255;
+    }
+    si n eq 20 {
+        si dm_eq_8(buf, a, n) eq 1 { redde 8; }
+        redde 255;
+    }
+    si n eq 23 {
+        si dm_eq_3(buf, a, n) eq 1 { redde 3; }
+        redde 255;
+    }
+    redde 255;
+}
+// Match "local" (5 bytes)
+functio dm_eq_local(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 5 { redde 0; }
+    si buf[a + 0] ne 108 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 99 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 108 { redde 0; }
+    redde 1;
+}
+// Match "remote" (6 bytes)
+functio dm_eq_remote(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 114 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 109 { redde 0; }
+    si buf[a + 3] ne 111 { redde 0; }
+    si buf[a + 4] ne 116 { redde 0; }
+    si buf[a + 5] ne 101 { redde 0; }
+    redde 1;
+}
+
+functio dm_valid_abs_path(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si a ge b { redde 1; }
+    si buf[a] ne 47 { redde 0; }
+    per i in a..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si dm_alpha(c) eq 1 { ok = 1; }
+        si dm_digit(c) eq 1 { ok = 1; }
+        si c eq 47 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si c eq 95 { ok = 1; }
+        si c eq 46 { ok = 1; }
+        si ok eq 0 { redde 0; }
+        si c eq 46 { si i + 1 lt b { si buf[i + 1] eq 46 { redde 0; } } }
+    }
+    redde 1;
+}
+
+functio dm_valid_hostport(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si a ge b { redde 1; }
+    mutabilis colon: mensura = b;
+    per i in a..b { si buf[i] eq 58 { colon = i; } }
+    si colon eq a { redde 0; }
+    si colon ge b { redde 0; }
+    per i in a..colon {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si dm_alpha(c) eq 1 { ok = 1; }
+        si dm_digit(c) eq 1 { ok = 1; }
+        si c eq 46 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    firma port: mensura = dm_parse_uint(buf, colon + 1, b);
+    si port lt 1 { redde 0; }
+    si port gt 65535 { redde 0; }
+    redde 1;
+}
+
+functio dm_assign(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, st: &mutabilis DmState) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis p: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    per q in p..eol {
+        si buf[q] lt 32 { si buf[q] ne 9 { firma w = dm_error(s, line, q - bol + 1, "control character not allowed"); redde 1; } }
+        si buf[q] ge 127 { firma w = dm_error(s, line, q - bol + 1, "non-ASCII byte not allowed"); redde 1; }
+    }
+    firma kstart: mensura = p;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si dm_key_char(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    firma kend: mensura = p;
+    si kend eq kstart { firma w = dm_error(s, line, p - bol + 1, "expected KEY=\"value\""); redde 1; }
+    si p ge eol { firma w = dm_error(s, line, p - bol + 1, "expected '=' after key"); redde 1; }
+    si buf[p] ne 61 { firma w = dm_error(s, line, p - bol + 1, "expected '=' after key"); redde 1; }
+    p = p + 1;
+    si p ge eol { firma w = dm_error(s, line, p - bol + 1, "expected quoted value"); redde 1; }
+    si buf[p] ne 34 { firma w = dm_error(s, line, p - bol + 1, "value must be double-quoted"); redde 1; }
+    p = p + 1;
+    firma vstart: mensura = p;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si buf[p] eq 34 { go = 0; } aliter { p = p + 1; } }
+    }
+    si p ge eol { firma w = dm_error(s, line, vstart - bol, "unterminated double-quoted value"); redde 1; }
+    firma vend: mensura = p;
+    p = p + 1;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si dm_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    si p lt eol {
+        si buf[p] ne 35 { firma w = dm_error(s, line, p - bol + 1, "unexpected trailing token after closing quote"); redde 1; }
+    }
+    per q in vstart..vend {
+        si dm_meta(buf[q]) eq 1 { firma w = dm_error(s, line, q - bol + 1, "shell metacharacter not allowed"); redde 1; }
+    }
+
+    firma kid: u8 = dm_match_key(buf, kstart, kend - kstart);
+    si kid eq 255 { firma w = dm_error(s, line, kstart - bol + 1, "unknown key in demod.conf"); redde 1; }
+    firma kidx: mensura = kid sicut mensura;
+    si (*st).kline[kidx] gt 0 { firma w = dm_error(s, line, kstart - bol + 1, "duplicate key"); redde 1; }
+    (*st).kline[kidx] = line sicut u32;
+
+    firma vlen: mensura = vend - vstart;
+    si kid eq 0 {
+        si dm_eq_local(buf, vstart, vlen) eq 1 { redde 0; }
+        si dm_eq_remote(buf, vstart, vlen) eq 1 { redde 0; }
+        firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_ENGINE must be \"local\" or \"remote\"");
+        redde 1;
+    }
+    si kid eq 1 {
+        mutabilis tmp: acies<u8, 64> = [0; 64];
+        firma cnt: mensura = dm_parse_cpuset(buf, vstart, vend, tmp);
+        si cnt eq 0 { firma w = dm_error(s, line, vstart - bol + 1, "invalid DEMOD_RT_CPUS CPU list"); redde 1; }
+        per i in 0..64 { (*st).rt_cpus[i] = tmp[i]; }
+        (*st).has_rt = 1;
+        redde 0;
+    }
+    si kid eq 2 {
+        si vlen eq 0 { redde 0; }
+        firma core: mensura = dm_parse_uint(buf, vstart, vend);
+        si core gt 63 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_RT_CORE must be an integer 0..63"); redde 1; }
+        (*st).has_core = 1;
+        (*st).rt_core = core;
+        redde 0;
+    }
+    si kid eq 3 {
+        mutabilis tmp: acies<u8, 64> = [0; 64];
+        firma cnt: mensura = dm_parse_cpuset(buf, vstart, vend, tmp);
+        si cnt eq 0 { firma w = dm_error(s, line, vstart - bol + 1, "invalid DEMOD_HOUSEKEEPING_CPUS CPU list"); redde 1; }
+        per i in 0..64 { (*st).hk_cpus[i] = tmp[i]; }
+        (*st).has_hk = 1;
+        redde 0;
+    }
+    si kid eq 4 {
+        firma prio: mensura = dm_parse_uint(buf, vstart, vend);
+        si prio lt 1 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_RT_PRIO must be in 1..89"); redde 1; }
+        si prio gt 89 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_RT_PRIO exceeds safe cap 89"); redde 1; }
+        redde 0;
+    }
+    si kid eq 5 {
+        si vlen eq 0 { redde 0; }
+        si dm_valid_user(buf, vstart, vend) eq 0 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_USER must be a valid non-root username"); redde 1; }
+        redde 0;
+    }
+    si kid eq 6 {
+        si dm_valid_yesno(buf, vstart, vlen) eq 0 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_AUTOLINK must be \"yes\" or \"no\""); redde 1; }
+        redde 0;
+    }
+    si kid eq 7 {
+        si dm_valid_abs_path(buf, vstart, vend) eq 0 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_CONTROL_SOCK must be empty or a safe absolute path"); redde 1; }
+        redde 0;
+    }
+    si dm_valid_hostport(buf, vstart, vend) eq 0 { firma w = dm_error(s, line, vstart - bol + 1, "DEMOD_REMOTE_ADDRESS must be empty or host:port"); redde 1; }
+    redde 0;
+}
+
+functio dm_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis st: DmState = DmState {
+        kline: [0; 9], has_rt: 0, has_hk: 0,
+        rt_cpus: [0; 64], hk_cpus: [0; 64], has_core: 0, rt_core: 0
+    };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis assigns: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = dm_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        mutabilis p: mensura = bol;
+        mutabilis go: u8 = 1;
+        dum go eq 1 terminus 65537 {
+            si p ge eol { go = 0; } aliter { si dm_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+        }
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 { firma w = dm_error(s, line, badcol, "NUL byte"); errors = errors + 1; }
+        aliter {
+            si bad eq 2 { firma w = dm_error(s, line, badcol, "carriage return (CRLF not allowed)"); errors = errors + 1; }
+            aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        b[0] = bol; b[1] = p; b[2] = eol; b[3] = line;
+                        firma e = dm_assign(s, buf, b, st);
+                        errors = errors + e;
+                        si e eq 0 { assigns = assigns + 1; }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+    si st.has_rt eq 1 {
+        si st.has_hk eq 1 {
+            mutabilis overlap: u8 = 0;
+            per i in 0..64 {
+                si st.rt_cpus[i] eq 1 { si st.hk_cpus[i] eq 1 { overlap = 1; } }
+            }
+            si overlap eq 1 {
+                firma w = dm_error(s, line, 0, "DEMOD_RT_CPUS and DEMOD_HOUSEKEEPING_CPUS overlap");
+                errors = errors + 1;
+            }
+        }
+        si st.has_core eq 1 {
+            si st.rt_cpus[st.rt_core] eq 0 {
+                firma w = dm_error(s, line, 0, "DEMOD_RT_CORE is not in DEMOD_RT_CPUS");
+                errors = errors + 1;
+            }
+        }
+    }
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = dm_puts(s, "monarchy-demodcheck: OK (");
+        w = w + dm_putnum(s, assigns);
+        w = w + dm_puts(s, " assignments)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = dm_puts(s, "monarchy-demodcheck: ");
+        w = w + dm_putnum(s, errors);
+        si errors eq 1 { w = w + dm_puts(s, " error"); }
+        aliter { w = w + dm_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-demodcheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si dm_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}

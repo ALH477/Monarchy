@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Slackware build script for monarchy-judges
+# Builds all 9 Monarchy security config judges from committed C11 (or fresh exsc).
+# SPDX-License-Identifier: BSD-2-Clause
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="monarchy-judges"
+VERSION="${VERSION:-0.1.0}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [ -z "${ARCH:-}" ]; then
+  case "$(uname -m)" in
+    x86_64) ARCH="x86_64" ;;
+    riscv64) ARCH="riscv64" ;;
+    aarch64) ARCH="aarch64" ;;
+    *) ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64|riscv64|aarch64) SLKCFLAGS="-O2 -fPIC" ;;
+  *) SLKCFLAGS="-O2" ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
+
+TOP="$CWD/.."
+make -C "$TOP" clean
+make -C "$TOP" CFLAGS="-std=c11 $SLKCFLAGS -Wall -Wextra -ffp-contract=off -fno-fast-math" build-from-c
+
+for bin in "$TOP"/build/monarchy-*; do
+  [ -x "$bin" ] || continue
+  install -m 0755 "$bin" "$PKG/usr/bin/$(basename "$bin")"
+done
+
+install -m 0644 "$TOP/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/"
+install -m 0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/"
+install -m 0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

@@ -1,0 +1,372 @@
+// tools/monarchy-judges/src/monarchy-limitscheck.exsc
+// Pure-Exsecutor judge for /etc/security/limits.d/99-monarchy-audio.conf.
+// SPDX-License-Identifier: BSD-2-Clause
+
+functio lm_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio lm_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio lm_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio lm_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio lm_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio lm_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + lm_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio lm_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = lm_puts(s, "monarchy-limitscheck: line ");
+    w = w + lm_putnum(s, line);
+    si col gt 0 {
+        w = w + lm_puts(s, ", column ");
+        w = w + lm_putnum(s, col);
+    }
+    w = w + lm_puts(s, ": ");
+    w = w + lm_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio lm_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+// Parse non-negative integer in buf[a..b), no leading zeros (except "0"), max 999999999.
+// Returns 1000000000 on invalid.
+functio lm_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis v: mensura = 0;
+    per i in a..b {
+        si lm_digit(buf[i]) eq 0 { redde 1000000000; }
+        v = v * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde v;
+}
+
+
+functio lm_key_char(c: u8) -> u8 {
+    si lm_alpha(c) eq 1 { redde 1; }
+    si lm_digit(c) eq 1 { redde 1; }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio lm_is_root(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a] ne 114 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 111 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    redde 1;
+}
+
+functio lm_valid_user(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    firma n: mensura = b - a;
+    si n eq 0 { redde 0; }
+    si n gt 32 { redde 0; }
+    si lm_is_root(buf, a, n) eq 1 { redde 0; }
+    firma c0: u8 = buf[a];
+    mutabilis ok0: u8 = 0;
+    si c0 ge 97 { si c0 le 122 { ok0 = 1; } }
+    si c0 eq 95 { ok0 = 1; }
+    si ok0 eq 0 { redde 0; }
+    per i in (a + 1)..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si c ge 97 { si c le 122 { ok = 1; } }
+        si c ge 48 { si c le 57 { ok = 1; } }
+        si c eq 95 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    redde 1;
+}
+
+functio lm_valid_yesno(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 3 {
+        si buf[a] eq 121 { si buf[a + 1] eq 101 { si buf[a + 2] eq 115 { redde 1; } } }
+    }
+    si n eq 2 {
+        si buf[a] eq 110 { si buf[a + 1] eq 111 { redde 1; } }
+    }
+    redde 0;
+}
+
+// Match "soft" (4 bytes)
+functio lm_eq_soft(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 115 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 102 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    redde 1;
+}
+// Match "hard" (4 bytes)
+functio lm_eq_hard(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 104 { redde 0; }
+    si buf[a + 1] ne 97 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 100 { redde 0; }
+    redde 1;
+}
+// Match "rtprio" (6 bytes)
+functio lm_eq_rtprio(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 114 { redde 0; }
+    si buf[a + 1] ne 116 { redde 0; }
+    si buf[a + 2] ne 112 { redde 0; }
+    si buf[a + 3] ne 114 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    redde 1;
+}
+// Match "memlock" (7 bytes)
+functio lm_eq_memlock(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 7 { redde 0; }
+    si buf[a + 0] ne 109 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 109 { redde 0; }
+    si buf[a + 3] ne 108 { redde 0; }
+    si buf[a + 4] ne 111 { redde 0; }
+    si buf[a + 5] ne 99 { redde 0; }
+    si buf[a + 6] ne 107 { redde 0; }
+    redde 1;
+}
+// Match "nice" (4 bytes)
+functio lm_eq_nice(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 105 { redde 0; }
+    si buf[a + 2] ne 99 { redde 0; }
+    si buf[a + 3] ne 101 { redde 0; }
+    redde 1;
+}
+// Match "unlimited" (9 bytes)
+functio lm_eq_unlimited(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 9 { redde 0; }
+    si buf[a + 0] ne 117 { redde 0; }
+    si buf[a + 1] ne 110 { redde 0; }
+    si buf[a + 2] ne 108 { redde 0; }
+    si buf[a + 3] ne 105 { redde 0; }
+    si buf[a + 4] ne 109 { redde 0; }
+    si buf[a + 5] ne 105 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 100 { redde 0; }
+    redde 1;
+}
+
+functio lm_next_tok(buf: acies<u8, 65536>, p0: mensura, eol: mensura) -> mensura {
+    mutabilis p: mensura = p0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter {
+            si lm_wsp(buf[p]) eq 1 { go = 0; }
+            aliter { si buf[p] eq 35 { go = 0; } aliter { p = p + 1; } }
+        }
+    }
+    redde p;
+}
+
+functio lm_skip_wsp(buf: acies<u8, 65536>, p0: mensura, eol: mensura) -> mensura {
+    mutabilis p: mensura = p0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter { si lm_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    redde p;
+}
+
+functio lm_check_line(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis p: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    per q in p..eol {
+        si buf[q] lt 32 { si buf[q] ne 9 { firma w = lm_error(s, line, q - bol + 1, "control character not allowed"); redde 1; } }
+        si buf[q] ge 127 { firma w = lm_error(s, line, q - bol + 1, "non-ASCII byte not allowed"); redde 1; }
+        si lm_meta(buf[q]) eq 1 { firma w = lm_error(s, line, q - bol + 1, "shell metacharacter not allowed"); redde 1; }
+    }
+
+    firma d0: mensura = p;
+    firma d1: mensura = lm_next_tok(buf, d0, eol);
+    si d1 eq d0 { firma w = lm_error(s, line, d0 - bol + 1, "missing domain"); redde 1; }
+    si buf[d0] eq 42 { firma w = lm_error(s, line, d0 - bol + 1, "wildcard '*' domain forbidden for RT limits"); redde 1; }
+    mutabilis u0: mensura = d0;
+    si buf[d0] eq 64 { u0 = d0 + 1; }
+    si lm_valid_user(buf, u0, d1) eq 0 { firma w = lm_error(s, line, d0 - bol + 1, "invalid or forbidden domain (root/wildcard not allowed)"); redde 1; }
+
+    firma t0: mensura = lm_skip_wsp(buf, d1, eol);
+    firma t1: mensura = lm_next_tok(buf, t0, eol);
+    si t1 eq t0 { firma w = lm_error(s, line, t0 - bol + 1, "missing limit type"); redde 1; }
+    mutabilis tok_ok: u8 = 0;
+    si t1 - t0 eq 1 { si buf[t0] eq 45 { tok_ok = 1; } }
+    si lm_eq_soft(buf, t0, t1 - t0) eq 1 { tok_ok = 1; }
+    si lm_eq_hard(buf, t0, t1 - t0) eq 1 { tok_ok = 1; }
+    si tok_ok eq 0 { firma w = lm_error(s, line, t0 - bol + 1, "limit type must be '-', 'soft', or 'hard'"); redde 1; }
+
+    firma i0: mensura = lm_skip_wsp(buf, t1, eol);
+    firma i1: mensura = lm_next_tok(buf, i0, eol);
+    si i1 eq i0 { firma w = lm_error(s, line, i0 - bol + 1, "missing limit item"); redde 1; }
+    mutabilis item: u8 = 0;
+    si lm_eq_rtprio(buf, i0, i1 - i0) eq 1 { item = 1; }
+    si lm_eq_memlock(buf, i0, i1 - i0) eq 1 { item = 2; }
+    si lm_eq_nice(buf, i0, i1 - i0) eq 1 { item = 3; }
+    si item eq 0 { firma w = lm_error(s, line, i0 - bol + 1, "item not in audio limits allowlist (rtprio, memlock, nice)"); redde 1; }
+
+    firma v0: mensura = lm_skip_wsp(buf, i1, eol);
+    firma v1: mensura = lm_next_tok(buf, v0, eol);
+    si v1 eq v0 { firma w = lm_error(s, line, v0 - bol + 1, "missing limit value"); redde 1; }
+    firma tail: mensura = lm_skip_wsp(buf, v1, eol);
+    si tail lt eol {
+        si buf[tail] ne 35 { firma w = lm_error(s, line, tail - bol + 1, "unexpected trailing token"); redde 1; }
+    }
+
+    si item eq 1 {
+        firma v: mensura = lm_parse_uint(buf, v0, v1);
+        si v lt 1 { firma w = lm_error(s, line, v0 - bol + 1, "rtprio must be in 1..95"); redde 1; }
+        si v gt 95 { firma w = lm_error(s, line, v0 - bol + 1, "rtprio exceeds safe cap 95"); redde 1; }
+        redde 0;
+    }
+    si item eq 2 {
+        si lm_eq_unlimited(buf, v0, v1 - v0) eq 1 { redde 0; }
+        firma v: mensura = lm_parse_uint(buf, v0, v1);
+        si v lt 1 { firma w = lm_error(s, line, v0 - bol + 1, "memlock must be 'unlimited' or positive integer"); redde 1; }
+        si v gt 67108864 { firma w = lm_error(s, line, v0 - bol + 1, "memlock exceeds 64 GiB bound"); redde 1; }
+        redde 0;
+    }
+    si buf[v0] eq 45 {
+        firma mag: mensura = lm_parse_uint(buf, v0 + 1, v1);
+        si mag lt 1 { firma w = lm_error(s, line, v0 - bol + 1, "invalid negative nice value"); redde 1; }
+        si mag gt 20 { firma w = lm_error(s, line, v0 - bol + 1, "nice must be in -20..19"); redde 1; }
+        redde 0;
+    }
+    firma posv: mensura = lm_parse_uint(buf, v0, v1);
+    si posv gt 19 { firma w = lm_error(s, line, v0 - bol + 1, "nice must be in -20..19"); redde 1; }
+    redde 0;
+}
+
+functio lm_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis rules: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = lm_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        firma p: mensura = lm_skip_wsp(buf, bol, eol);
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 { firma w = lm_error(s, line, badcol, "NUL byte"); errors = errors + 1; }
+        aliter {
+            si bad eq 2 { firma w = lm_error(s, line, badcol, "carriage return (CRLF not allowed)"); errors = errors + 1; }
+            aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        b[0] = bol; b[1] = p; b[2] = eol; b[3] = line;
+                        firma e = lm_check_line(s, buf, b);
+                        errors = errors + e;
+                        si e eq 0 { rules = rules + 1; }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = lm_puts(s, "monarchy-limitscheck: OK (");
+        w = w + lm_putnum(s, rules);
+        w = w + lm_puts(s, " rules)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = lm_puts(s, "monarchy-limitscheck: ");
+        w = w + lm_putnum(s, errors);
+        si errors eq 1 { w = w + lm_puts(s, " error"); }
+        aliter { w = w + lm_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-limitscheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si lm_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}

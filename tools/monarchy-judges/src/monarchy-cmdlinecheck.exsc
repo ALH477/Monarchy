@@ -1,0 +1,903 @@
+// tools/monarchy-judges/src/monarchy-cmdlinecheck.exsc
+// Pure-Exsecutor judge for extlinux.conf and kernel append command lines.
+// SPDX-License-Identifier: BSD-2-Clause
+// Enforces:
+//   - No NUL/CR/control/non-ASCII/shell metacharacters.
+//   - Rejects security-weakening kernel params: mitigations=off, nokaslr,
+//     kaslr=off, selinux=0, apparmor=0, lsm=..., module.sig_enforce=0,
+//     lockdown=none, debug, kgdb*, slub_debug, slab_debug, norandmaps, etc.
+//   - Rejects init=... except 'init=/bin/sh' on label 'monarchy-rt-single'.
+//   - Validates isolcpus=, nohz_full=, rcu_nocbs=, irqaffinity= CPU lists
+//     against the 4-core JH7110 (CPUs 0..3): disjoint isolated vs irqaffinity,
+//     and at least one CPU left un-isolated for housekeeping.
+
+structura ClState {
+    in_single_label: u8
+    append_count: mensura
+}
+
+functio cl_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio cl_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio cl_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio cl_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio cl_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio cl_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + cl_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio cl_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = cl_puts(s, "monarchy-cmdlinecheck: line ");
+    w = w + cl_putnum(s, line);
+    si col gt 0 {
+        w = w + cl_puts(s, ", column ");
+        w = w + cl_putnum(s, col);
+    }
+    w = w + cl_puts(s, ": ");
+    w = w + cl_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio cl_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+// Parse non-negative integer in buf[a..b), no leading zeros (except "0"), max 999999999.
+// Returns 1000000000 on invalid.
+functio cl_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis v: mensura = 0;
+    per i in a..b {
+        si cl_digit(buf[i]) eq 0 { redde 1000000000; }
+        v = v * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde v;
+}
+
+
+// Parse CPU list like "0-1" or "0,2-3" (CPUs 0..63) into a 64-byte membership array.
+// Returns count of CPUs (>0) on success, or 0 on invalid/empty input.
+functio cl_parse_cpuset(buf: acies<u8, 65536>, a: mensura, b: mensura, out: &mutabilis acies<u8, 64>) -> mensura {
+    per k in 0..64 { (*out)[k] = 0; }
+    si a ge b { redde 0; }
+    mutabilis cnt: mensura = 0;
+    mutabilis i: mensura = a;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        mutabilis p1: mensura = i;
+        mutabilis scan: u8 = 1;
+        dum scan eq 1 terminus 65537 {
+            si p1 ge b { scan = 0; }
+            aliter {
+                si buf[p1] eq 44 { scan = 0; }
+                aliter {
+                    si buf[p1] eq 45 { scan = 0; }
+                    aliter { p1 = p1 + 1; }
+                }
+            }
+        }
+        firma lo: mensura = cl_parse_uint(buf, i, p1);
+        si lo gt 63 { redde 0; }
+        mutabilis hi: mensura = lo;
+        si p1 lt b {
+            si buf[p1] eq 45 {
+                mutabilis p2: mensura = p1 + 1;
+                mutabilis scan2: u8 = 1;
+                dum scan2 eq 1 terminus 65537 {
+                    si p2 ge b { scan2 = 0; }
+                    aliter {
+                        si buf[p2] eq 44 { scan2 = 0; }
+                        aliter { p2 = p2 + 1; }
+                    }
+                }
+                hi = cl_parse_uint(buf, p1 + 1, p2);
+                si hi gt 63 { redde 0; }
+                si hi lt lo { redde 0; }
+                i = p2;
+            } aliter {
+                i = p1;
+            }
+        } aliter {
+            i = p1;
+        }
+        mutabilis c: mensura = lo;
+        dum c le hi terminus 65 {
+            si (*out)[c] eq 0 {
+                (*out)[c] = 1;
+                cnt = cnt + 1;
+            }
+            c = c + 1;
+        }
+        si i ge b { go = 0; }
+        aliter {
+            si buf[i] ne 44 { redde 0; }
+            i = i + 1;
+            si i ge b { redde 0; }
+        }
+    }
+    redde cnt;
+}
+
+functio cl_cpuset_to_u64(cs: acies<u8, 64>) -> u64 {
+    mutabilis acc: u64 = 0;
+    mutabilis bit: u64 = 1;
+    per i in 0..64 {
+        si cs[i] eq 1 { acc = acc + bit; }
+        si i lt 63 { bit = bit * 2; }
+    }
+    redde acc;
+}
+
+// Match "debug" (5 bytes)
+functio clf_eq_7(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 5 { redde 0; }
+    si buf[a + 0] ne 100 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 98 { redde 0; }
+    si buf[a + 3] ne 117 { redde 0; }
+    si buf[a + 4] ne 103 { redde 0; }
+    redde 1;
+}
+
+// Match "nopti" (5 bytes)
+functio clf_eq_13(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 5 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 112 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    redde 1;
+}
+
+// Match "nosmap" (6 bytes)
+functio clf_eq_11(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 109 { redde 0; }
+    si buf[a + 4] ne 97 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    redde 1;
+}
+
+// Match "nosmep" (6 bytes)
+functio clf_eq_12(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 109 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    redde 1;
+}
+
+// Match "nokaslr" (7 bytes)
+functio clf_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 7 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 107 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 115 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 114 { redde 0; }
+    redde 1;
+}
+
+// Match "pti=off" (7 bytes)
+functio clf_eq_14(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 7 { redde 0; }
+    si buf[a + 0] ne 112 { redde 0; }
+    si buf[a + 1] ne 116 { redde 0; }
+    si buf[a + 2] ne 105 { redde 0; }
+    si buf[a + 3] ne 61 { redde 0; }
+    si buf[a + 4] ne 111 { redde 0; }
+    si buf[a + 5] ne 102 { redde 0; }
+    si buf[a + 6] ne 102 { redde 0; }
+    redde 1;
+}
+
+// Match "kaslr=off" (9 bytes)
+functio clf_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 9 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 97 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 108 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 61 { redde 0; }
+    si buf[a + 6] ne 111 { redde 0; }
+    si buf[a + 7] ne 102 { redde 0; }
+    si buf[a + 8] ne 102 { redde 0; }
+    redde 1;
+}
+
+// Match "selinux=0" (9 bytes)
+functio clf_eq_3(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 9 { redde 0; }
+    si buf[a + 0] ne 115 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 108 { redde 0; }
+    si buf[a + 3] ne 105 { redde 0; }
+    si buf[a + 4] ne 110 { redde 0; }
+    si buf[a + 5] ne 117 { redde 0; }
+    si buf[a + 6] ne 120 { redde 0; }
+    si buf[a + 7] ne 61 { redde 0; }
+    si buf[a + 8] ne 48 { redde 0; }
+    redde 1;
+}
+
+// Match "apparmor=0" (10 bytes)
+functio clf_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 97 { redde 0; }
+    si buf[a + 1] ne 112 { redde 0; }
+    si buf[a + 2] ne 112 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 109 { redde 0; }
+    si buf[a + 6] ne 111 { redde 0; }
+    si buf[a + 7] ne 114 { redde 0; }
+    si buf[a + 8] ne 61 { redde 0; }
+    si buf[a + 9] ne 48 { redde 0; }
+    redde 1;
+}
+
+// Match "slub_debug" (10 bytes)
+functio clf_eq_8(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 115 { redde 0; }
+    si buf[a + 1] ne 108 { redde 0; }
+    si buf[a + 2] ne 117 { redde 0; }
+    si buf[a + 3] ne 98 { redde 0; }
+    si buf[a + 4] ne 95 { redde 0; }
+    si buf[a + 5] ne 100 { redde 0; }
+    si buf[a + 6] ne 101 { redde 0; }
+    si buf[a + 7] ne 98 { redde 0; }
+    si buf[a + 8] ne 117 { redde 0; }
+    si buf[a + 9] ne 103 { redde 0; }
+    redde 1;
+}
+
+// Match "slab_debug" (10 bytes)
+functio clf_eq_9(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 115 { redde 0; }
+    si buf[a + 1] ne 108 { redde 0; }
+    si buf[a + 2] ne 97 { redde 0; }
+    si buf[a + 3] ne 98 { redde 0; }
+    si buf[a + 4] ne 95 { redde 0; }
+    si buf[a + 5] ne 100 { redde 0; }
+    si buf[a + 6] ne 101 { redde 0; }
+    si buf[a + 7] ne 98 { redde 0; }
+    si buf[a + 8] ne 117 { redde 0; }
+    si buf[a + 9] ne 103 { redde 0; }
+    redde 1;
+}
+
+// Match "norandmaps" (10 bytes)
+functio clf_eq_10(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 110 { redde 0; }
+    si buf[a + 5] ne 100 { redde 0; }
+    si buf[a + 6] ne 109 { redde 0; }
+    si buf[a + 7] ne 97 { redde 0; }
+    si buf[a + 8] ne 112 { redde 0; }
+    si buf[a + 9] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "lockdown=none" (13 bytes)
+functio clf_eq_6(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 108 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 99 { redde 0; }
+    si buf[a + 3] ne 107 { redde 0; }
+    si buf[a + 4] ne 100 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 119 { redde 0; }
+    si buf[a + 7] ne 110 { redde 0; }
+    si buf[a + 8] ne 61 { redde 0; }
+    si buf[a + 9] ne 110 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "mitigations=off" (15 bytes)
+functio clf_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 15 { redde 0; }
+    si buf[a + 0] ne 109 { redde 0; }
+    si buf[a + 1] ne 105 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 105 { redde 0; }
+    si buf[a + 4] ne 103 { redde 0; }
+    si buf[a + 5] ne 97 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 105 { redde 0; }
+    si buf[a + 8] ne 111 { redde 0; }
+    si buf[a + 9] ne 110 { redde 0; }
+    si buf[a + 10] ne 115 { redde 0; }
+    si buf[a + 11] ne 61 { redde 0; }
+    si buf[a + 12] ne 111 { redde 0; }
+    si buf[a + 13] ne 102 { redde 0; }
+    si buf[a + 14] ne 102 { redde 0; }
+    redde 1;
+}
+
+// Match "module.sig_enforce=0" (20 bytes)
+functio clf_eq_5(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 20 { redde 0; }
+    si buf[a + 0] ne 109 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 100 { redde 0; }
+    si buf[a + 3] ne 117 { redde 0; }
+    si buf[a + 4] ne 108 { redde 0; }
+    si buf[a + 5] ne 101 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 115 { redde 0; }
+    si buf[a + 8] ne 105 { redde 0; }
+    si buf[a + 9] ne 103 { redde 0; }
+    si buf[a + 10] ne 95 { redde 0; }
+    si buf[a + 11] ne 101 { redde 0; }
+    si buf[a + 12] ne 110 { redde 0; }
+    si buf[a + 13] ne 102 { redde 0; }
+    si buf[a + 14] ne 111 { redde 0; }
+    si buf[a + 15] ne 114 { redde 0; }
+    si buf[a + 16] ne 99 { redde 0; }
+    si buf[a + 17] ne 101 { redde 0; }
+    si buf[a + 18] ne 61 { redde 0; }
+    si buf[a + 19] ne 48 { redde 0; }
+    redde 1;
+}
+
+functio cl_is_forbidden_exact(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 5 {
+        si clf_eq_7(buf, a, n) eq 1 { redde 7; }
+        si clf_eq_13(buf, a, n) eq 1 { redde 13; }
+        redde 255;
+    }
+    si n eq 6 {
+        si clf_eq_11(buf, a, n) eq 1 { redde 11; }
+        si clf_eq_12(buf, a, n) eq 1 { redde 12; }
+        redde 255;
+    }
+    si n eq 7 {
+        si clf_eq_1(buf, a, n) eq 1 { redde 1; }
+        si clf_eq_14(buf, a, n) eq 1 { redde 14; }
+        redde 255;
+    }
+    si n eq 9 {
+        si clf_eq_2(buf, a, n) eq 1 { redde 2; }
+        si clf_eq_3(buf, a, n) eq 1 { redde 3; }
+        redde 255;
+    }
+    si n eq 10 {
+        si clf_eq_4(buf, a, n) eq 1 { redde 4; }
+        si clf_eq_8(buf, a, n) eq 1 { redde 8; }
+        si clf_eq_9(buf, a, n) eq 1 { redde 9; }
+        si clf_eq_10(buf, a, n) eq 1 { redde 10; }
+        redde 255;
+    }
+    si n eq 13 {
+        si clf_eq_6(buf, a, n) eq 1 { redde 6; }
+        redde 255;
+    }
+    si n eq 15 {
+        si clf_eq_0(buf, a, n) eq 1 { redde 0; }
+        redde 255;
+    }
+    si n eq 20 {
+        si clf_eq_5(buf, a, n) eq 1 { redde 5; }
+        redde 255;
+    }
+    redde 255;
+}
+// Match "label" (5 bytes)
+functio cl_eq_label(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 5 { redde 0; }
+    si buf[a + 0] ne 108 { redde 0; }
+    si buf[a + 1] ne 97 { redde 0; }
+    si buf[a + 2] ne 98 { redde 0; }
+    si buf[a + 3] ne 101 { redde 0; }
+    si buf[a + 4] ne 108 { redde 0; }
+    redde 1;
+}
+// Match "append" (6 bytes)
+functio cl_eq_append(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 97 { redde 0; }
+    si buf[a + 1] ne 112 { redde 0; }
+    si buf[a + 2] ne 112 { redde 0; }
+    si buf[a + 3] ne 101 { redde 0; }
+    si buf[a + 4] ne 110 { redde 0; }
+    si buf[a + 5] ne 100 { redde 0; }
+    redde 1;
+}
+// Match "monarchy-rt-single" (18 bytes)
+functio cl_eq_single(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 18 { redde 0; }
+    si buf[a + 0] ne 109 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 110 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 99 { redde 0; }
+    si buf[a + 6] ne 104 { redde 0; }
+    si buf[a + 7] ne 121 { redde 0; }
+    si buf[a + 8] ne 45 { redde 0; }
+    si buf[a + 9] ne 114 { redde 0; }
+    si buf[a + 10] ne 116 { redde 0; }
+    si buf[a + 11] ne 45 { redde 0; }
+    si buf[a + 12] ne 115 { redde 0; }
+    si buf[a + 13] ne 105 { redde 0; }
+    si buf[a + 14] ne 110 { redde 0; }
+    si buf[a + 15] ne 103 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 101 { redde 0; }
+    redde 1;
+}
+// Match "init=/bin/sh" (12 bytes)
+functio cl_eq_init_sh(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 12 { redde 0; }
+    si buf[a + 0] ne 105 { redde 0; }
+    si buf[a + 1] ne 110 { redde 0; }
+    si buf[a + 2] ne 105 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    si buf[a + 4] ne 61 { redde 0; }
+    si buf[a + 5] ne 47 { redde 0; }
+    si buf[a + 6] ne 98 { redde 0; }
+    si buf[a + 7] ne 105 { redde 0; }
+    si buf[a + 8] ne 110 { redde 0; }
+    si buf[a + 9] ne 47 { redde 0; }
+    si buf[a + 10] ne 115 { redde 0; }
+    si buf[a + 11] ne 104 { redde 0; }
+    redde 1;
+}
+// Match "domain" (6 bytes)
+functio cl_eq_domain(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 100 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 109 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 110 { redde 0; }
+    redde 1;
+}
+// Match "managed_irq" (11 bytes)
+functio cl_eq_managed_irq(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 11 { redde 0; }
+    si buf[a + 0] ne 109 { redde 0; }
+    si buf[a + 1] ne 97 { redde 0; }
+    si buf[a + 2] ne 110 { redde 0; }
+    si buf[a + 3] ne 97 { redde 0; }
+    si buf[a + 4] ne 103 { redde 0; }
+    si buf[a + 5] ne 101 { redde 0; }
+    si buf[a + 6] ne 100 { redde 0; }
+    si buf[a + 7] ne 95 { redde 0; }
+    si buf[a + 8] ne 105 { redde 0; }
+    si buf[a + 9] ne 114 { redde 0; }
+    si buf[a + 10] ne 113 { redde 0; }
+    redde 1;
+}
+// Match "nohz" (4 bytes)
+functio cl_eq_nohz(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 104 { redde 0; }
+    si buf[a + 3] ne 122 { redde 0; }
+    redde 1;
+}
+
+functio cl_skip_wsp(buf: acies<u8, 65536>, p0: mensura, eol: mensura) -> mensura {
+    mutabilis p: mensura = p0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si cl_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    redde p;
+}
+
+functio cl_next_tok(buf: acies<u8, 65536>, p0: mensura, eol: mensura) -> mensura {
+    mutabilis p: mensura = p0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si cl_wsp(buf[p]) eq 1 { go = 0; } aliter { p = p + 1; } }
+    }
+    redde p;
+}
+
+// Prefix match helpers
+functio cl_starts_init(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 5 { redde 0; }
+    si buf[a] ne 105 { redde 0; }
+    si buf[a + 1] ne 110 { redde 0; }
+    si buf[a + 2] ne 105 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    si buf[a + 4] ne 61 { redde 0; }
+    redde 1;
+}
+
+functio cl_starts_kgdb(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 4 { redde 0; }
+    si buf[a] ne 107 { redde 0; }
+    si buf[a + 1] ne 103 { redde 0; }
+    si buf[a + 2] ne 100 { redde 0; }
+    si buf[a + 3] ne 98 { redde 0; }
+    redde 1;
+}
+
+functio cl_starts_lsm(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 4 { redde 0; }
+    si buf[a] ne 108 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 109 { redde 0; }
+    si buf[a + 3] ne 61 { redde 0; }
+    redde 1;
+}
+
+functio cl_starts_isolcpus(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 9 { redde 0; }
+    // isolcpus=
+    si buf[a] ne 105 { redde 0; } si buf[a+1] ne 115 { redde 0; } si buf[a+2] ne 111 { redde 0; }
+    si buf[a+3] ne 108 { redde 0; } si buf[a+4] ne 99 { redde 0; } si buf[a+5] ne 112 { redde 0; }
+    si buf[a+6] ne 117 { redde 0; } si buf[a+7] ne 115 { redde 0; } si buf[a+8] ne 61 { redde 0; }
+    redde 1;
+}
+
+functio cl_starts_nohz_full(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 10 { redde 0; }
+    // nohz_full=
+    si buf[a] ne 110 { redde 0; } si buf[a+1] ne 111 { redde 0; } si buf[a+2] ne 104 { redde 0; }
+    si buf[a+3] ne 122 { redde 0; } si buf[a+4] ne 95 { redde 0; } si buf[a+5] ne 102 { redde 0; }
+    si buf[a+6] ne 117 { redde 0; } si buf[a+7] ne 108 { redde 0; } si buf[a+8] ne 108 { redde 0; }
+    si buf[a+9] ne 61 { redde 0; }
+    redde 1;
+}
+
+functio cl_starts_rcu_nocbs(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 10 { redde 0; }
+    // rcu_nocbs=
+    si buf[a] ne 114 { redde 0; } si buf[a+1] ne 99 { redde 0; } si buf[a+2] ne 117 { redde 0; }
+    si buf[a+3] ne 95 { redde 0; } si buf[a+4] ne 110 { redde 0; } si buf[a+5] ne 111 { redde 0; }
+    si buf[a+6] ne 99 { redde 0; } si buf[a+7] ne 98 { redde 0; } si buf[a+8] ne 115 { redde 0; }
+    si buf[a+9] ne 61 { redde 0; }
+    redde 1;
+}
+
+functio cl_starts_irqaff(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 12 { redde 0; }
+    // irqaffinity=
+    si buf[a] ne 105 { redde 0; } si buf[a+1] ne 114 { redde 0; } si buf[a+2] ne 113 { redde 0; }
+    si buf[a+3] ne 97 { redde 0; } si buf[a+4] ne 102 { redde 0; } si buf[a+5] ne 102 { redde 0; }
+    si buf[a+6] ne 105 { redde 0; } si buf[a+7] ne 110 { redde 0; } si buf[a+8] ne 105 { redde 0; }
+    si buf[a+9] ne 116 { redde 0; } si buf[a+10] ne 121 { redde 0; } si buf[a+11] ne 61 { redde 0; }
+    redde 1;
+}
+
+// Check that all CPUs in cs are in 0..3 (JH7110 4-core board) and not all 4 isolated
+functio cl_cpuset_in_4core(cs: acies<u8, 64>) -> u8 {
+    per i in 4..64 {
+        si cs[i] eq 1 { redde 0; }
+    }
+    redde 1;
+}
+
+// Parse isolcpus=<flags,><cpulist> (e.g. domain,managed_irq,2,3)
+functio cl_parse_isolcpus(buf: acies<u8, 65536>, a: mensura, b: mensura, out: &mutabilis acies<u8, 64>) -> mensura {
+    mutabilis cur: mensura = a;
+    mutabilis skipping: u8 = 1;
+    dum skipping eq 1 terminus 8 {
+        si cur ge b { skipping = 0; }
+        aliter {
+            mutabilis j: mensura = cur;
+            mutabilis sc: u8 = 1;
+            dum sc eq 1 terminus 65537 {
+                si j ge b { sc = 0; } aliter { si buf[j] eq 44 { sc = 0; } aliter { j = j + 1; } }
+            }
+            mutabilis is_flag: u8 = 0;
+            si cl_eq_domain(buf, cur, j - cur) eq 1 { is_flag = 1; }
+            si cl_eq_managed_irq(buf, cur, j - cur) eq 1 { is_flag = 1; }
+            si cl_eq_nohz(buf, cur, j - cur) eq 1 { is_flag = 1; }
+            si is_flag eq 1 {
+                si j ge b { redde 0; }
+                cur = j + 1;
+            } aliter {
+                skipping = 0;
+            }
+        }
+    }
+    redde cl_parse_cpuset(buf, cur, b, out);
+}
+
+functio cl_check_append(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, is_single: u8) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis cur: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    mutabilis has_isol: u8 = 0;
+    mutabilis isol: acies<u8, 64> = [0; 64];
+    mutabilis has_irq: u8 = 0;
+    mutabilis irq: acies<u8, 64> = [0; 64];
+    mutabilis errs: mensura = 0;
+
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 512 {
+        cur = cl_skip_wsp(buf, cur, eol);
+        si cur ge eol { go = 0; }
+        aliter {
+            firma t1: mensura = cl_next_tok(buf, cur, eol);
+            firma tlen: mensura = t1 - cur;
+            si cl_is_forbidden_exact(buf, cur, tlen) ne 255 {
+                firma w = cl_error(s, line, cur - bol + 1, "forbidden security-weakening kernel parameter");
+                errs = errs + 1;
+            } aliter {
+                si cl_starts_kgdb(buf, cur, t1) eq 1 {
+                    firma w = cl_error(s, line, cur - bol + 1, "kgdb kernel debug parameter forbidden");
+                    errs = errs + 1;
+                } aliter {
+                    si cl_starts_lsm(buf, cur, t1) eq 1 {
+                        firma w = cl_error(s, line, cur - bol + 1, "lsm= override forbidden");
+                        errs = errs + 1;
+                    } aliter {
+                        si cl_starts_init(buf, cur, t1) eq 1 {
+                            mutabilis ok_init: u8 = 0;
+                            si is_single eq 1 {
+                                si cl_eq_init_sh(buf, cur, tlen) eq 1 { ok_init = 1; }
+                            }
+                            si ok_init eq 0 {
+                                firma w = cl_error(s, line, cur - bol + 1, "init= override forbidden outside monarchy-rt-single recovery entry");
+                                errs = errs + 1;
+                            }
+                        } aliter {
+                            si cl_starts_isolcpus(buf, cur, t1) eq 1 {
+                                mutabilis tmp: acies<u8, 64> = [0; 64];
+                                firma cnt: mensura = cl_parse_isolcpus(buf, cur + 9, t1, tmp);
+                                si cnt eq 0 {
+                                    firma w = cl_error(s, line, cur - bol + 1, "invalid isolcpus= CPU list");
+                                    errs = errs + 1;
+                                } aliter {
+                                    si cl_cpuset_in_4core(tmp) eq 0 {
+                                        firma w = cl_error(s, line, cur - bol + 1, "isolcpus= contains CPU outside 4-core JH7110 (0..3)");
+                                        errs = errs + 1;
+                                    } aliter {
+                                        si cnt ge 4 {
+                                            firma w = cl_error(s, line, cur - bol + 1, "isolcpus= isolates all 4 CPUs (must leave >=1 housekeeping CPU)");
+                                            errs = errs + 1;
+                                        } aliter {
+                                            per i in 0..64 { isol[i] = tmp[i]; }
+                                            has_isol = 1;
+                                        }
+                                    }
+                                }
+                            } aliter {
+                                si cl_starts_nohz_full(buf, cur, t1) eq 1 {
+                                    mutabilis tmp: acies<u8, 64> = [0; 64];
+                                    firma cnt: mensura = cl_parse_cpuset(buf, cur + 10, t1, tmp);
+                                    si cnt eq 0 { firma w = cl_error(s, line, cur - bol + 1, "invalid nohz_full= CPU list"); errs = errs + 1; }
+                                    aliter {
+                                        si cl_cpuset_in_4core(tmp) eq 0 { firma w = cl_error(s, line, cur - bol + 1, "nohz_full= outside 4-core JH7110 (0..3)"); errs = errs + 1; }
+                                        si cnt ge 4 { firma w = cl_error(s, line, cur - bol + 1, "nohz_full= covers all 4 CPUs"); errs = errs + 1; }
+                                    }
+                                } aliter {
+                                    si cl_starts_rcu_nocbs(buf, cur, t1) eq 1 {
+                                        mutabilis tmp: acies<u8, 64> = [0; 64];
+                                        firma cnt: mensura = cl_parse_cpuset(buf, cur + 10, t1, tmp);
+                                        si cnt eq 0 { firma w = cl_error(s, line, cur - bol + 1, "invalid rcu_nocbs= CPU list"); errs = errs + 1; }
+                                        aliter {
+                                            si cl_cpuset_in_4core(tmp) eq 0 { firma w = cl_error(s, line, cur - bol + 1, "rcu_nocbs= outside 4-core JH7110 (0..3)"); errs = errs + 1; }
+                                        }
+                                    } aliter {
+                                        si cl_starts_irqaff(buf, cur, t1) eq 1 {
+                                            mutabilis tmp: acies<u8, 64> = [0; 64];
+                                            firma cnt: mensura = cl_parse_cpuset(buf, cur + 12, t1, tmp);
+                                            si cnt eq 0 { firma w = cl_error(s, line, cur - bol + 1, "invalid irqaffinity= CPU list"); errs = errs + 1; }
+                                            aliter {
+                                                si cl_cpuset_in_4core(tmp) eq 0 { firma w = cl_error(s, line, cur - bol + 1, "irqaffinity= outside 4-core JH7110 (0..3)"); errs = errs + 1; }
+                                                aliter {
+                                                    per i in 0..64 { irq[i] = tmp[i]; }
+                                                    has_irq = 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            cur = t1;
+        }
+    }
+
+    si has_isol eq 1 {
+        si has_irq eq 1 {
+            mutabilis ov: u8 = 0;
+            per i in 0..4 { si isol[i] eq 1 { si irq[i] eq 1 { ov = 1; } } }
+            si ov eq 1 {
+                firma w = cl_error(s, line, 0, "isolcpus= and irqaffinity= overlap");
+                errs = errs + 1;
+            }
+        }
+    }
+    redde errs;
+}
+
+functio cl_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis st: ClState = ClState { in_single_label: 0, append_count: 0 };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = cl_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        firma p: mensura = cl_skip_wsp(buf, bol, eol);
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 { firma w = cl_error(s, line, badcol, "NUL byte"); errors = errors + 1; }
+        aliter {
+            si bad eq 2 { firma w = cl_error(s, line, badcol, "carriage return (CRLF not allowed)"); errors = errors + 1; }
+            aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        // Check control / non-ASCII / shell meta on non-comment lines
+                        mutabilis badc: mensura = 0;
+                        per q in p..eol {
+                            si badc eq 0 {
+                                si buf[q] lt 32 { si buf[q] ne 9 { badc = q - bol + 1; } }
+                                si buf[q] ge 127 { badc = q - bol + 1; }
+                            }
+                        }
+                        si badc gt 0 {
+                            firma w = cl_error(s, line, badc, "control or non-ASCII byte not allowed");
+                            errors = errors + 1;
+                        } aliter {
+                            firma k1: mensura = cl_next_tok(buf, p, eol);
+                            si cl_eq_label(buf, p, k1 - p) eq 1 {
+                                firma n0: mensura = cl_skip_wsp(buf, k1, eol);
+                                firma n1: mensura = cl_next_tok(buf, n0, eol);
+                                si cl_eq_single(buf, n0, n1 - n0) eq 1 { st.in_single_label = 1; }
+                                aliter { st.in_single_label = 0; }
+                            } aliter {
+                                si cl_eq_append(buf, p, k1 - p) eq 1 {
+                                    // Reject shell metacharacters in append line
+                                    mutabilis mcol: mensura = 0;
+                                    per q in k1..eol {
+                                        si mcol eq 0 { si cl_meta(buf[q]) eq 1 { mcol = q - bol + 1; } }
+                                    }
+                                    si mcol gt 0 {
+                                        firma w = cl_error(s, line, mcol, "shell metacharacter in kernel append line");
+                                        errors = errors + 1;
+                                    } aliter {
+                                        b[0] = bol; b[1] = k1; b[2] = eol; b[3] = line;
+                                        firma e = cl_check_append(s, buf, b, st.in_single_label);
+                                        errors = errors + e;
+                                        si e eq 0 { st.append_count = st.append_count + 1; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+
+    si st.append_count eq 0 {
+        si errors eq 0 {
+            firma w = cl_error(s, 1, 0, "no 'append' kernel command line found");
+            errors = errors + 1;
+        }
+    }
+
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = cl_puts(s, "monarchy-cmdlinecheck: OK (");
+        w = w + cl_putnum(s, st.append_count);
+        w = w + cl_puts(s, " append lines)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = cl_puts(s, "monarchy-cmdlinecheck: ");
+        w = w + cl_putnum(s, errors);
+        si errors eq 1 { w = w + cl_puts(s, " error"); }
+        aliter { w = w + cl_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-cmdlinecheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si cl_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}

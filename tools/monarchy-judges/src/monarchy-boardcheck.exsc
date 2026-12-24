@@ -1,0 +1,734 @@
+// tools/monarchy-judges/src/monarchy-boardcheck.exsc
+// Pure-Exsecutor judge for /etc/monarchy/board.conf.
+// SPDX-License-Identifier: BSD-2-Clause
+
+structura BdSeen {
+    kline: acies<u32, 11>
+}
+
+functio bd_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio bd_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio bd_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio bd_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio bd_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio bd_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + bd_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio bd_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = bd_puts(s, "monarchy-boardcheck: line ");
+    w = w + bd_putnum(s, line);
+    si col gt 0 {
+        w = w + bd_puts(s, ", column ");
+        w = w + bd_putnum(s, col);
+    }
+    w = w + bd_puts(s, ": ");
+    w = w + bd_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio bd_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+// Parse non-negative integer in buf[a..b), no leading zeros (except "0"), max 999999999.
+// Returns 1000000000 on invalid.
+functio bd_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis v: mensura = 0;
+    per i in a..b {
+        si bd_digit(buf[i]) eq 0 { redde 1000000000; }
+        v = v * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde v;
+}
+
+
+functio bd_key_char(c: u8) -> u8 {
+    si bd_alpha(c) eq 1 { redde 1; }
+    si bd_digit(c) eq 1 { redde 1; }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio bd_is_root(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a] ne 114 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 111 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    redde 1;
+}
+
+functio bd_valid_user(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    firma n: mensura = b - a;
+    si n eq 0 { redde 0; }
+    si n gt 32 { redde 0; }
+    si bd_is_root(buf, a, n) eq 1 { redde 0; }
+    firma c0: u8 = buf[a];
+    mutabilis ok0: u8 = 0;
+    si c0 ge 97 { si c0 le 122 { ok0 = 1; } }
+    si c0 eq 95 { ok0 = 1; }
+    si ok0 eq 0 { redde 0; }
+    per i in (a + 1)..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si c ge 97 { si c le 122 { ok = 1; } }
+        si c ge 48 { si c le 57 { ok = 1; } }
+        si c eq 95 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    redde 1;
+}
+
+functio bd_valid_yesno(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 3 {
+        si buf[a] eq 121 { si buf[a + 1] eq 101 { si buf[a + 2] eq 115 { redde 1; } } }
+    }
+    si n eq 2 {
+        si buf[a] eq 110 { si buf[a + 1] eq 111 { redde 1; } }
+    }
+    redde 0;
+}
+
+// Match "BOARD_ID" (8 bytes)
+functio bd_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 8 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 73 { redde 0; }
+    si buf[a + 7] ne 68 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_DTB" (9 bytes)
+functio bd_eq_9(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 9 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 68 { redde 0; }
+    si buf[a + 7] ne 84 { redde 0; }
+    si buf[a + 8] ne 66 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_NAME" (10 bytes)
+functio bd_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 78 { redde 0; }
+    si buf[a + 7] ne 65 { redde 0; }
+    si buf[a + 8] ne 77 { redde 0; }
+    si buf[a + 9] ne 69 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_ARCH" (10 bytes)
+functio bd_eq_3(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 65 { redde 0; }
+    si buf[a + 7] ne 82 { redde 0; }
+    si buf[a + 8] ne 67 { redde 0; }
+    si buf[a + 9] ne 72 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_CPUS" (10 bytes)
+functio bd_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 10 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 67 { redde 0; }
+    si buf[a + 7] ne 80 { redde 0; }
+    si buf[a + 8] ne 85 { redde 0; }
+    si buf[a + 9] ne 83 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_MODEL" (11 bytes)
+functio bd_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 11 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 77 { redde 0; }
+    si buf[a + 7] ne 79 { redde 0; }
+    si buf[a + 8] ne 68 { redde 0; }
+    si buf[a + 9] ne 69 { redde 0; }
+    si buf[a + 10] ne 76 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_KERNEL" (12 bytes)
+functio bd_eq_10(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 12 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 75 { redde 0; }
+    si buf[a + 7] ne 69 { redde 0; }
+    si buf[a + 8] ne 82 { redde 0; }
+    si buf[a + 9] ne 78 { redde 0; }
+    si buf[a + 10] ne 69 { redde 0; }
+    si buf[a + 11] ne 76 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_CONSOLE" (13 bytes)
+functio bd_eq_5(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 67 { redde 0; }
+    si buf[a + 7] ne 79 { redde 0; }
+    si buf[a + 8] ne 78 { redde 0; }
+    si buf[a + 9] ne 83 { redde 0; }
+    si buf[a + 10] ne 79 { redde 0; }
+    si buf[a + 11] ne 76 { redde 0; }
+    si buf[a + 12] ne 69 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_DISPLAY" (13 bytes)
+functio bd_eq_6(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 68 { redde 0; }
+    si buf[a + 7] ne 73 { redde 0; }
+    si buf[a + 8] ne 83 { redde 0; }
+    si buf[a + 9] ne 80 { redde 0; }
+    si buf[a + 10] ne 76 { redde 0; }
+    si buf[a + 11] ne 65 { redde 0; }
+    si buf[a + 12] ne 89 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_DEFAULT_USER" (18 bytes)
+functio bd_eq_8(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 18 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 68 { redde 0; }
+    si buf[a + 7] ne 69 { redde 0; }
+    si buf[a + 8] ne 70 { redde 0; }
+    si buf[a + 9] ne 65 { redde 0; }
+    si buf[a + 10] ne 85 { redde 0; }
+    si buf[a + 11] ne 76 { redde 0; }
+    si buf[a + 12] ne 84 { redde 0; }
+    si buf[a + 13] ne 95 { redde 0; }
+    si buf[a + 14] ne 85 { redde 0; }
+    si buf[a + 15] ne 83 { redde 0; }
+    si buf[a + 16] ne 69 { redde 0; }
+    si buf[a + 17] ne 82 { redde 0; }
+    redde 1;
+}
+
+// Match "BOARD_SSH_FIRSTBOOT" (19 bytes)
+functio bd_eq_7(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 19 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 65 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 68 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    si buf[a + 6] ne 83 { redde 0; }
+    si buf[a + 7] ne 83 { redde 0; }
+    si buf[a + 8] ne 72 { redde 0; }
+    si buf[a + 9] ne 95 { redde 0; }
+    si buf[a + 10] ne 70 { redde 0; }
+    si buf[a + 11] ne 73 { redde 0; }
+    si buf[a + 12] ne 82 { redde 0; }
+    si buf[a + 13] ne 83 { redde 0; }
+    si buf[a + 14] ne 84 { redde 0; }
+    si buf[a + 15] ne 66 { redde 0; }
+    si buf[a + 16] ne 79 { redde 0; }
+    si buf[a + 17] ne 79 { redde 0; }
+    si buf[a + 18] ne 84 { redde 0; }
+    redde 1;
+}
+
+functio bd_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 8 {
+        si bd_eq_0(buf, a, n) eq 1 { redde 0; }
+        redde 255;
+    }
+    si n eq 9 {
+        si bd_eq_9(buf, a, n) eq 1 { redde 9; }
+        redde 255;
+    }
+    si n eq 10 {
+        si bd_eq_1(buf, a, n) eq 1 { redde 1; }
+        si bd_eq_3(buf, a, n) eq 1 { redde 3; }
+        si bd_eq_4(buf, a, n) eq 1 { redde 4; }
+        redde 255;
+    }
+    si n eq 11 {
+        si bd_eq_2(buf, a, n) eq 1 { redde 2; }
+        redde 255;
+    }
+    si n eq 12 {
+        si bd_eq_10(buf, a, n) eq 1 { redde 10; }
+        redde 255;
+    }
+    si n eq 13 {
+        si bd_eq_5(buf, a, n) eq 1 { redde 5; }
+        si bd_eq_6(buf, a, n) eq 1 { redde 6; }
+        redde 255;
+    }
+    si n eq 18 {
+        si bd_eq_8(buf, a, n) eq 1 { redde 8; }
+        redde 255;
+    }
+    si n eq 19 {
+        si bd_eq_7(buf, a, n) eq 1 { redde 7; }
+        redde 255;
+    }
+    redde 255;
+}
+// Match "x86_64" (6 bytes)
+functio bda_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 120 { redde 0; }
+    si buf[a + 1] ne 56 { redde 0; }
+    si buf[a + 2] ne 54 { redde 0; }
+    si buf[a + 3] ne 95 { redde 0; }
+    si buf[a + 4] ne 54 { redde 0; }
+    si buf[a + 5] ne 52 { redde 0; }
+    redde 1;
+}
+
+// Match "riscv64" (7 bytes)
+functio bda_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 7 { redde 0; }
+    si buf[a + 0] ne 114 { redde 0; }
+    si buf[a + 1] ne 105 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 99 { redde 0; }
+    si buf[a + 4] ne 118 { redde 0; }
+    si buf[a + 5] ne 54 { redde 0; }
+    si buf[a + 6] ne 52 { redde 0; }
+    redde 1;
+}
+
+functio bd_match_arch(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 6 {
+        si bda_eq_1(buf, a, n) eq 1 { redde 1; }
+        redde 255;
+    }
+    si n eq 7 {
+        si bda_eq_0(buf, a, n) eq 1 { redde 0; }
+        redde 255;
+    }
+    redde 255;
+}
+// Match "edp" (3 bytes)
+functio bdd_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 3 { redde 0; }
+    si buf[a + 0] ne 101 { redde 0; }
+    si buf[a + 1] ne 100 { redde 0; }
+    si buf[a + 2] ne 112 { redde 0; }
+    redde 1;
+}
+
+// Match "auto" (4 bytes)
+functio bdd_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 97 { redde 0; }
+    si buf[a + 1] ne 117 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 111 { redde 0; }
+    redde 1;
+}
+
+// Match "hdmi" (4 bytes)
+functio bdd_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 104 { redde 0; }
+    si buf[a + 1] ne 100 { redde 0; }
+    si buf[a + 2] ne 109 { redde 0; }
+    si buf[a + 3] ne 105 { redde 0; }
+    redde 1;
+}
+
+// Match "none" (4 bytes)
+functio bdd_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 110 { redde 0; }
+    si buf[a + 3] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "fbdev" (5 bytes)
+functio bdd_eq_3(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 5 { redde 0; }
+    si buf[a + 0] ne 102 { redde 0; }
+    si buf[a + 1] ne 98 { redde 0; }
+    si buf[a + 2] ne 100 { redde 0; }
+    si buf[a + 3] ne 101 { redde 0; }
+    si buf[a + 4] ne 118 { redde 0; }
+    redde 1;
+}
+
+// Match "dc8200" (6 bytes)
+functio bdd_eq_5(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 6 { redde 0; }
+    si buf[a + 0] ne 100 { redde 0; }
+    si buf[a + 1] ne 99 { redde 0; }
+    si buf[a + 2] ne 56 { redde 0; }
+    si buf[a + 3] ne 50 { redde 0; }
+    si buf[a + 4] ne 48 { redde 0; }
+    si buf[a + 5] ne 48 { redde 0; }
+    redde 1;
+}
+
+// Match "displaylink" (11 bytes)
+functio bdd_eq_6(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 11 { redde 0; }
+    si buf[a + 0] ne 100 { redde 0; }
+    si buf[a + 1] ne 105 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 112 { redde 0; }
+    si buf[a + 4] ne 108 { redde 0; }
+    si buf[a + 5] ne 97 { redde 0; }
+    si buf[a + 6] ne 121 { redde 0; }
+    si buf[a + 7] ne 108 { redde 0; }
+    si buf[a + 8] ne 105 { redde 0; }
+    si buf[a + 9] ne 110 { redde 0; }
+    si buf[a + 10] ne 107 { redde 0; }
+    redde 1;
+}
+
+functio bd_match_disp(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 3 {
+        si bdd_eq_2(buf, a, n) eq 1 { redde 2; }
+        redde 255;
+    }
+    si n eq 4 {
+        si bdd_eq_0(buf, a, n) eq 1 { redde 0; }
+        si bdd_eq_1(buf, a, n) eq 1 { redde 1; }
+        si bdd_eq_4(buf, a, n) eq 1 { redde 4; }
+        redde 255;
+    }
+    si n eq 5 {
+        si bdd_eq_3(buf, a, n) eq 1 { redde 3; }
+        redde 255;
+    }
+    si n eq 6 {
+        si bdd_eq_5(buf, a, n) eq 1 { redde 5; }
+        redde 255;
+    }
+    si n eq 11 {
+        si bdd_eq_6(buf, a, n) eq 1 { redde 6; }
+        redde 255;
+    }
+    redde 255;
+}
+// Match "rt" (2 bytes)
+functio bdk_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 2 { redde 0; }
+    si buf[a + 0] ne 114 { redde 0; }
+    si buf[a + 1] ne 116 { redde 0; }
+    redde 1;
+}
+
+// Match "dual" (4 bytes)
+functio bdk_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a + 0] ne 100 { redde 0; }
+    si buf[a + 1] ne 117 { redde 0; }
+    si buf[a + 2] ne 97 { redde 0; }
+    si buf[a + 3] ne 108 { redde 0; }
+    redde 1;
+}
+
+// Match "display" (7 bytes)
+functio bdk_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 7 { redde 0; }
+    si buf[a + 0] ne 100 { redde 0; }
+    si buf[a + 1] ne 105 { redde 0; }
+    si buf[a + 2] ne 115 { redde 0; }
+    si buf[a + 3] ne 112 { redde 0; }
+    si buf[a + 4] ne 108 { redde 0; }
+    si buf[a + 5] ne 97 { redde 0; }
+    si buf[a + 6] ne 121 { redde 0; }
+    redde 1;
+}
+
+functio bd_match_kern(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 2 {
+        si bdk_eq_0(buf, a, n) eq 1 { redde 0; }
+        redde 255;
+    }
+    si n eq 4 {
+        si bdk_eq_2(buf, a, n) eq 1 { redde 2; }
+        redde 255;
+    }
+    si n eq 7 {
+        si bdk_eq_1(buf, a, n) eq 1 { redde 1; }
+        redde 255;
+    }
+    redde 255;
+}
+
+functio bd_valid_id(buf: acies<u8, 65536>, a: mensura, b: mensura, allow_sp: u8) -> u8 {
+    si a ge b { redde 0; }
+    si b - a gt 96 { redde 0; }
+    per i in a..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si bd_alpha(c) eq 1 { ok = 1; }
+        si bd_digit(c) eq 1 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si c eq 95 { ok = 1; }
+        si c eq 46 { ok = 1; }
+        si c eq 44 { ok = 1; }
+        si c eq 47 { ok = 1; }
+        si allow_sp eq 1 { si c eq 32 { ok = 1; } }
+        si ok eq 0 { redde 0; }
+        si c eq 46 { si i + 1 lt b { si buf[i + 1] eq 46 { redde 0; } } }
+    }
+    redde 1;
+}
+
+functio bd_assign(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, st: &mutabilis BdSeen) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis p: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    per q in p..eol {
+        si buf[q] lt 32 { si buf[q] ne 9 { firma w = bd_error(s, line, q - bol + 1, "control character not allowed"); redde 1; } }
+        si buf[q] ge 127 { firma w = bd_error(s, line, q - bol + 1, "non-ASCII byte not allowed"); redde 1; }
+    }
+    firma kstart: mensura = p;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si bd_key_char(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    firma kend: mensura = p;
+    si kend eq kstart { firma w = bd_error(s, line, p - bol + 1, "expected KEY=\"value\""); redde 1; }
+    si p ge eol { firma w = bd_error(s, line, p - bol + 1, "expected '=' after key"); redde 1; }
+    si buf[p] ne 61 { firma w = bd_error(s, line, p - bol + 1, "expected '=' after key"); redde 1; }
+    p = p + 1;
+    si p ge eol { firma w = bd_error(s, line, p - bol + 1, "expected quoted value"); redde 1; }
+    si buf[p] ne 34 { firma w = bd_error(s, line, p - bol + 1, "value must be double-quoted"); redde 1; }
+    p = p + 1;
+    firma vstart: mensura = p;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si buf[p] eq 34 { go = 0; } aliter { p = p + 1; } }
+    }
+    si p ge eol { firma w = bd_error(s, line, vstart - bol, "unterminated double-quoted value"); redde 1; }
+    firma vend: mensura = p;
+    p = p + 1;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si bd_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    si p lt eol {
+        si buf[p] ne 35 { firma w = bd_error(s, line, p - bol + 1, "unexpected trailing token"); redde 1; }
+    }
+    per q in vstart..vend {
+        si bd_meta(buf[q]) eq 1 { firma w = bd_error(s, line, q - bol + 1, "shell metacharacter not allowed"); redde 1; }
+    }
+    firma kid: u8 = bd_match_key(buf, kstart, kend - kstart);
+    si kid eq 255 { firma w = bd_error(s, line, kstart - bol + 1, "unknown key in board.conf"); redde 1; }
+    firma kidx: mensura = kid sicut mensura;
+    si (*st).kline[kidx] gt 0 { firma w = bd_error(s, line, kstart - bol + 1, "duplicate key"); redde 1; }
+    (*st).kline[kidx] = line sicut u32;
+
+    firma vlen: mensura = vend - vstart;
+    si kid eq 0 { si bd_valid_id(buf, vstart, vend, 0) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid BOARD_ID"); redde 1; } redde 0; }
+    si kid eq 1 { si bd_valid_id(buf, vstart, vend, 1) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid BOARD_NAME"); redde 1; } redde 0; }
+    si kid eq 2 { si bd_valid_id(buf, vstart, vend, 0) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid BOARD_MODEL"); redde 1; } redde 0; }
+    si kid eq 3 { si bd_match_arch(buf, vstart, vlen) eq 255 { firma w = bd_error(s, line, vstart - bol + 1, "BOARD_ARCH must be riscv64 or x86_64"); redde 1; } redde 0; }
+    si kid eq 4 {
+        firma n: mensura = bd_parse_uint(buf, vstart, vend);
+        si n lt 1 { firma w = bd_error(s, line, vstart - bol + 1, "BOARD_CPUS must be in 1..64"); redde 1; }
+        si n gt 64 { firma w = bd_error(s, line, vstart - bol + 1, "BOARD_CPUS must be in 1..64"); redde 1; }
+        redde 0;
+    }
+    si kid eq 5 { si bd_valid_id(buf, vstart, vend, 0) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid BOARD_CONSOLE"); redde 1; } redde 0; }
+    si kid eq 6 { si bd_match_disp(buf, vstart, vlen) eq 255 { firma w = bd_error(s, line, vstart - bol + 1, "invalid BOARD_DISPLAY"); redde 1; } redde 0; }
+    si kid eq 7 { si bd_valid_yesno(buf, vstart, vlen) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "BOARD_SSH_FIRSTBOOT must be yes or no"); redde 1; } redde 0; }
+    si kid eq 8 { si bd_valid_user(buf, vstart, vend) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "BOARD_DEFAULT_USER must be a valid non-root username"); redde 1; } redde 0; }
+    si kid eq 9 { si bd_valid_id(buf, vstart, vend, 0) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid BOARD_DTB path"); redde 1; } redde 0; }
+    si bd_match_kern(buf, vstart, vlen) eq 255 { firma w = bd_error(s, line, vstart - bol + 1, "BOARD_KERNEL must be rt, display, or dual"); redde 1; }
+    redde 0;
+}
+
+functio bd_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis st: BdSeen = BdSeen { kline: [0; 11] };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis assigns: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = bd_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        mutabilis p: mensura = bol;
+        mutabilis go: u8 = 1;
+        dum go eq 1 terminus 65537 {
+            si p ge eol { go = 0; } aliter { si bd_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+        }
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 { firma w = bd_error(s, line, badcol, "NUL byte"); errors = errors + 1; }
+        aliter {
+            si bad eq 2 { firma w = bd_error(s, line, badcol, "carriage return (CRLF not allowed)"); errors = errors + 1; }
+            aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        b[0] = bol; b[1] = p; b[2] = eol; b[3] = line;
+                        firma e = bd_assign(s, buf, b, st);
+                        errors = errors + e;
+                        si e eq 0 { assigns = assigns + 1; }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = bd_puts(s, "monarchy-boardcheck: OK (");
+        w = w + bd_putnum(s, assigns);
+        w = w + bd_puts(s, " assignments)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = bd_puts(s, "monarchy-boardcheck: ");
+        w = w + bd_putnum(s, errors);
+        si errors eq 1 { w = w + bd_puts(s, " error"); }
+        aliter { w = w + bd_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-boardcheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si bd_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}

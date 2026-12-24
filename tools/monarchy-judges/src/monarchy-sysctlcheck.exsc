@@ -1,0 +1,1677 @@
+// tools/monarchy-judges/src/monarchy-sysctlcheck.exsc
+// Pure-Exsecutor judge for /etc/sysctl.d/99-monarchy-security.conf.
+// SPDX-License-Identifier: BSD-2-Clause
+// Exit: 0 valid, 1 rejected, 2 input > 64 KiB.
+
+structura ScSeen {
+    kline: acies<u32, 35>
+}
+
+functio sc_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio sc_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio sc_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio sc_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio sc_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio sc_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + sc_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio sc_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = sc_puts(s, "monarchy-sysctlcheck: line ");
+    w = w + sc_putnum(s, line);
+    si col gt 0 {
+        w = w + sc_puts(s, ", column ");
+        w = w + sc_putnum(s, col);
+    }
+    w = w + sc_puts(s, ": ");
+    w = w + sc_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio sc_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+// Parse non-negative integer in buf[a..b), no leading zeros (except "0"), max 999999999.
+// Returns 1000000000 on invalid.
+functio sc_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis v: mensura = 0;
+    per i in a..b {
+        si sc_digit(buf[i]) eq 0 { redde 1000000000; }
+        v = v * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde v;
+}
+
+// Match "vm.swappiness" (13 bytes)
+functio sc_eq_31(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 13 { redde 0; }
+    si buf[a + 0] ne 118 { redde 0; }
+    si buf[a + 1] ne 109 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 115 { redde 0; }
+    si buf[a + 4] ne 119 { redde 0; }
+    si buf[a + 5] ne 97 { redde 0; }
+    si buf[a + 6] ne 112 { redde 0; }
+    si buf[a + 7] ne 112 { redde 0; }
+    si buf[a + 8] ne 105 { redde 0; }
+    si buf[a + 9] ne 110 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 115 { redde 0; }
+    si buf[a + 12] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "fs.suid_dumpable" (16 bytes)
+functio sc_eq_2(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 16 { redde 0; }
+    si buf[a + 0] ne 102 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 115 { redde 0; }
+    si buf[a + 4] ne 117 { redde 0; }
+    si buf[a + 5] ne 105 { redde 0; }
+    si buf[a + 6] ne 100 { redde 0; }
+    si buf[a + 7] ne 95 { redde 0; }
+    si buf[a + 8] ne 100 { redde 0; }
+    si buf[a + 9] ne 117 { redde 0; }
+    si buf[a + 10] ne 109 { redde 0; }
+    si buf[a + 11] ne 112 { redde 0; }
+    si buf[a + 12] ne 97 { redde 0; }
+    si buf[a + 13] ne 98 { redde 0; }
+    si buf[a + 14] ne 108 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "vm.stat_interval" (16 bytes)
+functio sc_eq_32(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 16 { redde 0; }
+    si buf[a + 0] ne 118 { redde 0; }
+    si buf[a + 1] ne 109 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 115 { redde 0; }
+    si buf[a + 4] ne 116 { redde 0; }
+    si buf[a + 5] ne 97 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 95 { redde 0; }
+    si buf[a + 8] ne 105 { redde 0; }
+    si buf[a + 9] ne 110 { redde 0; }
+    si buf[a + 10] ne 116 { redde 0; }
+    si buf[a + 11] ne 101 { redde 0; }
+    si buf[a + 12] ne 114 { redde 0; }
+    si buf[a + 13] ne 118 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    redde 1;
+}
+
+// Match "fs.protected_fifos" (18 bytes)
+functio sc_eq_9(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 18 { redde 0; }
+    si buf[a + 0] ne 102 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 112 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 99 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 100 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 102 { redde 0; }
+    si buf[a + 14] ne 105 { redde 0; }
+    si buf[a + 15] ne 102 { redde 0; }
+    si buf[a + 16] ne 111 { redde 0; }
+    si buf[a + 17] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.kptr_restrict" (20 bytes)
+functio sc_eq_0(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 20 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 107 { redde 0; }
+    si buf[a + 8] ne 112 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 114 { redde 0; }
+    si buf[a + 11] ne 95 { redde 0; }
+    si buf[a + 12] ne 114 { redde 0; }
+    si buf[a + 13] ne 101 { redde 0; }
+    si buf[a + 14] ne 115 { redde 0; }
+    si buf[a + 15] ne 116 { redde 0; }
+    si buf[a + 16] ne 114 { redde 0; }
+    si buf[a + 17] ne 105 { redde 0; }
+    si buf[a + 18] ne 99 { redde 0; }
+    si buf[a + 19] ne 116 { redde 0; }
+    redde 1;
+}
+
+// Match "fs.protected_regular" (20 bytes)
+functio sc_eq_10(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 20 { redde 0; }
+    si buf[a + 0] ne 102 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 112 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 99 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 100 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 114 { redde 0; }
+    si buf[a + 14] ne 101 { redde 0; }
+    si buf[a + 15] ne 103 { redde 0; }
+    si buf[a + 16] ne 117 { redde 0; }
+    si buf[a + 17] ne 108 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 114 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.dmesg_restrict" (21 bytes)
+functio sc_eq_1(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 21 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 100 { redde 0; }
+    si buf[a + 8] ne 109 { redde 0; }
+    si buf[a + 9] ne 101 { redde 0; }
+    si buf[a + 10] ne 115 { redde 0; }
+    si buf[a + 11] ne 103 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 114 { redde 0; }
+    si buf[a + 14] ne 101 { redde 0; }
+    si buf[a + 15] ne 115 { redde 0; }
+    si buf[a + 16] ne 116 { redde 0; }
+    si buf[a + 17] ne 114 { redde 0; }
+    si buf[a + 18] ne 105 { redde 0; }
+    si buf[a + 19] ne 99 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    redde 1;
+}
+
+// Match "fs.protected_symlinks" (21 bytes)
+functio sc_eq_8(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 21 { redde 0; }
+    si buf[a + 0] ne 102 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 112 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 99 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 100 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 115 { redde 0; }
+    si buf[a + 14] ne 121 { redde 0; }
+    si buf[a + 15] ne 109 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 105 { redde 0; }
+    si buf[a + 18] ne 110 { redde 0; }
+    si buf[a + 19] ne 107 { redde 0; }
+    si buf[a + 20] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "fs.protected_hardlinks" (22 bytes)
+functio sc_eq_7(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 22 { redde 0; }
+    si buf[a + 0] ne 102 { redde 0; }
+    si buf[a + 1] ne 115 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 112 { redde 0; }
+    si buf[a + 4] ne 114 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 116 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 99 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 100 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 104 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 114 { redde 0; }
+    si buf[a + 16] ne 100 { redde 0; }
+    si buf[a + 17] ne 108 { redde 0; }
+    si buf[a + 18] ne 105 { redde 0; }
+    si buf[a + 19] ne 110 { redde 0; }
+    si buf[a + 20] ne 107 { redde 0; }
+    si buf[a + 21] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.timer_migration" (22 bytes)
+functio sc_eq_34(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 22 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 116 { redde 0; }
+    si buf[a + 8] ne 105 { redde 0; }
+    si buf[a + 9] ne 109 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 114 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 109 { redde 0; }
+    si buf[a + 14] ne 105 { redde 0; }
+    si buf[a + 15] ne 103 { redde 0; }
+    si buf[a + 16] ne 114 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 116 { redde 0; }
+    si buf[a + 19] ne 105 { redde 0; }
+    si buf[a + 20] ne 111 { redde 0; }
+    si buf[a + 21] ne 110 { redde 0; }
+    redde 1;
+}
+
+// Match "net.core.bpf_jit_harden" (23 bytes)
+functio sc_eq_5(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 23 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 99 { redde 0; }
+    si buf[a + 5] ne 111 { redde 0; }
+    si buf[a + 6] ne 114 { redde 0; }
+    si buf[a + 7] ne 101 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 98 { redde 0; }
+    si buf[a + 10] ne 112 { redde 0; }
+    si buf[a + 11] ne 102 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 106 { redde 0; }
+    si buf[a + 14] ne 105 { redde 0; }
+    si buf[a + 15] ne 116 { redde 0; }
+    si buf[a + 16] ne 95 { redde 0; }
+    si buf[a + 17] ne 104 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 114 { redde 0; }
+    si buf[a + 20] ne 100 { redde 0; }
+    si buf[a + 21] ne 101 { redde 0; }
+    si buf[a + 22] ne 110 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.tcp_syncookies" (23 bytes)
+functio sc_eq_13(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 23 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 99 { redde 0; }
+    si buf[a + 11] ne 112 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 115 { redde 0; }
+    si buf[a + 14] ne 121 { redde 0; }
+    si buf[a + 15] ne 110 { redde 0; }
+    si buf[a + 16] ne 99 { redde 0; }
+    si buf[a + 17] ne 111 { redde 0; }
+    si buf[a + 18] ne 111 { redde 0; }
+    si buf[a + 19] ne 107 { redde 0; }
+    si buf[a + 20] ne 105 { redde 0; }
+    si buf[a + 21] ne 101 { redde 0; }
+    si buf[a + 22] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.yama.ptrace_scope" (24 bytes)
+functio sc_eq_3(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 24 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 121 { redde 0; }
+    si buf[a + 8] ne 97 { redde 0; }
+    si buf[a + 9] ne 109 { redde 0; }
+    si buf[a + 10] ne 97 { redde 0; }
+    si buf[a + 11] ne 46 { redde 0; }
+    si buf[a + 12] ne 112 { redde 0; }
+    si buf[a + 13] ne 116 { redde 0; }
+    si buf[a + 14] ne 114 { redde 0; }
+    si buf[a + 15] ne 97 { redde 0; }
+    si buf[a + 16] ne 99 { redde 0; }
+    si buf[a + 17] ne 101 { redde 0; }
+    si buf[a + 18] ne 95 { redde 0; }
+    si buf[a + 19] ne 115 { redde 0; }
+    si buf[a + 20] ne 99 { redde 0; }
+    si buf[a + 21] ne 111 { redde 0; }
+    si buf[a + 22] ne 112 { redde 0; }
+    si buf[a + 23] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.randomize_va_space" (25 bytes)
+functio sc_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 25 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 114 { redde 0; }
+    si buf[a + 8] ne 97 { redde 0; }
+    si buf[a + 9] ne 110 { redde 0; }
+    si buf[a + 10] ne 100 { redde 0; }
+    si buf[a + 11] ne 111 { redde 0; }
+    si buf[a + 12] ne 109 { redde 0; }
+    si buf[a + 13] ne 105 { redde 0; }
+    si buf[a + 14] ne 122 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 95 { redde 0; }
+    si buf[a + 17] ne 118 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 95 { redde 0; }
+    si buf[a + 20] ne 115 { redde 0; }
+    si buf[a + 21] ne 112 { redde 0; }
+    si buf[a + 22] ne 97 { redde 0; }
+    si buf[a + 23] ne 99 { redde 0; }
+    si buf[a + 24] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.sched_rt_runtime_us" (26 bytes)
+functio sc_eq_30(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 26 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 115 { redde 0; }
+    si buf[a + 8] ne 99 { redde 0; }
+    si buf[a + 9] ne 104 { redde 0; }
+    si buf[a + 10] ne 101 { redde 0; }
+    si buf[a + 11] ne 100 { redde 0; }
+    si buf[a + 12] ne 95 { redde 0; }
+    si buf[a + 13] ne 114 { redde 0; }
+    si buf[a + 14] ne 116 { redde 0; }
+    si buf[a + 15] ne 95 { redde 0; }
+    si buf[a + 16] ne 114 { redde 0; }
+    si buf[a + 17] ne 117 { redde 0; }
+    si buf[a + 18] ne 110 { redde 0; }
+    si buf[a + 19] ne 116 { redde 0; }
+    si buf[a + 20] ne 105 { redde 0; }
+    si buf[a + 21] ne 109 { redde 0; }
+    si buf[a + 22] ne 101 { redde 0; }
+    si buf[a + 23] ne 95 { redde 0; }
+    si buf[a + 24] ne 117 { redde 0; }
+    si buf[a + 25] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.all.rp_filter" (27 bytes)
+functio sc_eq_11(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 27 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 114 { redde 0; }
+    si buf[a + 19] ne 112 { redde 0; }
+    si buf[a + 20] ne 95 { redde 0; }
+    si buf[a + 21] ne 102 { redde 0; }
+    si buf[a + 22] ne 105 { redde 0; }
+    si buf[a + 23] ne 108 { redde 0; }
+    si buf[a + 24] ne 116 { redde 0; }
+    si buf[a + 25] ne 101 { redde 0; }
+    si buf[a + 26] ne 114 { redde 0; }
+    redde 1;
+}
+
+// Match "vm.compaction_proactiveness" (27 bytes)
+functio sc_eq_33(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 27 { redde 0; }
+    si buf[a + 0] ne 118 { redde 0; }
+    si buf[a + 1] ne 109 { redde 0; }
+    si buf[a + 2] ne 46 { redde 0; }
+    si buf[a + 3] ne 99 { redde 0; }
+    si buf[a + 4] ne 111 { redde 0; }
+    si buf[a + 5] ne 109 { redde 0; }
+    si buf[a + 6] ne 112 { redde 0; }
+    si buf[a + 7] ne 97 { redde 0; }
+    si buf[a + 8] ne 99 { redde 0; }
+    si buf[a + 9] ne 116 { redde 0; }
+    si buf[a + 10] ne 105 { redde 0; }
+    si buf[a + 11] ne 111 { redde 0; }
+    si buf[a + 12] ne 110 { redde 0; }
+    si buf[a + 13] ne 95 { redde 0; }
+    si buf[a + 14] ne 112 { redde 0; }
+    si buf[a + 15] ne 114 { redde 0; }
+    si buf[a + 16] ne 111 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 99 { redde 0; }
+    si buf[a + 19] ne 116 { redde 0; }
+    si buf[a + 20] ne 105 { redde 0; }
+    si buf[a + 21] ne 118 { redde 0; }
+    si buf[a + 22] ne 101 { redde 0; }
+    si buf[a + 23] ne 110 { redde 0; }
+    si buf[a + 24] ne 101 { redde 0; }
+    si buf[a + 25] ne 115 { redde 0; }
+    si buf[a + 26] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.all.log_martians" (30 bytes)
+functio sc_eq_28(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 30 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 108 { redde 0; }
+    si buf[a + 19] ne 111 { redde 0; }
+    si buf[a + 20] ne 103 { redde 0; }
+    si buf[a + 21] ne 95 { redde 0; }
+    si buf[a + 22] ne 109 { redde 0; }
+    si buf[a + 23] ne 97 { redde 0; }
+    si buf[a + 24] ne 114 { redde 0; }
+    si buf[a + 25] ne 116 { redde 0; }
+    si buf[a + 26] ne 105 { redde 0; }
+    si buf[a + 27] ne 97 { redde 0; }
+    si buf[a + 28] ne 110 { redde 0; }
+    si buf[a + 29] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.default.rp_filter" (31 bytes)
+functio sc_eq_12(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 31 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 114 { redde 0; }
+    si buf[a + 23] ne 112 { redde 0; }
+    si buf[a + 24] ne 95 { redde 0; }
+    si buf[a + 25] ne 102 { redde 0; }
+    si buf[a + 26] ne 105 { redde 0; }
+    si buf[a + 27] ne 108 { redde 0; }
+    si buf[a + 28] ne 116 { redde 0; }
+    si buf[a + 29] ne 101 { redde 0; }
+    si buf[a + 30] ne 114 { redde 0; }
+    redde 1;
+}
+
+// Match "kernel.unprivileged_bpf_disabled" (32 bytes)
+functio sc_eq_6(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 32 { redde 0; }
+    si buf[a + 0] ne 107 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 114 { redde 0; }
+    si buf[a + 3] ne 110 { redde 0; }
+    si buf[a + 4] ne 101 { redde 0; }
+    si buf[a + 5] ne 108 { redde 0; }
+    si buf[a + 6] ne 46 { redde 0; }
+    si buf[a + 7] ne 117 { redde 0; }
+    si buf[a + 8] ne 110 { redde 0; }
+    si buf[a + 9] ne 112 { redde 0; }
+    si buf[a + 10] ne 114 { redde 0; }
+    si buf[a + 11] ne 105 { redde 0; }
+    si buf[a + 12] ne 118 { redde 0; }
+    si buf[a + 13] ne 105 { redde 0; }
+    si buf[a + 14] ne 108 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 103 { redde 0; }
+    si buf[a + 17] ne 101 { redde 0; }
+    si buf[a + 18] ne 100 { redde 0; }
+    si buf[a + 19] ne 95 { redde 0; }
+    si buf[a + 20] ne 98 { redde 0; }
+    si buf[a + 21] ne 112 { redde 0; }
+    si buf[a + 22] ne 102 { redde 0; }
+    si buf[a + 23] ne 95 { redde 0; }
+    si buf[a + 24] ne 100 { redde 0; }
+    si buf[a + 25] ne 105 { redde 0; }
+    si buf[a + 26] ne 115 { redde 0; }
+    si buf[a + 27] ne 97 { redde 0; }
+    si buf[a + 28] ne 98 { redde 0; }
+    si buf[a + 29] ne 108 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 100 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.all.send_redirects" (32 bytes)
+functio sc_eq_18(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 32 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 115 { redde 0; }
+    si buf[a + 19] ne 101 { redde 0; }
+    si buf[a + 20] ne 110 { redde 0; }
+    si buf[a + 21] ne 100 { redde 0; }
+    si buf[a + 22] ne 95 { redde 0; }
+    si buf[a + 23] ne 114 { redde 0; }
+    si buf[a + 24] ne 101 { redde 0; }
+    si buf[a + 25] ne 100 { redde 0; }
+    si buf[a + 26] ne 105 { redde 0; }
+    si buf[a + 27] ne 114 { redde 0; }
+    si buf[a + 28] ne 101 { redde 0; }
+    si buf[a + 29] ne 99 { redde 0; }
+    si buf[a + 30] ne 116 { redde 0; }
+    si buf[a + 31] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.all.accept_redirects" (34 bytes)
+functio sc_eq_14(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 34 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 99 { redde 0; }
+    si buf[a + 20] ne 99 { redde 0; }
+    si buf[a + 21] ne 101 { redde 0; }
+    si buf[a + 22] ne 112 { redde 0; }
+    si buf[a + 23] ne 116 { redde 0; }
+    si buf[a + 24] ne 95 { redde 0; }
+    si buf[a + 25] ne 114 { redde 0; }
+    si buf[a + 26] ne 101 { redde 0; }
+    si buf[a + 27] ne 100 { redde 0; }
+    si buf[a + 28] ne 105 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 99 { redde 0; }
+    si buf[a + 32] ne 116 { redde 0; }
+    si buf[a + 33] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.all.secure_redirects" (34 bytes)
+functio sc_eq_16(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 34 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 115 { redde 0; }
+    si buf[a + 19] ne 101 { redde 0; }
+    si buf[a + 20] ne 99 { redde 0; }
+    si buf[a + 21] ne 117 { redde 0; }
+    si buf[a + 22] ne 114 { redde 0; }
+    si buf[a + 23] ne 101 { redde 0; }
+    si buf[a + 24] ne 95 { redde 0; }
+    si buf[a + 25] ne 114 { redde 0; }
+    si buf[a + 26] ne 101 { redde 0; }
+    si buf[a + 27] ne 100 { redde 0; }
+    si buf[a + 28] ne 105 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 99 { redde 0; }
+    si buf[a + 32] ne 116 { redde 0; }
+    si buf[a + 33] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv6.conf.all.accept_redirects" (34 bytes)
+functio sc_eq_20(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 34 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 54 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 99 { redde 0; }
+    si buf[a + 20] ne 99 { redde 0; }
+    si buf[a + 21] ne 101 { redde 0; }
+    si buf[a + 22] ne 112 { redde 0; }
+    si buf[a + 23] ne 116 { redde 0; }
+    si buf[a + 24] ne 95 { redde 0; }
+    si buf[a + 25] ne 114 { redde 0; }
+    si buf[a + 26] ne 101 { redde 0; }
+    si buf[a + 27] ne 100 { redde 0; }
+    si buf[a + 28] ne 105 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 99 { redde 0; }
+    si buf[a + 32] ne 116 { redde 0; }
+    si buf[a + 33] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.default.log_martians" (34 bytes)
+functio sc_eq_29(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 34 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 108 { redde 0; }
+    si buf[a + 23] ne 111 { redde 0; }
+    si buf[a + 24] ne 103 { redde 0; }
+    si buf[a + 25] ne 95 { redde 0; }
+    si buf[a + 26] ne 109 { redde 0; }
+    si buf[a + 27] ne 97 { redde 0; }
+    si buf[a + 28] ne 114 { redde 0; }
+    si buf[a + 29] ne 116 { redde 0; }
+    si buf[a + 30] ne 105 { redde 0; }
+    si buf[a + 31] ne 97 { redde 0; }
+    si buf[a + 32] ne 110 { redde 0; }
+    si buf[a + 33] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.default.send_redirects" (36 bytes)
+functio sc_eq_19(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 36 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 115 { redde 0; }
+    si buf[a + 23] ne 101 { redde 0; }
+    si buf[a + 24] ne 110 { redde 0; }
+    si buf[a + 25] ne 100 { redde 0; }
+    si buf[a + 26] ne 95 { redde 0; }
+    si buf[a + 27] ne 114 { redde 0; }
+    si buf[a + 28] ne 101 { redde 0; }
+    si buf[a + 29] ne 100 { redde 0; }
+    si buf[a + 30] ne 105 { redde 0; }
+    si buf[a + 31] ne 114 { redde 0; }
+    si buf[a + 32] ne 101 { redde 0; }
+    si buf[a + 33] ne 99 { redde 0; }
+    si buf[a + 34] ne 116 { redde 0; }
+    si buf[a + 35] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.icmp_echo_ignore_broadcasts" (36 bytes)
+functio sc_eq_26(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 36 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 105 { redde 0; }
+    si buf[a + 10] ne 99 { redde 0; }
+    si buf[a + 11] ne 109 { redde 0; }
+    si buf[a + 12] ne 112 { redde 0; }
+    si buf[a + 13] ne 95 { redde 0; }
+    si buf[a + 14] ne 101 { redde 0; }
+    si buf[a + 15] ne 99 { redde 0; }
+    si buf[a + 16] ne 104 { redde 0; }
+    si buf[a + 17] ne 111 { redde 0; }
+    si buf[a + 18] ne 95 { redde 0; }
+    si buf[a + 19] ne 105 { redde 0; }
+    si buf[a + 20] ne 103 { redde 0; }
+    si buf[a + 21] ne 110 { redde 0; }
+    si buf[a + 22] ne 111 { redde 0; }
+    si buf[a + 23] ne 114 { redde 0; }
+    si buf[a + 24] ne 101 { redde 0; }
+    si buf[a + 25] ne 95 { redde 0; }
+    si buf[a + 26] ne 98 { redde 0; }
+    si buf[a + 27] ne 114 { redde 0; }
+    si buf[a + 28] ne 111 { redde 0; }
+    si buf[a + 29] ne 97 { redde 0; }
+    si buf[a + 30] ne 100 { redde 0; }
+    si buf[a + 31] ne 99 { redde 0; }
+    si buf[a + 32] ne 97 { redde 0; }
+    si buf[a + 33] ne 115 { redde 0; }
+    si buf[a + 34] ne 116 { redde 0; }
+    si buf[a + 35] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.all.accept_source_route" (37 bytes)
+functio sc_eq_22(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 37 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 99 { redde 0; }
+    si buf[a + 20] ne 99 { redde 0; }
+    si buf[a + 21] ne 101 { redde 0; }
+    si buf[a + 22] ne 112 { redde 0; }
+    si buf[a + 23] ne 116 { redde 0; }
+    si buf[a + 24] ne 95 { redde 0; }
+    si buf[a + 25] ne 115 { redde 0; }
+    si buf[a + 26] ne 111 { redde 0; }
+    si buf[a + 27] ne 117 { redde 0; }
+    si buf[a + 28] ne 114 { redde 0; }
+    si buf[a + 29] ne 99 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 95 { redde 0; }
+    si buf[a + 32] ne 114 { redde 0; }
+    si buf[a + 33] ne 111 { redde 0; }
+    si buf[a + 34] ne 117 { redde 0; }
+    si buf[a + 35] ne 116 { redde 0; }
+    si buf[a + 36] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv6.conf.all.accept_source_route" (37 bytes)
+functio sc_eq_24(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 37 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 54 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 97 { redde 0; }
+    si buf[a + 15] ne 108 { redde 0; }
+    si buf[a + 16] ne 108 { redde 0; }
+    si buf[a + 17] ne 46 { redde 0; }
+    si buf[a + 18] ne 97 { redde 0; }
+    si buf[a + 19] ne 99 { redde 0; }
+    si buf[a + 20] ne 99 { redde 0; }
+    si buf[a + 21] ne 101 { redde 0; }
+    si buf[a + 22] ne 112 { redde 0; }
+    si buf[a + 23] ne 116 { redde 0; }
+    si buf[a + 24] ne 95 { redde 0; }
+    si buf[a + 25] ne 115 { redde 0; }
+    si buf[a + 26] ne 111 { redde 0; }
+    si buf[a + 27] ne 117 { redde 0; }
+    si buf[a + 28] ne 114 { redde 0; }
+    si buf[a + 29] ne 99 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 95 { redde 0; }
+    si buf[a + 32] ne 114 { redde 0; }
+    si buf[a + 33] ne 111 { redde 0; }
+    si buf[a + 34] ne 117 { redde 0; }
+    si buf[a + 35] ne 116 { redde 0; }
+    si buf[a + 36] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.default.accept_redirects" (38 bytes)
+functio sc_eq_15(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 38 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 97 { redde 0; }
+    si buf[a + 23] ne 99 { redde 0; }
+    si buf[a + 24] ne 99 { redde 0; }
+    si buf[a + 25] ne 101 { redde 0; }
+    si buf[a + 26] ne 112 { redde 0; }
+    si buf[a + 27] ne 116 { redde 0; }
+    si buf[a + 28] ne 95 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 100 { redde 0; }
+    si buf[a + 32] ne 105 { redde 0; }
+    si buf[a + 33] ne 114 { redde 0; }
+    si buf[a + 34] ne 101 { redde 0; }
+    si buf[a + 35] ne 99 { redde 0; }
+    si buf[a + 36] ne 116 { redde 0; }
+    si buf[a + 37] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.default.secure_redirects" (38 bytes)
+functio sc_eq_17(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 38 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 115 { redde 0; }
+    si buf[a + 23] ne 101 { redde 0; }
+    si buf[a + 24] ne 99 { redde 0; }
+    si buf[a + 25] ne 117 { redde 0; }
+    si buf[a + 26] ne 114 { redde 0; }
+    si buf[a + 27] ne 101 { redde 0; }
+    si buf[a + 28] ne 95 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 100 { redde 0; }
+    si buf[a + 32] ne 105 { redde 0; }
+    si buf[a + 33] ne 114 { redde 0; }
+    si buf[a + 34] ne 101 { redde 0; }
+    si buf[a + 35] ne 99 { redde 0; }
+    si buf[a + 36] ne 116 { redde 0; }
+    si buf[a + 37] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv6.conf.default.accept_redirects" (38 bytes)
+functio sc_eq_21(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 38 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 54 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 97 { redde 0; }
+    si buf[a + 23] ne 99 { redde 0; }
+    si buf[a + 24] ne 99 { redde 0; }
+    si buf[a + 25] ne 101 { redde 0; }
+    si buf[a + 26] ne 112 { redde 0; }
+    si buf[a + 27] ne 116 { redde 0; }
+    si buf[a + 28] ne 95 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 101 { redde 0; }
+    si buf[a + 31] ne 100 { redde 0; }
+    si buf[a + 32] ne 105 { redde 0; }
+    si buf[a + 33] ne 114 { redde 0; }
+    si buf[a + 34] ne 101 { redde 0; }
+    si buf[a + 35] ne 99 { redde 0; }
+    si buf[a + 36] ne 116 { redde 0; }
+    si buf[a + 37] ne 115 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.conf.default.accept_source_route" (41 bytes)
+functio sc_eq_23(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 41 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 97 { redde 0; }
+    si buf[a + 23] ne 99 { redde 0; }
+    si buf[a + 24] ne 99 { redde 0; }
+    si buf[a + 25] ne 101 { redde 0; }
+    si buf[a + 26] ne 112 { redde 0; }
+    si buf[a + 27] ne 116 { redde 0; }
+    si buf[a + 28] ne 95 { redde 0; }
+    si buf[a + 29] ne 115 { redde 0; }
+    si buf[a + 30] ne 111 { redde 0; }
+    si buf[a + 31] ne 117 { redde 0; }
+    si buf[a + 32] ne 114 { redde 0; }
+    si buf[a + 33] ne 99 { redde 0; }
+    si buf[a + 34] ne 101 { redde 0; }
+    si buf[a + 35] ne 95 { redde 0; }
+    si buf[a + 36] ne 114 { redde 0; }
+    si buf[a + 37] ne 111 { redde 0; }
+    si buf[a + 38] ne 117 { redde 0; }
+    si buf[a + 39] ne 116 { redde 0; }
+    si buf[a + 40] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv6.conf.default.accept_source_route" (41 bytes)
+functio sc_eq_25(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 41 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 54 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 99 { redde 0; }
+    si buf[a + 10] ne 111 { redde 0; }
+    si buf[a + 11] ne 110 { redde 0; }
+    si buf[a + 12] ne 102 { redde 0; }
+    si buf[a + 13] ne 46 { redde 0; }
+    si buf[a + 14] ne 100 { redde 0; }
+    si buf[a + 15] ne 101 { redde 0; }
+    si buf[a + 16] ne 102 { redde 0; }
+    si buf[a + 17] ne 97 { redde 0; }
+    si buf[a + 18] ne 117 { redde 0; }
+    si buf[a + 19] ne 108 { redde 0; }
+    si buf[a + 20] ne 116 { redde 0; }
+    si buf[a + 21] ne 46 { redde 0; }
+    si buf[a + 22] ne 97 { redde 0; }
+    si buf[a + 23] ne 99 { redde 0; }
+    si buf[a + 24] ne 99 { redde 0; }
+    si buf[a + 25] ne 101 { redde 0; }
+    si buf[a + 26] ne 112 { redde 0; }
+    si buf[a + 27] ne 116 { redde 0; }
+    si buf[a + 28] ne 95 { redde 0; }
+    si buf[a + 29] ne 115 { redde 0; }
+    si buf[a + 30] ne 111 { redde 0; }
+    si buf[a + 31] ne 117 { redde 0; }
+    si buf[a + 32] ne 114 { redde 0; }
+    si buf[a + 33] ne 99 { redde 0; }
+    si buf[a + 34] ne 101 { redde 0; }
+    si buf[a + 35] ne 95 { redde 0; }
+    si buf[a + 36] ne 114 { redde 0; }
+    si buf[a + 37] ne 111 { redde 0; }
+    si buf[a + 38] ne 117 { redde 0; }
+    si buf[a + 39] ne 116 { redde 0; }
+    si buf[a + 40] ne 101 { redde 0; }
+    redde 1;
+}
+
+// Match "net.ipv4.icmp_ignore_bogus_error_responses" (42 bytes)
+functio sc_eq_27(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 42 { redde 0; }
+    si buf[a + 0] ne 110 { redde 0; }
+    si buf[a + 1] ne 101 { redde 0; }
+    si buf[a + 2] ne 116 { redde 0; }
+    si buf[a + 3] ne 46 { redde 0; }
+    si buf[a + 4] ne 105 { redde 0; }
+    si buf[a + 5] ne 112 { redde 0; }
+    si buf[a + 6] ne 118 { redde 0; }
+    si buf[a + 7] ne 52 { redde 0; }
+    si buf[a + 8] ne 46 { redde 0; }
+    si buf[a + 9] ne 105 { redde 0; }
+    si buf[a + 10] ne 99 { redde 0; }
+    si buf[a + 11] ne 109 { redde 0; }
+    si buf[a + 12] ne 112 { redde 0; }
+    si buf[a + 13] ne 95 { redde 0; }
+    si buf[a + 14] ne 105 { redde 0; }
+    si buf[a + 15] ne 103 { redde 0; }
+    si buf[a + 16] ne 110 { redde 0; }
+    si buf[a + 17] ne 111 { redde 0; }
+    si buf[a + 18] ne 114 { redde 0; }
+    si buf[a + 19] ne 101 { redde 0; }
+    si buf[a + 20] ne 95 { redde 0; }
+    si buf[a + 21] ne 98 { redde 0; }
+    si buf[a + 22] ne 111 { redde 0; }
+    si buf[a + 23] ne 103 { redde 0; }
+    si buf[a + 24] ne 117 { redde 0; }
+    si buf[a + 25] ne 115 { redde 0; }
+    si buf[a + 26] ne 95 { redde 0; }
+    si buf[a + 27] ne 101 { redde 0; }
+    si buf[a + 28] ne 114 { redde 0; }
+    si buf[a + 29] ne 114 { redde 0; }
+    si buf[a + 30] ne 111 { redde 0; }
+    si buf[a + 31] ne 114 { redde 0; }
+    si buf[a + 32] ne 95 { redde 0; }
+    si buf[a + 33] ne 114 { redde 0; }
+    si buf[a + 34] ne 101 { redde 0; }
+    si buf[a + 35] ne 115 { redde 0; }
+    si buf[a + 36] ne 112 { redde 0; }
+    si buf[a + 37] ne 111 { redde 0; }
+    si buf[a + 38] ne 110 { redde 0; }
+    si buf[a + 39] ne 115 { redde 0; }
+    si buf[a + 40] ne 101 { redde 0; }
+    si buf[a + 41] ne 115 { redde 0; }
+    redde 1;
+}
+
+functio sc_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 13 {
+        si sc_eq_31(buf, a, n) eq 1 { redde 31; }
+        redde 255;
+    }
+    si n eq 16 {
+        si sc_eq_2(buf, a, n) eq 1 { redde 2; }
+        si sc_eq_32(buf, a, n) eq 1 { redde 32; }
+        redde 255;
+    }
+    si n eq 18 {
+        si sc_eq_9(buf, a, n) eq 1 { redde 9; }
+        redde 255;
+    }
+    si n eq 20 {
+        si sc_eq_0(buf, a, n) eq 1 { redde 0; }
+        si sc_eq_10(buf, a, n) eq 1 { redde 10; }
+        redde 255;
+    }
+    si n eq 21 {
+        si sc_eq_1(buf, a, n) eq 1 { redde 1; }
+        si sc_eq_8(buf, a, n) eq 1 { redde 8; }
+        redde 255;
+    }
+    si n eq 22 {
+        si sc_eq_7(buf, a, n) eq 1 { redde 7; }
+        si sc_eq_34(buf, a, n) eq 1 { redde 34; }
+        redde 255;
+    }
+    si n eq 23 {
+        si sc_eq_5(buf, a, n) eq 1 { redde 5; }
+        si sc_eq_13(buf, a, n) eq 1 { redde 13; }
+        redde 255;
+    }
+    si n eq 24 {
+        si sc_eq_3(buf, a, n) eq 1 { redde 3; }
+        redde 255;
+    }
+    si n eq 25 {
+        si sc_eq_4(buf, a, n) eq 1 { redde 4; }
+        redde 255;
+    }
+    si n eq 26 {
+        si sc_eq_30(buf, a, n) eq 1 { redde 30; }
+        redde 255;
+    }
+    si n eq 27 {
+        si sc_eq_11(buf, a, n) eq 1 { redde 11; }
+        si sc_eq_33(buf, a, n) eq 1 { redde 33; }
+        redde 255;
+    }
+    si n eq 30 {
+        si sc_eq_28(buf, a, n) eq 1 { redde 28; }
+        redde 255;
+    }
+    si n eq 31 {
+        si sc_eq_12(buf, a, n) eq 1 { redde 12; }
+        redde 255;
+    }
+    si n eq 32 {
+        si sc_eq_6(buf, a, n) eq 1 { redde 6; }
+        si sc_eq_18(buf, a, n) eq 1 { redde 18; }
+        redde 255;
+    }
+    si n eq 34 {
+        si sc_eq_14(buf, a, n) eq 1 { redde 14; }
+        si sc_eq_16(buf, a, n) eq 1 { redde 16; }
+        si sc_eq_20(buf, a, n) eq 1 { redde 20; }
+        si sc_eq_29(buf, a, n) eq 1 { redde 29; }
+        redde 255;
+    }
+    si n eq 36 {
+        si sc_eq_19(buf, a, n) eq 1 { redde 19; }
+        si sc_eq_26(buf, a, n) eq 1 { redde 26; }
+        redde 255;
+    }
+    si n eq 37 {
+        si sc_eq_22(buf, a, n) eq 1 { redde 22; }
+        si sc_eq_24(buf, a, n) eq 1 { redde 24; }
+        redde 255;
+    }
+    si n eq 38 {
+        si sc_eq_15(buf, a, n) eq 1 { redde 15; }
+        si sc_eq_17(buf, a, n) eq 1 { redde 17; }
+        si sc_eq_21(buf, a, n) eq 1 { redde 21; }
+        redde 255;
+    }
+    si n eq 41 {
+        si sc_eq_23(buf, a, n) eq 1 { redde 23; }
+        si sc_eq_25(buf, a, n) eq 1 { redde 25; }
+        redde 255;
+    }
+    si n eq 42 {
+        si sc_eq_27(buf, a, n) eq 1 { redde 27; }
+        redde 255;
+    }
+    redde 255;
+}
+
+functio sc_check_range(kid: u8, val: mensura) -> u8 {
+    si kid eq 0 { si val lt 1 { redde 0; } si val gt 2 { redde 0; } redde 1; }
+    si kid eq 1 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 2 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 3 { si val lt 1 { redde 0; } si val gt 3 { redde 0; } redde 1; }
+    si kid eq 4 { si val lt 2 { redde 0; } si val gt 2 { redde 0; } redde 1; }
+    si kid eq 5 { si val lt 2 { redde 0; } si val gt 2 { redde 0; } redde 1; }
+    si kid eq 6 { si val lt 1 { redde 0; } si val gt 2 { redde 0; } redde 1; }
+    si kid eq 7 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 8 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 9 { si val lt 1 { redde 0; } si val gt 2 { redde 0; } redde 1; }
+    si kid eq 10 { si val lt 1 { redde 0; } si val gt 2 { redde 0; } redde 1; }
+    si kid eq 11 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 12 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 13 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 14 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 15 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 16 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 17 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 18 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 19 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 20 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 21 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 22 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 23 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 24 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 25 { si val lt 0 { redde 0; } si val gt 0 { redde 0; } redde 1; }
+    si kid eq 26 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 27 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 28 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 29 { si val lt 1 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    si kid eq 30 { si val lt 100000 { redde 0; } si val gt 990000 { redde 0; } redde 1; }
+    si kid eq 31 { si val lt 0 { redde 0; } si val gt 60 { redde 0; } redde 1; }
+    si kid eq 32 { si val lt 1 { redde 0; } si val gt 600 { redde 0; } redde 1; }
+    si kid eq 33 { si val lt 0 { redde 0; } si val gt 100 { redde 0; } redde 1; }
+    si kid eq 34 { si val lt 0 { redde 0; } si val gt 1 { redde 0; } redde 1; }
+    redde 0;
+}
+
+functio sc_check_line(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, seen: &mutabilis ScSeen) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis p: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    // Check control / non-ASCII / shell meta across whole line before '#'
+    mutabilis scan_end: mensura = eol;
+    per q in p..eol {
+        si buf[q] lt 32 {
+            si buf[q] ne 9 {
+                firma w = sc_error(s, line, q - bol + 1, "control character not allowed");
+                redde 1;
+            }
+        }
+        si buf[q] ge 127 {
+            firma w = sc_error(s, line, q - bol + 1, "non-ASCII byte not allowed");
+            redde 1;
+        }
+    }
+
+    // Parse key up to '=' or whitespace
+    firma kstart: mensura = p;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter {
+            si buf[p] eq 61 { go = 0; }
+            aliter {
+                si sc_wsp(buf[p]) eq 1 { go = 0; }
+                aliter { p = p + 1; }
+            }
+        }
+    }
+    firma kend: mensura = p;
+    si kend eq kstart {
+        firma w = sc_error(s, line, p - bol + 1, "expected sysctl key");
+        redde 1;
+    }
+
+    // Skip whitespace before '='
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter {
+            si sc_wsp(buf[p]) eq 0 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    si p ge eol {
+        firma w = sc_error(s, line, p - bol + 1, "expected '=' after key");
+        redde 1;
+    }
+    si buf[p] ne 61 {
+        firma w = sc_error(s, line, p - bol + 1, "expected '=' after key");
+        redde 1;
+    }
+    p = p + 1;
+
+    // Skip whitespace after '='
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter {
+            si sc_wsp(buf[p]) eq 0 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    firma vstart: mensura = p;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter {
+            si sc_wsp(buf[p]) eq 1 { go = 0; }
+            aliter {
+                si buf[p] eq 35 { go = 0; }
+                aliter { p = p + 1; }
+            }
+        }
+    }
+    firma vend: mensura = p;
+    si vend eq vstart {
+        firma w = sc_error(s, line, vstart - bol + 1, "missing sysctl value");
+        redde 1;
+    }
+
+    // Trailing content must be whitespace or '#' comment
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; }
+        aliter {
+            si sc_wsp(buf[p]) eq 0 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    si p lt eol {
+        si buf[p] ne 35 {
+            firma w = sc_error(s, line, p - bol + 1, "unexpected trailing token");
+            redde 1;
+        }
+    }
+
+    // Reject shell metacharacters in key or value
+    per q in kstart..vend {
+        si sc_meta(buf[q]) eq 1 {
+            firma w = sc_error(s, line, q - bol + 1, "shell metacharacter not allowed");
+            redde 1;
+        }
+    }
+
+    firma kid: u8 = sc_match_key(buf, kstart, kend - kstart);
+    si kid eq 255 {
+        firma w = sc_error(s, line, kstart - bol + 1, "sysctl key not in Monarchy allowlist");
+        redde 1;
+    }
+
+    firma kidx: mensura = kid sicut mensura;
+    si (*seen).kline[kidx] gt 0 {
+        firma w = sc_error(s, line, kstart - bol + 1, "duplicate sysctl key");
+        redde 1;
+    }
+    (*seen).kline[kidx] = line sicut u32;
+
+    firma val: mensura = sc_parse_uint(buf, vstart, vend);
+    si val eq 1000000000 {
+        firma w = sc_error(s, line, vstart - bol + 1, "value must be a non-negative integer without leading zeros");
+        redde 1;
+    }
+    si sc_check_range(kid, val) eq 0 {
+        firma w = sc_error(s, line, vstart - bol + 1, "sysctl value violates Monarchy hardening policy");
+        redde 1;
+    }
+    redde 0;
+}
+
+functio sc_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis seen: ScSeen = ScSeen { kline: [0; 35] };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis assigns: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = sc_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        mutabilis p: mensura = bol;
+        mutabilis go: u8 = 1;
+        dum go eq 1 terminus 65537 {
+            si p ge eol { go = 0; }
+            aliter {
+                si sc_wsp(buf[p]) eq 0 { go = 0; }
+                aliter { p = p + 1; }
+            }
+        }
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 {
+            firma w = sc_error(s, line, badcol, "NUL byte");
+            errors = errors + 1;
+        } aliter {
+            si bad eq 2 {
+                firma w = sc_error(s, line, badcol, "carriage return (CRLF not allowed)");
+                errors = errors + 1;
+            } aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        b[0] = bol; b[1] = p; b[2] = eol; b[3] = line;
+                        firma e = sc_check_line(s, buf, b, seen);
+                        errors = errors + e;
+                        si e eq 0 { assigns = assigns + 1; }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = sc_puts(s, "monarchy-sysctlcheck: OK (");
+        w = w + sc_putnum(s, assigns);
+        w = w + sc_puts(s, " assignments)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = sc_puts(s, "monarchy-sysctlcheck: ");
+        w = w + sc_putnum(s, errors);
+        si errors eq 1 { w = w + sc_puts(s, " error"); }
+        aliter { w = w + sc_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-sysctlcheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si sc_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}
