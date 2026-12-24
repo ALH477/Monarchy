@@ -1,0 +1,64 @@
+! ~/.Xresources -- Monarchy X11 font, HiDPI, and terminal defaults
+!
+! Updated cleanly by: monarchy display scale <1|1.25|1.5|2>
+! Palette matches corona.exsc and imperium.exsc:
+!   Obsidian       #121110 / #1A1816
+!   Sovereign Gold #C9A227 / #E0BC4B
+!   Crimson Seal   #8C2323
+!   Warm Ivory     #EAE4D3
+!   Muted Slate    #8E887B
+
+! --- HiDPI & Font Rendering ---
+Xft.dpi:        96
+Xft.antialias:  true
+Xft.hinting:    true
+Xft.hintstyle:  hintslight
+Xft.rgba:       rgb
+Xft.lcdfilter:  lcddefault
+
+! --- Shared Terminal Palette ---
+*.background:   #121110
+*.foreground:   #EAE4D3
+*.cursorColor:  #C9A227
+
+! Black / Obsidian
+*.color0:       #121110
+*.color8:       #4A4640
+! Red / Crimson Seal
+*.color1:       #8C2323
+*.color9:       #B83232
+! Green
+*.color2:       #6B8E4E
+*.color10:      #86AE66
+! Yellow / Sovereign Gold
+*.color3:       #C9A227
+*.color11:      #E0BC4B
+! Blue / Slate
+*.color4:       #5B738C
+*.color12:      #7793B0
+! Magenta
+*.color5:       #8C5B73
+*.color13:      #AD7691
+! Cyan
+*.color6:       #5B8C84
+*.color14:      #76ADA4
+! White / Warm Ivory
+*.color7:       #EAE4D3
+*.color15:      #F7F3E8
+
+! --- xterm ---
+xterm*termName:          xterm-256color
+xterm*faceName:          DejaVu Sans Mono
+xterm*faceSize:          11
+xterm*scrollBar:         false
+xterm*saveLines:         4096
+xterm*internalBorder:    12
+xterm*selectToClipboard: true
+xterm*metaSendsEscape:   true
+
+! --- rxvt-unicode (urxvt) ---
+URxvt*font:              xft:DejaVu Sans Mono:size=11
+URxvt*scrollBar:         false
+URxvt*saveLines:         4096
+URxvt*internalBorder:    12
+URxvt*letterSpace:       0

@@ -1,0 +1,76 @@
+/* ~/.config/rofi/monarchy.rasi -- Monarchy Obsidian & Sovereign Gold theme */
+
+* {
+    obsidian:       #121110;
+    obsidian-alt:   #1A1816;
+    gold:           #C9A227;
+    gold-bright:    #E0BC4B;
+    crimson:        #8C2323;
+    ivory:          #EAE4D3;
+    slate:          #8E887B;
+
+    background-color: transparent;
+    text-color:       @ivory;
+    font:             "DejaVu Sans Mono 11";
+}
+
+window {
+    width:            560px;
+    background-color: @obsidian;
+    border:           1px solid;
+    border-color:     @gold;
+    padding:          14px;
+}
+
+mainbox {
+    spacing:          10px;
+    children:         [ inputbar, listview ];
+}
+
+inputbar {
+    background-color: @obsidian-alt;
+    border:           0px 0px 1px 0px solid;
+    border-color:     @gold;
+    padding:          8px 10px;
+    spacing:          10px;
+    children:         [ prompt, entry ];
+}
+
+prompt {
+    text-color:       @gold;
+}
+
+entry {
+    placeholder:       "Search apps or Monarchy actions...";
+    placeholder-color: @slate;
+    text-color:        @ivory;
+}
+
+listview {
+    lines:            10;
+    columns:          1;
+    fixed-height:     false;
+    spacing:          4px;
+    scrollbar:        false;
+}
+
+element {
+    padding:          7px 10px;
+    background-color: @obsidian;
+    text-color:       @ivory;
+}
+
+element selected.normal {
+    background-color: @gold;
+    text-color:       @obsidian;
+}
+
+element selected.urgent {
+    background-color: @crimson;
+    text-color:       @ivory;
+}
+
+element-text {
+    background-color: inherit;
+    text-color:       inherit;
+}

@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# desktop/bin/monarchy-launcher -- Unified Super+Space launcher for Monarchy.
+#
+# Uses rofi (with the Monarchy .rasi theme) when installed, falling back
+# automatically to dmenu. Combines direct Monarchy system actions with
+# standard desktop/PATH application launching.
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: monarchy-launcher [--list-actions | --help]
+
+Unified Super+Space launcher for MonarchyOS.
+Uses rofi if installed, otherwise falls back to dmenu.
+
+Options:
+  --list-actions   Print built-in Monarchy system actions and exit
+  -h, --help       Show this help
+EOF
+}
+
+list_actions() {
+  cat <<'EOF'
+[Monarchy] Control Center
+[Monarchy] Security Status
+[Monarchy] Wi-Fi
+[Monarchy] Audio
+[Monarchy] Display
+[Monarchy] Screensaver Preview
+[Monarchy] Power
+[Monarchy] System Setup
+[App] Terminal (xterm)
+[App] Applications (drun/run)
+EOF
+}
+
+find_rofi_theme() {
+  local candidate
+  for candidate in     "${HOME:-}/.config/rofi/monarchy.rasi"     "/etc/monarchy/rofi/monarchy.rasi"     "/usr/share/monarchy/rofi/monarchy.rasi"; do
+    if [[ -r "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+run_in_term() {
+  local title="$1"
+  shift
+  local term="${TERMINAL:-xterm}"
+  exec "$term" -title "$title" -e "$@"
+}
+
+dispatch_choice() {
+  local choice="$1"
+  case "$choice" in
+    "[Monarchy] Control Center")
+      run_in_term "Monarchy Control Center" monarchy
+      ;;
+    "[Monarchy] Security Status")
+      run_in_term "Monarchy Security Status" sh -c 'monarchy security check; printf "\nPress Enter to close..."; read -r _'
+      ;;
+    "[Monarchy] Wi-Fi")
+      run_in_term "Monarchy Wi-Fi" sh -c 'monarchy wifi status; printf "\nPress Enter to close..."; read -r _'
+      ;;
+    "[Monarchy] Audio")
+      run_in_term "Monarchy Audio" sh -c 'monarchy audio status; printf "\nPress Enter to close..."; read -r _'
+      ;;
+    "[Monarchy] Display")
+      run_in_term "Monarchy Display" sh -c 'monarchy display status; printf "\nPress Enter to close..."; read -r _'
+      ;;
+    "[Monarchy] Screensaver Preview")
+      exec monarchy screensaver preview
+      ;;
+    "[Monarchy] Power")
+      run_in_term "Monarchy Power" sh -c 'monarchy power status; printf "
+Commands: monarchy power [suspend|reboot|poweroff]\nPress Enter to close..."; read -r _'
+      ;;
+    "[Monarchy] System Setup")
+      run_in_term "Monarchy Setup" monarchy setup
+      ;;
+    "[App] Terminal (xterm)")
+      exec "${TERMINAL:-xterm}"
+      ;;
+    "[App] Applications (drun/run)")
+      if command -v rofi >/dev/null 2>&1; then
+        local theme=""
+        if theme="$(find_rofi_theme)"; then
+          exec rofi -show drun -theme "$theme"
+        else
+          exec rofi -show drun
+        fi
+      elif command -v dmenu_run >/dev/null 2>&1; then
+        exec dmenu_run -nb '#121110' -nf '#EAE4D3' -sb '#C9A227' -sf '#121110' -p 'RUN>'
+      else
+        printf 'monarchy-launcher: neither rofi nor dmenu_run is installed.\n' >&2
+        exit 1
+      fi
+      ;;
+    "")
+      exit 0
+      ;;
+    *)
+      # If the user typed a custom command directly, execute it via PATH.
+      if command -v "$choice" >/dev/null 2>&1; then
+        exec "$choice"
+      fi
+      printf 'monarchy-launcher: unknown selection: %s\n' "$choice" >&2
+      exit 1
+      ;;
+  esac
+}
+
+main() {
+  case "${1:-}" in
+    --list-actions)
+      list_actions
+      exit 0
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    "")
+      ;;
+    *)
+      printf 'monarchy-launcher: unknown argument: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+
+  local choice=""
+  if command -v rofi >/dev/null 2>&1; then
+    local theme=""
+    if theme="$(find_rofi_theme)"; then
+      choice="$(list_actions | rofi -dmenu -i -p 'MONARCHY' -theme "$theme" || true)"
+    else
+      choice="$(list_actions | rofi -dmenu -i -p 'MONARCHY' || true)"
+    fi
+  elif command -v dmenu >/dev/null 2>&1; then
+    choice="$(list_actions | dmenu -i -p 'MONARCHY>' -nb '#121110' -nf '#EAE4D3' -sb '#C9A227' -sf '#121110' || true)"
+  else
+    printf 'monarchy-launcher: install rofi or dmenu to use the graphical launcher.\n' >&2
+    exit 1
+  fi
+
+  dispatch_choice "$choice"
+}
+
+main "$@"

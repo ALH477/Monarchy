@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ~/.config/openbox/menu.xml: Monarchy root menu -->
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="power-menu" label="Power">
+    <item label="Suspend">
+      <action name="Execute">
+        <command>monarchy power suspend</command>
+      </action>
+    </item>
+    <item label="Reboot">
+      <action name="Execute">
+        <command>monarchy power reboot</command>
+      </action>
+    </item>
+    <item label="Power Off">
+      <action name="Execute">
+        <command>monarchy power poweroff</command>
+      </action>
+    </item>
+  </menu>
+
+  <menu id="root-menu" label="Monarchy">
+    <item label="Quick Launcher (Super+Space)">
+      <action name="Execute">
+        <command>monarchy-launcher</command>
+      </action>
+    </item>
+    <item label="Terminal (Super+Return)">
+      <action name="Execute">
+        <command>xterm</command>
+      </action>
+    </item>
+    <separator/>
+    <item label="Monarchy Control Center">
+      <action name="Execute">
+        <command>xterm -title "Monarchy Control Center" -e monarchy</command>
+      </action>
+    </item>
+    <item label="Security Check">
+      <action name="Execute">
+        <command>xterm -title "Monarchy Security Check" -e sh -c 'monarchy security check; printf "\nPress Enter to close..."; read -r _'</command>
+      </action>
+    </item>
+    <item label="Screensaver Preview">
+      <action name="Execute">
+        <command>monarchy screensaver preview</command>
+      </action>
+    </item>
+    <item label="System Setup">
+      <action name="Execute">
+        <command>xterm -title "Monarchy Setup" -e monarchy setup</command>
+      </action>
+    </item>
+    <separator/>
+    <menu id="power-menu"/>
+    <item label="Reconfigure Openbox">
+      <action name="Reconfigure"/>
+    </item>
+    <item label="Exit X11">
+      <action name="Exit">
+        <prompt>yes</prompt>
+      </action>
+    </item>
+  </menu>
+</openbox_menu>

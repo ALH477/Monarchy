@@ -25,6 +25,7 @@ machine, and an administrator who can read every moving part.
 ```
 docs/ARCHITECTURE.md                     System architecture overview
 docs/ROADMAP.md                          What is built, what awaits Slackware VM testing, what is next
+desktop/                                 Openbox + Crown Bar (tint2) + rofi/dmenu + touchpad & ACPI defaults
 docs/SECURITY.md                         Security architecture and guidance
 etc/monarchy/monarchy.conf               Central plain-text Monarchy settings
 etc/monarchy/firewall.conf               Plain-text firewall configuration
@@ -38,6 +39,8 @@ installer/                               Tagfile generator, ISO overlay builder,
 kernel/                                  Kernel hardening Kconfig fragment and .config auditor
 packages/                                Curated Slackware package lists and audit usage
 screensavers/                            Exsecutor SOM1 screensavers (corona, imperium), launcher, SlackBuild, Makefile
+scripts/monarchy                         Unified control CLI & dialog(1) Control Center TUI
+scripts/monarchy-setup.sh                First-boot setup wizard (interactive dialog or --non-interactive)
 scripts/monarchy-harden.sh               Audit / dry-run / apply the baseline with backups
 scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature and script audit
 scripts/monarchy-pkg-audit.sh            Validate package lists and compare with installed packages
@@ -125,3 +128,22 @@ Slackware testing is next (see [docs/ROADMAP.md](docs/ROADMAP.md)). A full
 installable ISO has not been built from a real Slackware ISO yet; the
 installer helpers prepare tagfiles and an overlay on top of a stock
 Slackware ISO.
+
+## Desktop & Control CLI
+
+Monarchy aims for macOS-level daily ease of use while keeping every moving part
+plain-text and Slackware-native:
+
+- **Unified CLI & TUI (`scripts/monarchy`):** One command for `status`,
+  `security`, `wifi`, `audio`, `display`, `power`, `screensaver`,
+  `desktop`, and `setup`. Running `monarchy` interactively with `dialog`
+  opens the Monarchy Control Center TUI.
+- **First-boot wizard (`scripts/monarchy-setup.sh`):** Configures hostname,
+  timezone, keymap, HiDPI display scale, Exsecutor screensaver, and firewall
+  ports into `/etc/monarchy/*.conf` (validated by `monarchy-confcheck` when
+  available).
+- **Openbox + Crown Bar (`desktop/`):** Obsidian/Gold/Crimson/Ivory theme
+  matching `corona.exsc` and `imperium.exsc`, 28px `tint2` Crown Bar,
+  unified `Super+Space` `monarchy-launcher` (`rofi` with `dmenu`
+  fallback), natural `libinput` touchpad defaults, and ACPI brightness/volume/lid
+  handling. See [desktop/README.md](desktop/README.md).

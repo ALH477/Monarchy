@@ -96,3 +96,20 @@ rule.
 - CI runs syntax checks, ShellCheck and smoke tests on every push.
 - [`vm/`](../vm/README.md) runs a Slackware guest under plain QEMU/KVM for
   live verification.
+
+## Desktop UX & Control Layer (`desktop/`, `scripts/monarchy`, `scripts/monarchy-setup.sh`)
+
+To make Monarchy effortless to use daily without introducing systemd, hidden
+daemons, or declarative abstraction:
+
+- **Single control surface (`scripts/monarchy`):** Wraps standard Slackware
+  tools (`wpa_supplicant`/`dhcpcd`, PipeWire `wpctl` / ALSA `amixer`,
+  `xrandr`/`xrdb`, `/sys/class/power_supply`, `monarchy-harden.sh`,
+  `monarchy-screensaver`) behind one consistent CLI and optional `dialog` TUI.
+- **First-boot wizard (`scripts/monarchy-setup.sh`):** Writes clean quoted
+  `KEY="value"` files to `/etc/monarchy/monarchy.conf` and
+  `/etc/monarchy/firewall.conf`, validated with `monarchy-confcheck`.
+- **Openbox + Crown Bar (`desktop/`):** Flat Obsidian/Gold/Crimson/Ivory
+  theme, left-aligned geometric `CIML` controls, 28px `tint2` top bar,
+  `Super+Space` `monarchy-launcher` (`rofi` with `dmenu` fallback),
+  `libinput` touchpad config, and ACPI backlight/audio/lid handler.

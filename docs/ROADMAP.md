@@ -43,6 +43,14 @@ Honest status. "Locally verified" means tested on the development box
   stderr and exit status on both backends. The fasmg build passed
   exsecutor's syscall audit (read, write, exit_group only).
 
+- **Desktop UX & Control CLI** (`desktop/`, `scripts/monarchy`, `scripts/monarchy-setup.sh`):
+  Openbox + 28px `tint2` Crown Bar + `rofi`/`dmenu` `monarchy-launcher` +
+  `libinput` touchpad + ACPI handler, unified `monarchy` CLI/TUI, and
+  first-boot `monarchy-setup.sh` wizard. Verified with `bash -n`/`sh -n`,
+  ShellCheck, XML parsing, idempotent desktop install/check, non-interactive
+  setup smoke tests, and `monarchy-confcheck` validation. Not yet rendered on a
+  live X11 Slackware display.
+
 ## Ready for live Slackware VM testing (NixOS laptop)
 
 Follow [vm/README.md](../vm/README.md):

@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild tools/monarchy-confcheck/tests/*.sh"
+          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild tools/monarchy-confcheck/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -33,10 +33,20 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --version
-          shellcheck scripts/*.sh etc/rc.d/* screensavers/bin/* \
+          shellcheck scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* \
             screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh \
             kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild \
-            tools/monarchy-confcheck/tests/*.sh
+            tools/monarchy-confcheck/tests/*.sh \
+            desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart
+
+      - name: Validate Openbox XML configs
+        run: |
+          python3 -c '
+          import xml.etree.ElementTree as ET
+          for path in ("desktop/openbox/rc.xml", "desktop/openbox/menu.xml"):
+              ET.parse(path)
+              print("XML OK:", path)
+          '
 
       - name: Harden smoke test (apply + check)
         run: |
@@ -109,10 +119,13 @@ jobs:
           out=/tmp/monarchy-ci-tagfiles
           rm -rf "$out"
           installer/monarchy-gen-tagfiles.sh --sets base,security,x11-minimal,dev-exsecutor --output-dir "$out"
-          for s in a ap d l n x xap; do test -f "$out/$s/tagfile"; done
+          for s in a ap d l n x xap monarchy; do test -f "$out/$s/tagfile"; done
           grep -qx 'bash:ADD' "$out/a/tagfile"
+          grep -qx 'dialog:ADD' "$out/a/tagfile"
           grep -qx 'openssh:ADD' "$out/n/tagfile"
-          grep -qx 'fluxbox:ADD' "$out/xap/tagfile"
+          grep -qx 'xf86-input-libinput:ADD' "$out/x/tagfile"
+          grep -qx 'openbox:ADD' "$out/monarchy/tagfile"
+          grep -qx 'tint2:ADD' "$out/monarchy/tagfile"
           grep -qx 'aaa_terminfo:SKP' "$out/a/tagfile"
           # Every line is pkg:ADD or pkg:SKP.
           if cat "$out"/*/tagfile | grep -Ev '^[A-Za-z0-9][A-Za-z0-9._+-]*:(ADD|SKP)$'; then
@@ -122,7 +135,7 @@ jobs:
           # Default sets do not select X packages.
           rm -rf "$out"
           installer/monarchy-gen-tagfiles.sh --output-dir "$out"
-          grep -qx 'fluxbox:SKP' "$out/xap/tagfile"
+          grep -qx 'xf86-input-libinput:SKP' "$out/x/tagfile"
           grep -qx 'bash:ADD' "$out/a/tagfile"
           installer/monarchy-gen-tagfiles.sh --stdout > /dev/null
           if installer/monarchy-gen-tagfiles.sh --sets nosuchset --stdout; then exit 1; fi
@@ -174,9 +187,50 @@ jobs:
           kernel/monarchy-kernel-audit.sh --config "$k/good.config"
           gzip -c "$k/good.config" > "$k/good.config.gz"
           kernel/monarchy-kernel-audit.sh --config "$k/good.config.gz"
-          sed -e 's/^CONFIG_SECURITY_YAMA=y/# CONFIG_SECURITY_YAMA is not set/'               -e '/^CONFIG_SECCOMP_FILTER=/d' "$k/good.config" > "$k/bad.config"
+          sed -e 's/^CONFIG_SECURITY_YAMA=y/# CONFIG_SECURITY_YAMA is not set/' \
+              -e '/^CONFIG_SECCOMP_FILTER=/d' "$k/good.config" > "$k/bad.config"
           if kernel/monarchy-kernel-audit.sh --config "$k/bad.config"; then
             echo "expected non-compliant config to fail"
             exit 1
           fi
           if kernel/monarchy-kernel-audit.sh --config /nonexistent.config; then exit 1; fi
+
+      - name: Monarchy CLI, Desktop & Setup smoke tests
+        run: |
+          set -e
+          scripts/monarchy help > /dev/null
+          scripts/monarchy status
+          desktop/bin/monarchy-launcher --list-actions | grep -q '\[Monarchy\] Control Center'
+
+          d=/tmp/monarchy-desktop-ci
+          rm -rf "$d"
+          scripts/monarchy desktop install --root "$d" --user-home "$d/home/testuser"
+          scripts/monarchy desktop check --root "$d" --user-home "$d/home/testuser"
+          scripts/monarchy desktop install --root "$d" --user-home "$d/home/testuser"
+          test ! -e "$d/var/backups/monarchy"
+          test -x "$d/usr/local/bin/monarchy-launcher"
+          test -x "$d/etc/acpi/monarchy-acpi-handler.sh"
+          test -x "$d/home/testuser/.xinitrc"
+          test -f "$d/home/testuser/.config/openbox/rc.xml"
+          test -f "$d/home/testuser/.config/tint2/tint2rc"
+          test -f "$d/home/testuser/.themes/Monarchy/openbox-3/themerc"
+
+          scripts/monarchy display scale 1.5 --user-home "$d/home/testuser"
+          grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$d/home/testuser/.Xresources"
+          scripts/monarchy power status
+          scripts/monarchy power suspend --dry-run
+
+          s=/tmp/monarchy-setup-ci
+          rm -rf "$s"
+          scripts/monarchy-setup.sh --non-interactive --root "$s" \
+            --user-home "$s/home/crown" \
+            --hostname crown --timezone America/Los_Angeles --keymap us \
+            --scale 1.5 --screensaver corona --idle-min 10 --allow-tcp 22
+          grep -qx 'MONARCHY_HOSTNAME="crown"' "$s/etc/monarchy/monarchy.conf"
+          grep -qx 'MONARCHY_TIMEZONE="America/Los_Angeles"' "$s/etc/monarchy/monarchy.conf"
+          grep -qx 'MONARCHY_KEYMAP="us"' "$s/etc/monarchy/monarchy.conf"
+          grep -qx 'MONARCHY_DISPLAY_SCALE="1.5"' "$s/etc/monarchy/monarchy.conf"
+          grep -qx 'MONARCHY_SCREENSAVER_EFFECT="corona"' "$s/etc/monarchy/monarchy.conf"
+          grep -qx 'MONARCHY_SCREENSAVER_IDLE_MIN="10"' "$s/etc/monarchy/monarchy.conf"
+          grep -qx 'ALLOW_TCP_PORTS="22"' "$s/etc/monarchy/firewall.conf"
+          grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$s/home/crown/.Xresources"

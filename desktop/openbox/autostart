@@ -1,0 +1,12 @@
+#!/bin/sh
+# ~/.config/openbox/autostart -- Minimal Openbox session hook
+#
+# When launched via startx (~/.xinitrc), xrdb, xsetroot, tint2, and xautolock
+# are already started. This hook stays minimal and avoids duplicate processes
+# if Openbox is started from a display manager instead of startx.
+
+if command -v tint2 >/dev/null 2>&1; then
+  if ! pgrep -u "$(id -u)" -x tint2 >/dev/null 2>&1; then
+    tint2 &
+  fi
+fi

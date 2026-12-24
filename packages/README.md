@@ -19,7 +19,7 @@ chose to install, and why. Install packages explicitly with `installpkg`.
 |---|---|
 | `base.list` | Minimal Slackware base system: SysV init, core userland, pkgtools, boot, logging, basic networking. |
 | `security.list` | nftables, OpenSSH, GnuPG, cryptsetup, CA certificates, and OpenDoas (SlackBuilds.org). |
-| `x11-minimal.list` | Traditional X11, xterm, one lightweight window manager, and the screensaver runtime (mpv, xautolock). |
+| `x11-minimal.list` | Traditional X11, `xf86-input-libinput`, `xterm`, `dialog`, the Monarchy Openbox + `tint2` + `rofi`/`dmenu` desktop stack, and the screensaver runtime (`mpv`, `xautolock`). |
 | `dev-exsecutor.list` | gcc/binutils/make toolchain, git, SlackBuild build tools, rsync, ShellCheck. |
 
 Names were checked against the Slackware 15.0 x86_64 package index and the

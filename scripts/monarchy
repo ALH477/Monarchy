@@ -1,0 +1,792 @@
+#!/usr/bin/env bash
+# scripts/monarchy -- Unified Monarchy Control CLI & dialog TUI
+#
+# One obvious command for status, security, Wi-Fi, audio, display, power,
+# screensavers, desktop setup, and first-boot configuration. Every action
+# reads or writes plain-text files under /etc and $HOME with zero hidden
+# daemons.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -d "$SCRIPT_DIR/../desktop" && -d "$SCRIPT_DIR/../etc" ]]; then
+  REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+elif [[ -d "/usr/share/monarchy" ]]; then
+  REPO_ROOT="/usr/share/monarchy"
+else
+  REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+fi
+
+die() {
+  printf 'monarchy: error: %s\n' "$*" >&2
+  exit 1
+}
+
+warn() {
+  printf 'monarchy: warning: %s\n' "$*" >&2
+}
+
+# Safely read KEY="value" from a plain-text config file without executing it.
+conf_get() {
+  local file="$1"
+  local key="$2"
+  local default="${3:-}"
+  if [[ ! -r "$file" ]]; then
+    printf '%s\n' "$default"
+    return 0
+  fi
+  local line val=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      "${key}=\""*)
+        val="${line#"${key}=\""}"
+        val="${val%%\"*}"
+        printf '%s\n' "$val"
+        return 0
+        ;;
+    esac
+  done < "$file"
+  printf '%s\n' "$default"
+}
+
+find_confcheck() {
+  if command -v monarchy-confcheck >/dev/null 2>&1; then
+    command -v monarchy-confcheck
+    return 0
+  fi
+  if [[ -x "$REPO_ROOT/tools/monarchy-confcheck/build/monarchy-confcheck" ]]; then
+    printf '%s\n' "$REPO_ROOT/tools/monarchy-confcheck/build/monarchy-confcheck"
+    return 0
+  fi
+  return 1
+}
+
+dpi_for_scale() {
+  case "$1" in
+    1|1.0)  printf '96\n' ;;
+    1.25)   printf '120\n' ;;
+    1.5)    printf '144\n' ;;
+    2|2.0)  printf '192\n' ;;
+    *)      return 1 ;;
+  esac
+}
+
+scale_for_dpi() {
+  case "$1" in
+    96)  printf '1 (96 DPI)\n' ;;
+    120) printf '1.25 (120 DPI)\n' ;;
+    144) printf '1.5 (144 DPI)\n' ;;
+    192) printf '2 (192 DPI)\n' ;;
+    *)   printf 'custom (%s DPI)\n' "$1" ;;
+  esac
+}
+
+read_xft_dpi() {
+  local xres="$1"
+  if [[ ! -r "$xres" ]]; then
+    printf '96\n'
+    return 0
+  fi
+  local line val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^[[:space:]]*Xft.dpi:[[:space:]]*([0-9]+) ]]; then
+      val="${BASH_REMATCH[1]}"
+      printf '%s\n' "$val"
+      return 0
+    fi
+  done < "$xres"
+  printf '96\n'
+}
+
+usage() {
+  cat <<'EOF'
+Usage: monarchy <command> [args...]
+
+Unified Slackware-native control CLI for MonarchyOS.
+Run 'monarchy' with no arguments in an interactive terminal with dialog(1)
+to open the Monarchy Control Center TUI.
+
+Commands:
+  status                                    Show concise system overview
+  security [check|apply|dry-run|firewall|kernel]
+                                            Audit or apply security baseline
+  wifi [status|scan|connect <ssid>]         Manage Wi-Fi (wpa_supplicant/dhcpcd)
+  audio [status|up|down|mute|devices]       Control audio (PipeWire wpctl / ALSA)
+  display [status|scale <1|1.25|1.5|2>|mirror|extend] [--user-home <dir>]
+                                            Manage displays and HiDPI scaling
+  power [status|suspend|reboot|poweroff] [--dry-run]
+                                            Battery status and power actions
+  screensaver [list|preview [effect]|set <effect> <minutes>] [--root <dir>]
+                                            Manage Exsecutor screensavers
+  desktop [install|check] [--root <dir>] [--user-home <dir>]
+                                            Install or audit Openbox/Crown Bar
+  setup [args...]                           Run first-boot setup wizard
+  help                                      Show this help
+EOF
+}
+
+cmd_status() {
+  local host kern fw_state conf_file ss_effect ss_idle dpi scale_desc
+  host="$(hostname 2>/dev/null || cat /etc/HOSTNAME 2>/dev/null || printf 'unknown')"
+  kern="$(uname -sr 2>/dev/null || printf 'unknown')"
+  conf_file="/etc/monarchy/monarchy.conf"
+  if [[ ! -r "$conf_file" && -r "$REPO_ROOT/etc/monarchy/monarchy.conf" ]]; then
+    conf_file="$REPO_ROOT/etc/monarchy/monarchy.conf"
+  fi
+  ss_effect="$(conf_get "$conf_file" MONARCHY_SCREENSAVER_EFFECT corona)"
+  ss_idle="$(conf_get "$conf_file" MONARCHY_SCREENSAVER_IDLE_MIN 10)"
+
+  if [[ -x /etc/rc.d/rc.firewall && -r /etc/monarchy/firewall.conf ]]; then
+    fw_state="installed (/etc/rc.d/rc.firewall)"
+  elif [[ -r /etc/monarchy/firewall.conf ]]; then
+    fw_state="config present (rc.firewall not executable)"
+  else
+    fw_state="not installed (run: monarchy security apply)"
+  fi
+
+  dpi="$(read_xft_dpi "${HOME:-/root}/.Xresources")"
+  scale_desc="$(scale_for_dpi "$dpi")"
+
+  printf 'Monarchy System Status\n'
+  printf '  Hostname:    %s\n' "$host"
+  printf '  Kernel:      %s\n' "$kern"
+  printf '  Firewall:    %s\n' "$fw_state"
+  printf '  Screensaver: %s (idle %s min)\n' "$ss_effect" "$ss_idle"
+  printf '  Display:     scale %s\n' "$scale_desc"
+
+  local bat
+  for bat in /sys/class/power_supply/BAT*; do
+    if [[ -d "$bat" && -r "$bat/capacity" ]]; then
+      local cap st
+      cap="$(cat "$bat/capacity" 2>/dev/null || printf '?')"
+      st="$(cat "$bat/status" 2>/dev/null || printf 'unknown')"
+      printf '  Battery:     %s%% (%s)\n' "$cap" "$st"
+      break
+    fi
+  done
+}
+
+cmd_security() {
+  local sub="${1:-check}"
+  if [[ "$#" -gt 0 ]]; then
+    shift
+  fi
+
+  local harden="$SCRIPT_DIR/monarchy-harden.sh"
+  local kaudit="$REPO_ROOT/kernel/monarchy-kernel-audit.sh"
+
+  case "$sub" in
+    check)
+      [[ -x "$harden" ]] || die "monarchy-harden.sh not found at $harden"
+      exec "$harden" --check "$@"
+      ;;
+    apply)
+      [[ -x "$harden" ]] || die "monarchy-harden.sh not found at $harden"
+      exec "$harden" --apply "$@"
+      ;;
+    dry-run)
+      [[ -x "$harden" ]] || die "monarchy-harden.sh not found at $harden"
+      exec "$harden" --dry-run "$@"
+      ;;
+    firewall)
+      if [[ -x /etc/rc.d/rc.firewall ]]; then
+        exec /etc/rc.d/rc.firewall status
+      elif [[ -x "$REPO_ROOT/etc/rc.d/rc.firewall" ]]; then
+        exec "$REPO_ROOT/etc/rc.d/rc.firewall" status
+      else
+        die "rc.firewall not found"
+      fi
+      ;;
+    kernel)
+      [[ -x "$kaudit" ]] || die "monarchy-kernel-audit.sh not found at $kaudit"
+      exec "$kaudit" "$@"
+      ;;
+    -h|--help)
+      printf 'Usage: monarchy security [check|apply|dry-run|firewall|kernel] [args...]\n'
+      ;;
+    *)
+      die "unknown security subcommand: $sub"
+      ;;
+  esac
+}
+
+detect_wifi_iface() {
+  local path iface
+  for path in /sys/class/net/*/wireless; do
+    if [[ -d "$path" ]]; then
+      iface="$(basename "$(dirname "$path")")"
+      printf '%s\n' "$iface"
+      return 0
+    fi
+  done
+  return 1
+}
+
+cmd_wifi() {
+  local sub="${1:-status}"
+  if [[ "$#" -gt 0 ]]; then
+    shift
+  fi
+
+  case "$sub" in
+    -h|--help)
+      printf 'Usage: monarchy wifi [status|scan|connect <ssid>]\n'
+      return 0
+      ;;
+  esac
+
+  local iface=""
+  if ! iface="$(detect_wifi_iface)"; then
+    die "no wireless interface found under /sys/class/net/*/wireless"
+  fi
+
+  case "$sub" in
+    status)
+      printf 'Wireless interface: %s\n' "$iface"
+      if command -v wpa_cli >/dev/null 2>&1; then
+        wpa_cli -i "$iface" status || true
+      elif command -v iw >/dev/null 2>&1; then
+        iw dev "$iface" link || true
+      else
+        die "neither wpa_cli nor iw is installed"
+      fi
+      ;;
+    scan)
+      if command -v iw >/dev/null 2>&1; then
+        iw dev "$iface" scan | awk '/SSID: / { sub(/^[[:space:]]*SSID: /, ""); if ($0 != "") print }' | sort -u
+      elif command -v wpa_cli >/dev/null 2>&1; then
+        wpa_cli -i "$iface" scan >/dev/null
+        sleep 2
+        wpa_cli -i "$iface" scan_results
+      else
+        die "neither iw nor wpa_cli is installed"
+      fi
+      ;;
+    connect)
+      local ssid="${1:-}"
+      [[ -n "$ssid" ]] || die "usage: monarchy wifi connect <ssid>"
+      [[ "$(id -u)" -eq 0 ]] || die "wifi connect requires root (run with doas)"
+      command -v wpa_passphrase >/dev/null 2>&1 || die "wpa_passphrase (wpa_supplicant) is not installed"
+      command -v wpa_supplicant >/dev/null 2>&1 || die "wpa_supplicant is not installed"
+      local psk=""
+      printf 'Passphrase for %s: ' "$ssid" >&2
+      IFS= read -r -s psk
+      printf '\n' >&2
+      [[ -n "$psk" ]] || die "empty passphrase"
+      umask 077
+      wpa_passphrase "$ssid" "$psk" >> /etc/wpa_supplicant.conf
+      if command -v wpa_cli >/dev/null 2>&1 && wpa_cli -i "$iface" reconfigure >/dev/null 2>&1; then
+        printf 'Reconfigured running wpa_supplicant on %s.\n' "$iface"
+      else
+        wpa_supplicant -B -i "$iface" -c /etc/wpa_supplicant.conf
+      fi
+      if command -v dhcpcd >/dev/null 2>&1; then
+        dhcpcd "$iface"
+      else
+        warn "dhcpcd not installed; obtain an IP address manually on $iface"
+      fi
+      ;;
+    *)
+      die "unknown wifi subcommand: $sub"
+      ;;
+  esac
+}
+
+use_wpctl() {
+  command -v wpctl >/dev/null 2>&1 && wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1
+}
+
+cmd_audio() {
+  local sub="${1:-status}"
+  case "$sub" in
+    -h|--help)
+      printf 'Usage: monarchy audio [status|up|down|mute|devices]\n'
+      return 0
+      ;;
+  esac
+
+  if use_wpctl; then
+    case "$sub" in
+      status)  wpctl get-volume @DEFAULT_AUDIO_SINK@ ;;
+      up)      wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ ;;
+      down)    wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
+      mute)    wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
+      devices) wpctl status ;;
+      *)       die "unknown audio subcommand: $sub" ;;
+    esac
+  elif command -v amixer >/dev/null 2>&1; then
+    case "$sub" in
+      status)  amixer sget Master ;;
+      up)      amixer -q sset Master 5%+ ;;
+      down)    amixer -q sset Master 5%- ;;
+      mute)    amixer -q sset Master toggle ;;
+      devices) amixer scontrols ;;
+      *)       die "unknown audio subcommand: $sub" ;;
+    esac
+  else
+    die "neither PipeWire (wpctl) nor ALSA (amixer) is available"
+  fi
+}
+
+update_xresources_dpi() {
+  local xres="$1"
+  local dpi="$2"
+  local dir tmp
+  dir="$(dirname "$xres")"
+  mkdir -p "$dir"
+  tmp="$(mktemp "$dir/.Xresources.XXXXXX")"
+  if [[ -r "$xres" ]]; then
+    if grep -Eq '^[[:space:]]*Xft.dpi:' "$xres"; then
+      awk -v dpi="$dpi" '
+        /^[[:space:]]*Xft.dpi:/ { print "Xft.dpi:        " dpi; next }
+        { print }
+      ' "$xres" > "$tmp"
+    else
+      cat "$xres" > "$tmp"
+      printf '\nXft.dpi:        %s\n' "$dpi" >> "$tmp"
+    fi
+  else
+    printf '! ~/.Xresources -- created by monarchy display scale\nXft.dpi:        %s\n' "$dpi" > "$tmp"
+  fi
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$xres"
+}
+
+cmd_display() {
+  local sub="status"
+  local user_home="${HOME:-}"
+  local args=()
+
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      --user-home)
+        [[ "$#" -ge 2 ]] || die "--user-home requires a directory"
+        user_home="$2"
+        shift 2
+        ;;
+      -h|--help)
+        printf 'Usage: monarchy display [status|scale <1|1.25|1.5|2>|mirror|extend] [--user-home <dir>]\n'
+        return 0
+        ;;
+      *)
+        args+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  if [[ "${#args[@]}" -gt 0 ]]; then
+    sub="${args[0]}"
+  fi
+  [[ -n "$user_home" ]] || die "HOME is not set; pass --user-home <dir>"
+
+  local xres="$user_home/.Xresources"
+  case "$sub" in
+    status)
+      local dpi
+      dpi="$(read_xft_dpi "$xres")"
+      printf 'Xresources: %s\n' "$xres"
+      printf 'Scale:      %s\n' "$(scale_for_dpi "$dpi")"
+      if [[ -n "${DISPLAY:-}" ]] && command -v xrandr >/dev/null 2>&1; then
+        printf '\nConnected outputs:\n'
+        xrandr --query | grep -E ' connected| disconnected' || true
+      else
+        printf 'Outputs:    (no active X11 DISPLAY or xrandr unavailable)\n'
+      fi
+      ;;
+    scale)
+      local factor="${args[1]:-}"
+      [[ -n "$factor" ]] || die "usage: monarchy display scale <1|1.25|1.5|2>"
+      local dpi
+      dpi="$(dpi_for_scale "$factor")" || die "invalid scale '$factor' (choose 1, 1.25, 1.5, or 2)"
+      update_xresources_dpi "$xres" "$dpi"
+      printf 'Updated %s: Xft.dpi = %s (scale %s)\n' "$xres" "$dpi" "$factor"
+      if [[ -n "${DISPLAY:-}" ]] && command -v xrdb >/dev/null 2>&1; then
+        xrdb -merge "$xres"
+        printf 'Reloaded Xresources into active X11 session.\n'
+      fi
+      ;;
+    mirror|extend)
+      [[ -n "${DISPLAY:-}" ]] || die "DISPLAY is not set (run inside X11)"
+      command -v xrandr >/dev/null 2>&1 || die "xrandr is not installed"
+      mapfile -t outs < <(xrandr --query | awk '/ connected/ { print $1 }')
+      if [[ "${#outs[@]}" -lt 2 ]]; then
+        die "need at least 2 connected displays for $sub (found ${#outs[@]})"
+      fi
+      local primary="${outs[0]}"
+      local secondary="${outs[1]}"
+      if [[ "$sub" == "mirror" ]]; then
+        xrandr --output "$primary" --auto --output "$secondary" --auto --same-as "$primary"
+        printf 'Mirrored %s onto %s.\n' "$secondary" "$primary"
+      else
+        xrandr --output "$primary" --auto --output "$secondary" --auto --right-of "$primary"
+        printf 'Extended %s to the right of %s.\n' "$secondary" "$primary"
+      fi
+      ;;
+    *)
+      die "unknown display subcommand: $sub"
+      ;;
+  esac
+}
+
+cmd_power() {
+  local sub="status"
+  local dry_run=0
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      --dry-run) dry_run=1; shift ;;
+      -h|--help)
+        printf 'Usage: monarchy power [status|suspend|reboot|poweroff] [--dry-run]\n'
+        return 0
+        ;;
+      status|suspend|reboot|poweroff)
+        sub="$1"; shift ;;
+      *)
+        die "unknown power argument: $1" ;;
+    esac
+  done
+
+  case "$sub" in
+    status)
+      local found=0 p name cap st online
+      for p in /sys/class/power_supply/*; do
+        [[ -d "$p" ]] || continue
+        name="$(basename "$p")"
+        if [[ -r "$p/capacity" ]]; then
+          cap="$(cat "$p/capacity" 2>/dev/null || printf '?')"
+          st="$(cat "$p/status" 2>/dev/null || printf 'unknown')"
+          printf '  %s: %s%% (%s)\n' "$name" "$cap" "$st"
+          found=1
+        elif [[ -r "$p/online" ]]; then
+          online="$(cat "$p/online" 2>/dev/null || printf '?')"
+          printf '  %s: online=%s\n' "$name" "$online"
+          found=1
+        fi
+      done
+      if [[ "$found" -eq 0 ]]; then
+        printf '  No power supplies reported under /sys/class/power_supply\n'
+      fi
+      ;;
+    suspend)
+      local cmd=()
+      if command -v loginctl >/dev/null 2>&1; then
+        cmd=(loginctl suspend)
+      elif command -v pm-suspend >/dev/null 2>&1; then
+        cmd=(pm-suspend)
+      else
+        cmd=(sh -c 'printf "mem\n" > /sys/power/state')
+      fi
+      if [[ "$dry_run" -eq 1 ]]; then
+        printf '[dry-run] %s\n' "${cmd[*]}"
+      else
+        exec "${cmd[@]}"
+      fi
+      ;;
+    reboot)
+      local cmd=(/sbin/shutdown -r now)
+      if command -v loginctl >/dev/null 2>&1; then
+        cmd=(loginctl reboot)
+      fi
+      if [[ "$dry_run" -eq 1 ]]; then
+        printf '[dry-run] %s\n' "${cmd[*]}"
+      else
+        exec "${cmd[@]}"
+      fi
+      ;;
+    poweroff)
+      local cmd=(/sbin/shutdown -h now)
+      if command -v loginctl >/dev/null 2>&1; then
+        cmd=(loginctl poweroff)
+      fi
+      if [[ "$dry_run" -eq 1 ]]; then
+        printf '[dry-run] %s\n' "${cmd[*]}"
+      else
+        exec "${cmd[@]}"
+      fi
+      ;;
+  esac
+}
+
+cmd_screensaver() {
+  local root=""
+  local args=()
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      --root)
+        [[ "$#" -ge 2 ]] || die "--root requires a directory"
+        root="${2%/}"
+        shift 2
+        ;;
+      -h|--help)
+        printf 'Usage: monarchy screensaver [list|preview [effect]|set <effect> <minutes>] [--root <dir>]\n'
+        return 0
+        ;;
+      *)
+        args+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  local sub="${args[0]:-list}"
+  local conf="${root}/etc/monarchy/monarchy.conf"
+
+  case "$sub" in
+    list)
+      cat <<'EOF'
+Available Monarchy Exsecutor screensavers:
+  corona     Effect 1 -- Royal gold & crimson crown over animated damask banner
+  imperium   Effect 2 -- Dark amber CRT phosphor waves and rotating diamond crest
+EOF
+      ;;
+    preview)
+      local effect="${args[1]:-}"
+      if [[ -z "$effect" ]]; then
+        effect="$(conf_get "$conf" MONARCHY_SCREENSAVER_EFFECT corona)"
+      fi
+      local bin=""
+      if command -v monarchy-screensaver >/dev/null 2>&1; then
+        bin="$(command -v monarchy-screensaver)"
+      elif [[ -x "$REPO_ROOT/screensavers/bin/monarchy-screensaver" ]]; then
+        bin="$REPO_ROOT/screensavers/bin/monarchy-screensaver"
+      else
+        die "monarchy-screensaver not found"
+      fi
+      exec "$bin" "$effect"
+      ;;
+    set)
+      local effect="${args[1]:-}"
+      local mins="${args[2]:-}"
+      case "$effect" in
+        corona|imperium) ;;
+        *) die "effect must be 'corona' or 'imperium' (got '$effect')" ;;
+      esac
+      if [[ ! "$mins" =~ ^[0-9]+$ || "$mins" -gt 1440 ]]; then
+        die "idle minutes must be an integer between 0 and 1440 (got '$mins')"
+      fi
+      mkdir -p "$(dirname "$conf")"
+      local tmp
+      tmp="$(mktemp "$(dirname "$conf")/.monarchy.conf.XXXXXX")"
+      if [[ -r "$conf" ]]; then
+        awk -v eff="$effect" -v m="$mins" '
+          BEGIN { seen_e=0; seen_m=0 }
+          /^MONARCHY_SCREENSAVER_EFFECT=/ { print "MONARCHY_SCREENSAVER_EFFECT=\"" eff "\""; seen_e=1; next }
+          /^MONARCHY_SCREENSAVER_IDLE_MIN=/ { print "MONARCHY_SCREENSAVER_IDLE_MIN=\"" m "\""; seen_m=1; next }
+          { print }
+          END {
+            if (!seen_e) print "MONARCHY_SCREENSAVER_EFFECT=\"" eff "\""
+            if (!seen_m) print "MONARCHY_SCREENSAVER_IDLE_MIN=\"" m "\""
+          }
+        ' "$conf" > "$tmp"
+      else
+        cat > "$tmp" <<EOF
+# /etc/monarchy/monarchy.conf -- central plain-text Monarchy settings.
+MONARCHY_SCREENSAVER_EFFECT="$effect"
+MONARCHY_SCREENSAVER_IDLE_MIN="$mins"
+EOF
+      fi
+
+      local checker=""
+      if checker="$(find_confcheck)"; then
+        if ! "$checker" < "$tmp"; then
+          rm -f "$tmp"
+          die "monarchy-confcheck rejected updated $conf"
+        fi
+      fi
+
+      if [[ -f "$conf" ]] && ! cmp -s "$conf" "$tmp"; then
+        local ts bdir
+        ts="$(date +%Y%m%d-%H%M%S)"
+        bdir="${root}/var/backups/monarchy/screensaver-${ts}"
+        mkdir -p "$bdir"
+        cp -p "$conf" "$bdir/monarchy.conf"
+      fi
+      chmod 644 "$tmp"
+      mv -f "$tmp" "$conf"
+      printf 'Updated %s: effect=%s idle=%s min\n' "$conf" "$effect" "$mins"
+      ;;
+    *)
+      die "unknown screensaver subcommand: $sub"
+      ;;
+  esac
+}
+
+# Install or audit one file with idempotent backup handling.
+# Globals used: DESKTOP_BACKUP_DIR, DESKTOP_DRIFT
+desktop_sync_file() {
+  local mode_op="$1"   # install | check
+  local src="$2"
+  local dst="$3"
+  local perm="$4"
+
+  [[ -r "$src" ]] || die "missing source file: $src"
+
+  if [[ "$mode_op" == "check" ]]; then
+    if [[ ! -f "$dst" ]]; then
+      printf '  MISSING  %s\n' "$dst"
+      DESKTOP_DRIFT=$((DESKTOP_DRIFT + 1))
+      return 0
+    fi
+    if ! cmp -s "$src" "$dst"; then
+      printf '  DIFFERS  %s\n' "$dst"
+      DESKTOP_DRIFT=$((DESKTOP_DRIFT + 1))
+      return 0
+    fi
+    if [[ "$perm" == "755" && ! -x "$dst" ]]; then
+      printf '  NOTEXEC  %s\n' "$dst"
+      DESKTOP_DRIFT=$((DESKTOP_DRIFT + 1))
+      return 0
+    fi
+    printf '  OK       %s\n' "$dst"
+    return 0
+  fi
+
+  # install
+  mkdir -p "$(dirname "$dst")"
+  if [[ -f "$dst" ]] && cmp -s "$src" "$dst"; then
+    local cur_perm
+    cur_perm="$(stat -c '%a' "$dst" 2>/dev/null || printf '')"
+    if [[ "$cur_perm" == "$perm" ]]; then
+      printf '  UNCHANGED %s\n' "$dst"
+      return 0
+    fi
+  elif [[ -f "$dst" ]]; then
+    local rel="${dst#/}"
+    mkdir -p "$DESKTOP_BACKUP_DIR/$(dirname "$rel")"
+    cp -p "$dst" "$DESKTOP_BACKUP_DIR/$rel"
+  fi
+
+  cp "$src" "$dst"
+  chmod "$perm" "$dst"
+  printf '  INSTALLED %s (%s)\n' "$dst" "$perm"
+}
+
+cmd_desktop() {
+  local sub=""
+  local root=""
+  local user_home="${HOME:-}"
+
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      install|check)
+        sub="$1"; shift ;;
+      --root)
+        [[ "$#" -ge 2 ]] || die "--root requires a directory"
+        root="${2%/}"
+        shift 2
+        ;;
+      --user-home)
+        [[ "$#" -ge 2 ]] || die "--user-home requires a directory"
+        user_home="${2%/}"
+        shift 2
+        ;;
+      -h|--help)
+        printf 'Usage: monarchy desktop <install|check> [--root <dir>] [--user-home <dir>]\n'
+        return 0
+        ;;
+      *)
+        die "unknown desktop argument: $1" ;;
+    esac
+  done
+
+  [[ -n "$sub" ]] || die "usage: monarchy desktop <install|check> [--root <dir>] [--user-home <dir>]"
+  [[ -d "$REPO_ROOT/desktop" ]] || die "desktop assets not found at $REPO_ROOT/desktop"
+
+  DESKTOP_BACKUP_DIR="${root}/var/backups/monarchy/desktop-$(date +%Y%m%d-%H%M%S)"
+  DESKTOP_DRIFT=0
+
+  local d="$REPO_ROOT/desktop"
+  local theme_files=(themerc close.xbm iconify.xbm max.xbm max_toggled.xbm)
+  local tf
+
+  printf 'Monarchy desktop (%s):\n' "$sub"
+
+  # System-level assets under --root
+  desktop_sync_file "$sub" "$d/xorg.conf.d/30-monarchy-touchpad.conf" "${root}/etc/X11/xorg.conf.d/30-monarchy-touchpad.conf" 644
+  desktop_sync_file "$sub" "$d/acpi/monarchy-acpi-handler.sh"        "${root}/etc/acpi/monarchy-acpi-handler.sh"               755
+  desktop_sync_file "$sub" "$d/bin/monarchy-launcher"                "${root}/usr/local/bin/monarchy-launcher"                 755
+  desktop_sync_file "$sub" "$d/rofi/monarchy.rasi"                   "${root}/etc/monarchy/rofi/monarchy.rasi"                 644
+  for tf in "${theme_files[@]}"; do
+    desktop_sync_file "$sub" "$d/openbox/themes/Monarchy/openbox-3/$tf" "${root}/usr/share/themes/Monarchy/openbox-3/$tf" 644
+  done
+
+  # User-level assets under --user-home
+  if [[ -n "$user_home" ]]; then
+    desktop_sync_file "$sub" "$d/skel/.xinitrc"            "$user_home/.xinitrc"                   755
+    desktop_sync_file "$sub" "$d/skel/.Xresources"         "$user_home/.Xresources"                644
+    desktop_sync_file "$sub" "$d/openbox/rc.xml"           "$user_home/.config/openbox/rc.xml"     644
+    desktop_sync_file "$sub" "$d/openbox/menu.xml"         "$user_home/.config/openbox/menu.xml"   644
+    desktop_sync_file "$sub" "$d/openbox/autostart"        "$user_home/.config/openbox/autostart"  755
+    desktop_sync_file "$sub" "$d/tint2/tint2rc"            "$user_home/.config/tint2/tint2rc"      644
+    desktop_sync_file "$sub" "$d/rofi/monarchy.rasi"       "$user_home/.config/rofi/monarchy.rasi" 644
+    for tf in "${theme_files[@]}"; do
+      desktop_sync_file "$sub" "$d/openbox/themes/Monarchy/openbox-3/$tf" "$user_home/.themes/Monarchy/openbox-3/$tf" 644
+    done
+  fi
+
+  if [[ "$sub" == "check" && "$DESKTOP_DRIFT" -gt 0 ]]; then
+    printf 'Desktop check found %d difference(s).\n' "$DESKTOP_DRIFT" >&2
+    return 1
+  fi
+}
+
+cmd_setup() {
+  local setup="$SCRIPT_DIR/monarchy-setup.sh"
+  [[ -x "$setup" ]] || die "monarchy-setup.sh not found at $setup"
+  exec "$setup" "$@"
+}
+
+run_tui() {
+  local choice
+  while true; do
+    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 18 66 9       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
+
+    case "$choice" in
+      quit|"") break ;;
+      setup)   "$SCRIPT_DIR/monarchy-setup.sh" || true ;;
+      status|wifi|audio|display|power|screensaver)
+        local out
+        out="$("$0" "$choice" 2>&1 || true)"
+        dialog --title "monarchy $choice" --msgbox "$out" 20 72
+        ;;
+      security)
+        local out
+        out="$("$0" security check 2>&1 || true)"
+        dialog --title "monarchy security check" --msgbox "$out" 22 76
+        ;;
+    esac
+  done
+}
+
+main() {
+  if [[ "$#" -eq 0 ]]; then
+    if [[ -t 0 && -t 1 ]] && command -v dialog >/dev/null 2>&1; then
+      run_tui
+      exit 0
+    fi
+    usage
+    exit 0
+  fi
+
+  local subcmd="$1"
+  shift
+  case "$subcmd" in
+    status)      cmd_status "$@" ;;
+    security)    cmd_security "$@" ;;
+    wifi)        cmd_wifi "$@" ;;
+    audio)       cmd_audio "$@" ;;
+    display)     cmd_display "$@" ;;
+    power)       cmd_power "$@" ;;
+    screensaver) cmd_screensaver "$@" ;;
+    desktop)     cmd_desktop "$@" ;;
+    setup)       cmd_setup "$@" ;;
+    help|-h|--help) usage ;;
+    *)
+      printf 'monarchy: unknown command: %s\n\n' "$subcmd" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

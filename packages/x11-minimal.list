@@ -1,11 +1,12 @@
-# packages/x11-minimal.list -- traditional X11 plus a lean window manager
-# and the runtime for the Monarchy Exsecutor screensavers.
+# packages/x11-minimal.list -- traditional X11 plus the Monarchy Openbox
+# desktop, Crown Bar (tint2), unified launcher, and Exsecutor screensaver stack.
 #
 # One package name per line; '#' starts a comment.
-# X11 libraries that the listed packages pull in are installed by the normal
-# Slackware "X" series; this list names the packages you actually choose.
+# Stock Slackware 15.0 packages map to their official series via
+# installer/slackware64-15.0.series; SlackBuilds.org packages land in
+# monarchy/tagfile so the administrator builds and vets them explicitly.
 
-# --- X server and session start ---
+# --- X server, input, and session start (Slackware stock) ---
 xorg-server
 xinit               # startx / xinit, reads ~/.xinitrc
 xauth
@@ -15,26 +16,29 @@ xrandr
 xkbcomp
 xkeyboard-config
 libxkbfile
+xf86-input-libinput # slackware (x): natural scroll, tap-to-click, clickfinger
 
-# --- Fonts ---
+# --- Fonts (Slackware stock) ---
 fontconfig
 freetype
 dejavu-fonts-ttf
 
-# --- Terminal ---
+# --- Terminal & TUI (Slackware stock) ---
 xterm
+dialog              # slackware (a): monarchy Control Center & monarchy-setup.sh
 
-# --- Window manager: pick ONE ---
-fluxbox             # slackware (xap): light, configurable, tabbed
-# twm               # slackware (x): the classic, smallest option
-# fvwm              # slackware (xap)
-# dwm               # slackbuild (desktop/dwm): suckless tiling
+# --- Monarchy desktop (SlackBuilds.org) ---
+openbox             # slackbuild (desktop/openbox): lightweight ICCCM/EWMH WM
+tint2               # slackbuild (desktop/tint2): 28px Monarchy Crown Bar
+rofi                # slackbuild (desktop/rofi): Super+Space quick launcher
+dmenu               # slackbuild (desktop/dmenu): automatic fallback launcher
+scrot               # slackbuild (graphics/scrot): Super+Shift+S screenshots
+feh                 # slackbuild (graphics/feh): optional wallpaper/image viewer
+# fluxbox           # slackware (xap): alternative stock WM if preferred
 
 # --- Screensaver runtime ---
 # monarchy-screensaver pipes raw 160x100 rgb24 frames into mpv.
-# mpv is NOT in Slackware 15.0; build it from SlackBuilds.org
-# (multimedia/mpv) and read its REQUIRES first.
-mpv                 # slackbuild
+mpv                 # slackbuild (multimedia/mpv)
 ffmpeg              # slackware (l), also used by --render
 xautolock           # slackbuild (desktop/xautolock): idle -> start screensaver
 # xss-lock          # slackbuild (system/xss-lock): alternative idle hook
