@@ -62,6 +62,20 @@ Honest status. "Locally verified" means tested on the development box
   setup smoke tests, and `monarchy-confcheck` validation. Not yet rendered on a
   live X11 Slackware display.
 
+- **Install-path fixes** (`packages/base.list`, `packages/desktop-deps.list`,
+  `scripts/monarchy-setup.sh`, `scripts/monarchy-harden.sh`,
+  `installer/monarchy-postinstall.sh`, `slackbuilds/monarchy-desktop/`,
+  `installer/monarchy-iso-build.sh`, `LICENSE`, `tests/install-path-test.sh`):
+  base now includes firmware, zoneinfo, terminfo, `slackpkg`, UEFI boot,
+  Wi-Fi and ALSA packages, and `desktop-deps` lists the X/toolkit libraries
+  and fonts (closure checked against `DT_NEEDED` of the stock Slackware 15.0
+  packages). Setup applies hostname, timezone and keymap. Hardening and
+  post-install keep admin-owned `/etc/monarchy/*.conf` files (`.new`
+  convention). The `monarchy-desktop` SlackBuild stages the CLI, wizard and
+  desktop files (`.txz` not packed: no `/sbin/makepkg` here). The ISO overlay
+  now includes `desktop/`, `slackbuilds/` and `LICENSE` (tested on a small
+  synthetic ISO).
+
 ## Ready for live Slackware VM testing (NixOS laptop)
 
 Follow [vm/README.md](../vm/README.md):

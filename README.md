@@ -46,7 +46,9 @@ scripts/monarchy-harden.sh               Audit / dry-run / apply the baseline wi
 scripts/monarchy-safe-extract.sh         Tarball extraction gated by exsecutor-arca
 scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature, arca tar-header, and script audit
 scripts/monarchy-pkg-audit.sh            Validate package lists and compare with installed packages
-slackbuilds/                             SlackBuilds for exsecutor, exsecutor-arca, exsecutor-potestas, exsecutor-somnium, exsecutor-for-linux
+slackbuilds/                             SlackBuilds for monarchy-desktop, exsecutor, exsecutor-arca, exsecutor-potestas, exsecutor-somnium, exsecutor-for-linux
+tests/install-path-test.sh               Regression test: setup choices survive post-install; package staging; tagfile closure
+LICENSE                                  BSD-2-Clause (third-party components keep their own licenses)
 tools/monarchy-confcheck/                Exsecutor syntax validator for /etc/monarchy/*.conf files
 tools/monarchy-fwcheck/                  Exsecutor semantic judge for /etc/monarchy/firewall.conf
 vm/                                      Plain QEMU/KVM Slackware test harness
@@ -145,7 +147,14 @@ plain-text and Slackware-native:
 - **First-boot wizard (`scripts/monarchy-setup.sh`):** Configures hostname,
   timezone, keymap, HiDPI display scale, Exsecutor screensaver, and firewall
   ports into `/etc/monarchy/*.conf` (validated by `monarchy-confcheck` when
-  available).
+  available). It also applies them to the system: `/etc/HOSTNAME`,
+  `/etc/localtime` (symlink into `/usr/share/zoneinfo`), and
+  `/etc/rc.d/rc.keymap`. Later runs of `monarchy-harden.sh --apply` or
+  `monarchy-postinstall.sh --apply` keep these admin-owned files and write
+  differing shipped defaults as `.new`.
+- **`monarchy-desktop` package (`slackbuilds/monarchy-desktop/`):** installs
+  `/usr/bin/monarchy`, `/usr/sbin/monarchy-setup`, the launcher, desktop
+  system files, and default user files in `/etc/skel`.
 - **Openbox + Crown Bar (`desktop/`):** Christendom heraldic styling (Sable,
   Or, Gules, Argent, Azure tinctures; arched cross-crown wallpaper), 30px `tint2` Crown Bar,
   unified `Super+Space` `monarchy-launcher` (`rofi` with `dmenu`

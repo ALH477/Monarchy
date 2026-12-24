@@ -11,17 +11,25 @@
 #                is /mnt; for tests use a temporary directory.
 # --config FILE  Monarchy settings file to install as <root>/etc/monarchy/monarchy.conf
 #                (default: etc/monarchy/monarchy.conf in this repository).
+#                An existing <root>/etc/monarchy/monarchy.conf is never
+#                overwritten: if it differs, it is kept and the new version is
+#                written next to it as monarchy.conf.new (Slackware .new
+#                convention). The hostname is then taken from the kept file.
 #
 # What it does:
 #   1. Runs scripts/monarchy-harden.sh (--dry-run or --apply) against --root.
-#   2. Installs <root>/etc/monarchy/monarchy.conf. An existing different file
-#      is first backed up under <root>/var/backups/monarchy/<timestamp>/.
-#   3. If MONARCHY_HOSTNAME is set in that config, writes it to
-#      <root>/etc/HOSTNAME.
+#   2. Installs <root>/etc/monarchy/monarchy.conf if it is missing. An existing
+#      different file is kept, and the new version is written as
+#      monarchy.conf.new.
+#   3. If MONARCHY_HOSTNAME is set in the config that is now in effect, writes
+#      it to <root>/etc/HOSTNAME.
 #   4. Appends the Monarchy boot block to <root>/etc/rc.d/rc.local, between
 #      "# BEGIN MONARCHY" and "# END MONARCHY" markers, and makes rc.local
 #      executable. If the markers are already present the block is left as is.
-#   5. Prints a verification checklist (LUKS2/initrd, bootloader, SSH lockout).
+#   5. Installs the desktop system files and the default user files into
+#      <root>/etc/skel, the same way `monarchy desktop install` and the
+#      monarchy-desktop package do.
+#   6. Prints a verification checklist (LUKS2/initrd, bootloader, SSH lockout).
 #
 # The config is parsed line by line and never executed.
 # Exit status: 0 ok, 1 a step failed or the config is invalid, 2 usage error.
@@ -97,46 +105,56 @@ dest_path() {
     if [ "$ROOT" = "/" ]; then printf '/%s' "$1"; else printf '%s/%s' "$ROOT" "$1"; fi
 }
 
-# --- read MONARCHY_HOSTNAME from the config, without executing it -----------
-HOSTNAME_VALUE=""
-lineno=0
-while IFS= read -r line || [ -n "$line" ]; do
-    lineno=$((lineno + 1))
-    trimmed="${line#"${line%%[![:space:]]*}"}"
-    case "$trimmed" in
-        ''|'#'*) continue ;;
-    esac
-    case "$trimmed" in
-        *=*) ;;
-        *) fail "$CONFIG:$lineno: expected KEY=\"value\"" ;;
-    esac
-    key="${trimmed%%=*}"
-    key="${key%"${key##*[![:space:]]}"}"
-    val="${trimmed#*=}"
-    val="${val#"${val%%[![:space:]]*}"}"
-    # Drop a trailing comment after a closing quote: KEY="value"   # comment
-    quoted_then_comment='^("[^"]*")[[:space:]]+#.*$'
-    if [[ "$val" =~ $quoted_then_comment ]]; then
-        val="${BASH_REMATCH[1]}"
-    fi
-    val="${val%"${val##*[![:space:]]}"}"
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || fail "$CONFIG:$lineno: invalid key name '$key'"
-    case "$val" in
-        \"*\")
-            val="${val#\"}"
-            val="${val%%\"*}"
-            ;;
-        *) fail "$CONFIG:$lineno: value of $key must be in double quotes" ;;
-    esac
-    if [ "$key" = "MONARCHY_HOSTNAME" ]; then
-        HOSTNAME_VALUE="$val"
-    fi
-done < "$CONFIG"
+# Read MONARCHY_HOSTNAME from a KEY="value" config ($1), without executing it.
+# Sets HOSTNAME_VALUE.
+read_hostname() {
+    local file="$1"
+    HOSTNAME_VALUE=""
+    lineno=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        lineno=$((lineno + 1))
+        trimmed="${line#"${line%%[![:space:]]*}"}"
+        case "$trimmed" in
+            ''|'#'*) continue ;;
+        esac
+        case "$trimmed" in
+            *=*) ;;
+            *) fail "$file:$lineno: expected KEY=\"value\"" ;;
+        esac
+        key="${trimmed%%=*}"
+        key="${key%"${key##*[![:space:]]}"}"
+        val="${trimmed#*=}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        # Drop a trailing comment after a closing quote: KEY="value"   # comment
+        quoted_then_comment='^("[^"]*")[[:space:]]+#.*$'
+        if [[ "$val" =~ $quoted_then_comment ]]; then
+            val="${BASH_REMATCH[1]}"
+        fi
+        val="${val%"${val##*[![:space:]]}"}"
+        [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || fail "$file:$lineno: invalid key name '$key'"
+        case "$val" in
+            \"*\")
+                val="${val#\"}"
+                val="${val%%\"*}"
+                ;;
+            *) fail "$file:$lineno: value of $key must be in double quotes" ;;
+        esac
+        if [ "$key" = "MONARCHY_HOSTNAME" ]; then
+            HOSTNAME_VALUE="$val"
+        fi
+    done < "$file"
 
-if [ -n "$HOSTNAME_VALUE" ]; then
-    [[ "$HOSTNAME_VALUE" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || \
-        fail "$CONFIG: MONARCHY_HOSTNAME contains characters not allowed in a host name: $HOSTNAME_VALUE"
-    [ "${#HOSTNAME_VALUE}" -le 64 ] || fail "$CONFIG: MONARCHY_HOSTNAME is longer than 64 characters"
+    if [ -n "$HOSTNAME_VALUE" ]; then
+        [[ "$HOSTNAME_VALUE" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || \
+            fail "$file: MONARCHY_HOSTNAME contains characters not allowed in a host name: $HOSTNAME_VALUE"
+        [ "${#HOSTNAME_VALUE}" -le 64 ] || fail "$file: MONARCHY_HOSTNAME is longer than 64 characters"
+    fi
+}
+
+read_hostname "$CONFIG"
+pre_conf="$(dest_path etc/monarchy/monarchy.conf)"
+if [ -f "$pre_conf" ] && ! cmp -s "$CONFIG" "$pre_conf"; then
+    read_hostname "$pre_conf"
 fi
 
 # Check the rc.local markers before changing anything, so a broken file
@@ -191,22 +209,36 @@ changed=0
 # --- 2. monarchy.conf -------------------------------------------------------
 echo "== 2. /etc/monarchy/monarchy.conf"
 conf_dst="$(dest_path etc/monarchy/monarchy.conf)"
+conf_new="$conf_dst.new"
+EFFECTIVE_CONFIG="$CONFIG"
 if [ -f "$conf_dst" ] && cmp -s "$CONFIG" "$conf_dst"; then
     echo "  [ OK ]      etc/monarchy/monarchy.conf already matches"
-else
-    if [ -e "$conf_dst" ]; then
-        echo "  [ UPDATE ]  etc/monarchy/monarchy.conf"
-        backup_file "$conf_dst" etc/monarchy/monarchy.conf
+elif [ -f "$conf_dst" ]; then
+    # Admin-owned: keep what setup (or the administrator) wrote.
+    EFFECTIVE_CONFIG="$conf_dst"
+    if [ -f "$conf_new" ] && cmp -s "$CONFIG" "$conf_new"; then
+        echo "  [ KEPT ]    etc/monarchy/monarchy.conf differs; monarchy.conf.new already written"
     else
-        echo "  [ INSTALL ] etc/monarchy/monarchy.conf"
+        echo "  [ NEW ]     etc/monarchy/monarchy.conf differs; leaving it, writing monarchy.conf.new"
+        if [ "$MODE" = "apply" ]; then
+            install -m 0644 "$CONFIG" "$conf_new"
+        fi
+        changed=$((changed + 1))
     fi
+elif [ -e "$conf_dst" ]; then
+    fail "$conf_dst exists but is not a regular file"
+else
+    echo "  [ INSTALL ] etc/monarchy/monarchy.conf"
     if [ "$MODE" = "apply" ]; then
         mkdir -p "$(dirname "$conf_dst")"
         install -m 0644 "$CONFIG" "$conf_dst"
+        rm -f "$conf_new"
     fi
     changed=$((changed + 1))
 fi
 echo
+
+read_hostname "$EFFECTIVE_CONFIG"
 
 # --- 3. hostname ------------------------------------------------------------
 echo "== 3. /etc/HOSTNAME"
@@ -286,6 +318,25 @@ else
         chmod 0755 "$rc_local"
     fi
     changed=$((changed + 1))
+fi
+echo
+
+# --- 5. desktop system files and /etc/skel ----------------------------------
+# Same placement as `monarchy desktop install` and the monarchy-desktop
+# package. Existing files are backed up before they are replaced.
+echo "== 5. Desktop system files and /etc/skel"
+if [ -d "$REPO_ROOT/desktop" ] && [ -x "$REPO_ROOT/scripts/monarchy" ]; then
+    SKEL="$(dest_path etc/skel)"
+    desk_args=(desktop install --root "$ROOT" --user-home "$SKEL")
+    if [ "$MODE" = "dry-run" ]; then
+        echo "  [ PLAN ]    would run: monarchy desktop install --root $ROOT --user-home $SKEL"
+        "$REPO_ROOT/scripts/monarchy" desktop check --root "$ROOT" --user-home "$SKEL" || true
+    else
+        [ -d "$SKEL" ] || mkdir -p "$SKEL"
+        "$REPO_ROOT/scripts/monarchy" "${desk_args[@]}"
+    fi
+else
+    echo "  [ SKIP ]    desktop assets or scripts/monarchy not found in $REPO_ROOT"
 fi
 echo
 

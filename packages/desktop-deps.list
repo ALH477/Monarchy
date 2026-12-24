@@ -1,0 +1,78 @@
+# packages/desktop-deps.list -- Slackware libraries, fonts, and drivers that
+# the X server, xterm, and the Monarchy desktop (Openbox, tint2, rofi, dunst,
+# feh) need at run time, but that x11-minimal.list does not name itself.
+#
+# Select it together with x11-minimal:
+#   installer/monarchy-gen-tagfiles.sh --sets base,security,x11-minimal,desktop-deps
+#
+# Every name is a Slackware 15.0 x86_64 package (installer/slackware64-15.0.series).
+# How the list was chosen: the shared-library dependencies (DT_NEEDED) of the
+# executables and X modules in the selected Slackware 15.0 packages were
+# followed recursively, plus the libraries that the SlackBuilds.org builds of
+# openbox, tint2, rofi, dunst, imlib2 (tint2/feh) and libass (mpv) link against.
+# All entries are written as ADD in the tagfiles.
+
+# --- X client libraries ---
+libX11
+libxcb
+libXau
+libXdmcp
+libXext
+libXrender
+libXft
+libXfixes
+libXcursor
+libXrandr
+libXinerama
+libXi                 # tint2 links libXi
+libXmu                # provides libXmuu (xset, xauth, xsetroot)
+libXpm                # xterm
+libXt                 # xterm
+libXaw                # xterm
+libICE                # xterm, libXt
+libSM
+libXfontcache         # xset
+libXxf86misc          # xset
+libXcomposite         # tint2
+libXdamage            # tint2
+libXScrnSaver         # dunst
+xcb-util              # startup-notification
+startup-notification  # openbox (--enable-startup-notification), rofi
+
+# --- X server, input, and GL ---
+libXfont2
+libfontenc
+pixman
+libdrm
+libpciaccess
+libepoxy              # glamor
+libxshmfence          # Xorg
+libglvnd              # libGL/libEGL
+mesa                  # libgbm, DRI drivers (swrast fallback included)
+libinput
+libevdev
+mtdev
+libwacom
+libgudev
+wayland               # mesa libgbm links libwayland-server
+xf86-video-vesa       # fallback driver when no KMS driver works
+
+# --- Fonts ---
+font-misc-misc        # the "fixed"/"cursor" core fonts
+font-cursor-misc      # core cursor font
+font-alias
+encodings             # encodings for core bitmap fonts
+xcursor-themes        # default left_ptr cursor
+
+# --- Toolkit libraries used by Openbox, tint2, rofi, dunst, feh ---
+glib2
+pango
+cairo
+harfbuzz
+graphite2
+fribidi
+gdk-pixbuf2
+libxml2               # fontconfig, librsvg
+libpng
+libjpeg-turbo
+librsvg               # SVG wallpaper (feh -> imlib2 SVG loader)

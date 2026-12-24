@@ -11,6 +11,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -d "$SCRIPT_DIR/../desktop" && -d "$SCRIPT_DIR/../etc" ]]; then
   REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+elif [[ -d "$SCRIPT_DIR/../share/monarchy/desktop" ]]; then
+  # Installed by the monarchy-desktop package: /usr/bin or /usr/sbin -> /usr/share/monarchy
+  REPO_ROOT="$(cd -- "$SCRIPT_DIR/../share/monarchy" && pwd)"
 elif [[ -d "/usr/share/monarchy" ]]; then
   REPO_ROOT="/usr/share/monarchy"
 else
@@ -508,6 +511,26 @@ cmd_power() {
   esac
 }
 
+# Path of the monarchy-screensaver runner, or empty if not found.
+find_screensaver() {
+  if command -v monarchy-screensaver >/dev/null 2>&1; then
+    command -v monarchy-screensaver
+  elif [[ -x "$REPO_ROOT/screensavers/bin/monarchy-screensaver" ]]; then
+    printf '%s\n' "$REPO_ROOT/screensavers/bin/monarchy-screensaver"
+  fi
+}
+
+# Effect names, one per line, from `monarchy-screensaver --list`.
+screensaver_effects() {
+  local bin
+  bin="$(find_screensaver)"
+  if [[ -n "$bin" ]]; then
+    "$bin" --list | awk '/^  [a-z]/ { print $1 }'
+  else
+    printf 'corona\nimperium\n'
+  fi
+}
+
 cmd_screensaver() {
   local root=""
   local args=()
@@ -534,34 +557,31 @@ cmd_screensaver() {
 
   case "$sub" in
     list)
-      cat <<'EOF'
-Available Monarchy Exsecutor screensavers:
-  corona     Effect 1 -- Royal gold & crimson crown over animated damask banner
-  imperium   Effect 2 -- Dark amber CRT phosphor waves and rotating diamond crest
-EOF
+      local bin
+      bin="$(find_screensaver)"
+      if [[ -n "$bin" ]]; then
+        "$bin" --list
+      else
+        printf 'Available screensavers:\n  corona\n  imperium\n'
+        printf '(monarchy-screensaver not found; showing the Monarchy originals only)\n'
+      fi
       ;;
     preview)
       local effect="${args[1]:-}"
       if [[ -z "$effect" ]]; then
         effect="$(conf_get "$conf" MONARCHY_SCREENSAVER_EFFECT corona)"
       fi
-      local bin=""
-      if command -v monarchy-screensaver >/dev/null 2>&1; then
-        bin="$(command -v monarchy-screensaver)"
-      elif [[ -x "$REPO_ROOT/screensavers/bin/monarchy-screensaver" ]]; then
-        bin="$REPO_ROOT/screensavers/bin/monarchy-screensaver"
-      else
-        die "monarchy-screensaver not found"
-      fi
+      local bin
+      bin="$(find_screensaver)"
+      [[ -n "$bin" ]] || die "monarchy-screensaver not found"
       exec "$bin" "$effect"
       ;;
     set)
       local effect="${args[1]:-}"
       local mins="${args[2]:-}"
-      case "$effect" in
-        corona|imperium) ;;
-        *) die "effect must be 'corona' or 'imperium' (got '$effect')" ;;
-      esac
+      if ! screensaver_effects | grep -qx -- "$effect"; then
+        die "unknown effect '$effect' (see: monarchy screensaver list)"
+      fi
       if [[ ! "$mins" =~ ^[0-9]+$ || "$mins" -gt 1440 ]]; then
         die "idle minutes must be an integer between 0 and 1440 (got '$mins')"
       fi
@@ -706,6 +726,8 @@ cmd_desktop() {
   desktop_sync_file "$sub" "$d/xorg.conf.d/30-monarchy-touchpad.conf" "${root}/etc/X11/xorg.conf.d/30-monarchy-touchpad.conf" 644
   desktop_sync_file "$sub" "$d/acpi/monarchy-acpi-handler.sh"        "${root}/etc/acpi/monarchy-acpi-handler.sh"               755
   desktop_sync_file "$sub" "$d/bin/monarchy-launcher"                "${root}/usr/local/bin/monarchy-launcher"                 755
+  # The monarchy-desktop package installs the launcher in /usr/bin; keep both in sync.
+  desktop_sync_file "$sub" "$d/bin/monarchy-launcher"                "${root}/usr/bin/monarchy-launcher"                       755
   desktop_sync_file "$sub" "$d/rofi/monarchy.rasi"                   "${root}/etc/monarchy/rofi/monarchy.rasi"                 644
   desktop_sync_file "$sub" "$d/wallpaper/monarchy-wallpaper.svg"     "${root}/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg" 644
   for tf in "${theme_files[@]}"; do
@@ -834,7 +856,10 @@ cmd_exsecutor() {
 
 cmd_setup() {
   local setup="$SCRIPT_DIR/monarchy-setup.sh"
-  [[ -x "$setup" ]] || die "monarchy-setup.sh not found at $setup"
+  # Installed by the monarchy-desktop package as /usr/sbin/monarchy-setup.
+  [[ -x "$setup" ]] || setup="$SCRIPT_DIR/../sbin/monarchy-setup"
+  [[ -x "$setup" ]] || setup="/usr/sbin/monarchy-setup"
+  [[ -x "$setup" ]] || die "monarchy-setup not found (looked in $SCRIPT_DIR, ../sbin, and /usr/sbin)"
   exec "$setup" "$@"
 }
 
@@ -845,7 +870,7 @@ run_tui() {
 
     case "$choice" in
       quit|"") break ;;
-      setup)   "$SCRIPT_DIR/monarchy-setup.sh" || true ;;
+      setup)   "$0" setup || true ;;
       status|wifi|audio|display|power|screensaver|exsecutor)
         local out
         out="$("$0" "$choice" 2>&1 || true)"

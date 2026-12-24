@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+                |-----handy-ruler------------------------------------------------------|
+monarchy-desktop: monarchy-desktop (Monarchy control CLI, setup wizard, and desktop files)
+monarchy-desktop:
+monarchy-desktop: Installs Monarchy itself on a Slackware 15.0 system:
+monarchy-desktop: /usr/bin/monarchy (control CLI), /usr/sbin/monarchy-setup (first-boot
+monarchy-desktop: wizard), /usr/bin/monarchy-launcher, the Openbox + tint2 + rofi +
+monarchy-desktop: dunst configuration, the wallpaper, default user files in /etc/skel,
+monarchy-desktop: and the repository tree under /usr/share/monarchy.
+monarchy-desktop:
+monarchy-desktop: Admin-owned /etc/monarchy/*.conf files use the Slackware .new
+monarchy-desktop: convention, so upgrades never overwrite your settings.
+monarchy-desktop: Homepage: https://github.com/ALH477/Monarchy

@@ -65,3 +65,29 @@ iproute2
 net-tools
 dhcpcd
 network-scripts
+
+# --- Runtime data, firmware, and hardware (added for package closure) ---
+aaa_terminfo        # terminal descriptions (ncurses apps, dialog, xterm)
+utempter            # xterm links libutempter
+glibc-zoneinfo      # timezone data; monarchy-setup links /etc/localtime here
+kernel-firmware     # firmware blobs loaded by kernel drivers (Wi-Fi, GPU, ...)
+pam                 # login/su authentication (shadow and util-linux link libpam)
+acpid               # ACPI events: power button, lid, laptop keys
+
+# --- Updates ---
+slackpkg            # slackware (ap): install Slackware security updates
+
+# --- UEFI boot (BIOS uses lilo above) ---
+elilo               # Slackware's UEFI bootloader
+grub                # alternative UEFI (and BIOS) bootloader
+efibootmgr          # create/inspect UEFI boot entries (used by elilo/grub)
+efivar
+
+# --- Wi-Fi ---
+wpa_supplicant      # slackware (n): WPA/WPA2 client
+iw                  # slackware (n): wireless interface configuration
+libnl3              # slackware (l): netlink library used by wpa_supplicant and iw
+
+# --- Audio (ALSA; monarchy audio falls back to amixer) ---
+alsa-lib            # slackware (l)
+alsa-utils          # slackware (ap): amixer, alsamixer, alsactl

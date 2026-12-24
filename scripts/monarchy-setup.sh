@@ -11,6 +11,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -d "$SCRIPT_DIR/../desktop" && -d "$SCRIPT_DIR/../etc" ]]; then
   REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+elif [[ -d "$SCRIPT_DIR/../share/monarchy/desktop" ]]; then
+  # Installed by the monarchy-desktop package: /usr/bin or /usr/sbin -> /usr/share/monarchy
+  REPO_ROOT="$(cd -- "$SCRIPT_DIR/../share/monarchy" && pwd)"
 elif [[ -d "/usr/share/monarchy" ]]; then
   REPO_ROOT="/usr/share/monarchy"
 else
@@ -37,7 +40,7 @@ Options:
   --timezone <tz>             Zoneinfo name (default: America/Los_Angeles)
   --keymap <map>              Console keymap (default: us)
   --scale <1|1.25|1.5|2>      X11 HiDPI scale (default: 1)
-  --screensaver <name>        corona or imperium (default: corona)
+  --screensaver <name>        effect from monarchy-screensaver --list (default: corona)
   --idle-min <minutes>        Screensaver idle timeout 0..1440 (default: 10)
   --allow-tcp <ports>         Inbound TCP ports, e.g. "22" (default: "")
   --apply-harden              Run monarchy-harden.sh --apply --root <root>
@@ -45,6 +48,28 @@ Options:
   --dry-run                   Print planned files without writing anything
   -h, --help                  Show this help
 EOF
+}
+
+# The monarchy CLI sits next to this script in a checkout, or in /usr/bin
+# when installed by the monarchy-desktop package (/usr/sbin/monarchy-setup).
+find_harden() {
+  if [[ -x "$SCRIPT_DIR/monarchy-harden.sh" ]]; then
+    printf '%s\n' "$SCRIPT_DIR/monarchy-harden.sh"
+  elif [[ -x /usr/bin/monarchy-harden.sh ]]; then
+    printf '%s\n' /usr/bin/monarchy-harden.sh
+  else
+    die "monarchy-harden.sh not found (looked in $SCRIPT_DIR and /usr/bin)"
+  fi
+}
+
+find_monarchy() {
+  if [[ -x "$SCRIPT_DIR/monarchy" ]]; then
+    printf '%s\n' "$SCRIPT_DIR/monarchy"
+  elif command -v monarchy >/dev/null 2>&1; then
+    command -v monarchy
+  else
+    die "monarchy CLI not found (looked in $SCRIPT_DIR and PATH)"
+  fi
 }
 
 find_confcheck() {
@@ -57,6 +82,22 @@ find_confcheck() {
     return 0
   fi
   return 1
+}
+
+# Effect names, one per line, from `monarchy-screensaver --list` (lines like
+# "  plasma     (id 0)   ..."). Falls back to the two Monarchy originals.
+screensaver_effects() {
+  local bin=""
+  if command -v monarchy-screensaver >/dev/null 2>&1; then
+    bin="$(command -v monarchy-screensaver)"
+  elif [[ -x "$REPO_ROOT/screensavers/bin/monarchy-screensaver" ]]; then
+    bin="$REPO_ROOT/screensavers/bin/monarchy-screensaver"
+  fi
+  if [[ -n "$bin" ]] && "$bin" --list | awk '/^  [a-z]/ { print $1 }' | grep -q .; then
+    "$bin" --list | awk '/^  [a-z]/ { print $1 }'
+  else
+    printf 'corona\nimperium\n'
+  fi
 }
 
 validate_inputs() {
@@ -73,10 +114,9 @@ validate_inputs() {
     1|1.0|1.25|1.5|2|2.0) ;;
     *) die "invalid scale '$CFG_SCALE' (must be 1, 1.25, 1.5, or 2)" ;;
   esac
-  case "$CFG_SCREENSAVER" in
-    corona|imperium) ;;
-    *) die "invalid screensaver '$CFG_SCREENSAVER' (must be corona or imperium)" ;;
-  esac
+  if ! screensaver_effects | grep -qx -- "$CFG_SCREENSAVER"; then
+    die "invalid screensaver '$CFG_SCREENSAVER' (available: $(screensaver_effects | tr '\n' ' '))"
+  fi
   if [[ ! "$CFG_IDLE_MIN" =~ ^[0-9]+$ || "$CFG_IDLE_MIN" -gt 1440 ]]; then
     die "invalid idle minutes '$CFG_IDLE_MIN' (must be 0..1440)"
   fi
@@ -162,9 +202,61 @@ run_dialog_wizard() {
   CFG_TIMEZONE="$(dialog --stdout --title "Monarchy Setup (2/6)"     --inputbox "Timezone (under /usr/share/zoneinfo):" 8 54 "$CFG_TIMEZONE")" || exit 1
   CFG_KEYMAP="$(dialog --stdout --title "Monarchy Setup (3/6)"     --inputbox "Console keymap:" 8 54 "$CFG_KEYMAP")" || exit 1
   CFG_SCALE="$(dialog --stdout --title "Monarchy Setup (4/6)"     --menu "X11 HiDPI display scale:" 12 54 4     1    "1.0x (96 DPI -- standard)"     1.25 "1.25x (120 DPI -- crisp laptop)"     1.5  "1.5x (144 DPI -- HiDPI laptop)"     2    "2.0x (192 DPI -- 4K / Retina)")" || exit 1
-  CFG_SCREENSAVER="$(dialog --stdout --title "Monarchy Setup (5/6)"     --menu "Exsecutor screensaver:" 11 58 2     corona   "Royal gold & crimson crown over damask banner"     imperium "Dark amber CRT phosphor waves & diamond crest")" || exit 1
+  local menu_args=() eff
+  while IFS= read -r eff; do
+    menu_args+=("$eff" "Exsecutor SOM1 effect")
+  done < <(screensaver_effects)
+  CFG_SCREENSAVER="$(dialog --stdout --title "Monarchy Setup (5/6)" --menu "Exsecutor screensaver:" 20 64 15 "${menu_args[@]}")" || exit 1
   CFG_IDLE_MIN="$(dialog --stdout --title "Monarchy Setup (5/6)"     --inputbox "Screensaver idle timeout in minutes (0 disables):" 8 54 "$CFG_IDLE_MIN")" || exit 1
   CFG_ALLOW_TCP="$(dialog --stdout --title "Monarchy Setup (6/6)"     --inputbox "Inbound TCP ports to allow (blank = deny all, e.g. 22):" 8 60 "$CFG_ALLOW_TCP")" || exit 1
+}
+
+# Apply hostname, timezone, and console keymap to the target root, the same
+# way Slackware's installer (netconfig, timeconfig, and the keymap question) does.
+apply_system_settings() {
+  local host_file="${ROOT}/etc/HOSTNAME"
+  local zone="${ROOT}/usr/share/zoneinfo/${CFG_TIMEZONE}"
+  local localtime="${ROOT}/etc/localtime"
+  local rc_keymap="${ROOT}/etc/rc.d/rc.keymap"
+
+  mkdir -p "${ROOT}/etc/rc.d"
+
+  if [[ -f "$host_file" && "$(cat "$host_file")" == "$CFG_HOSTNAME" ]]; then
+    printf '  UNCHANGED %s\n' "$host_file"
+  else
+    printf '%s\n' "$CFG_HOSTNAME" > "$host_file"
+    chmod 644 "$host_file"
+    printf '  WROTE     %s\n' "$host_file"
+  fi
+
+  if [[ ! -e "$zone" ]]; then
+    printf 'monarchy-setup: warning: %s not found; leaving %s unchanged\n' "$zone" "$localtime" >&2
+  elif [[ -L "$localtime" && "$(readlink "$localtime")" == "/usr/share/zoneinfo/${CFG_TIMEZONE}" ]]; then
+    printf '  UNCHANGED %s\n' "$localtime"
+  else
+    rm -f "$localtime"
+    ln -s "/usr/share/zoneinfo/${CFG_TIMEZONE}" "$localtime"
+    printf '  LINKED    %s -> /usr/share/zoneinfo/%s\n' "$localtime" "$CFG_TIMEZONE"
+  fi
+
+  local tmp
+  tmp="$(mktemp "${ROOT}/etc/rc.d/.rc.keymap.XXXXXX")"
+  cat > "$tmp" <<EOF
+#!/bin/sh
+# /etc/rc.d/rc.keymap -- written by monarchy-setup.sh.
+# Loads the console keymap selected during Monarchy setup.
+if [ -x /usr/bin/loadkeys ]; then
+  /usr/bin/loadkeys ${CFG_KEYMAP}
+fi
+EOF
+  if [[ -f "$rc_keymap" ]] && cmp -s "$rc_keymap" "$tmp" && [[ -x "$rc_keymap" ]]; then
+    rm -f "$tmp"
+    printf '  UNCHANGED %s\n' "$rc_keymap"
+  else
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$rc_keymap"
+    printf '  WROTE     %s\n' "$rc_keymap"
+  fi
 }
 
 main() {
@@ -236,6 +328,8 @@ main() {
   if [[ "$DRY_RUN" -eq 1 ]]; then
     printf '[dry-run] Would write %s/etc/monarchy/monarchy.conf:\n%s\n\n' "$ROOT" "$monarchy_conf_body"
     printf '[dry-run] Would write %s/etc/monarchy/firewall.conf:\n%s\n' "$ROOT" "$firewall_conf_body"
+    printf '[dry-run] Would set %s/etc/HOSTNAME to %s, link %s/etc/localtime to /usr/share/zoneinfo/%s,\n' "$ROOT" "$CFG_HOSTNAME" "$ROOT" "$CFG_TIMEZONE"
+    printf '[dry-run] and write %s/etc/rc.d/rc.keymap loading keymap %s\n' "$ROOT" "$CFG_KEYMAP"
     if [[ "$APPLY_HARDEN" -eq 1 ]]; then
       printf '[dry-run] Would run: %s/monarchy-harden.sh --apply --root %s\n' "$SCRIPT_DIR" "${ROOT:-/}"
     fi
@@ -252,9 +346,10 @@ main() {
   printf 'Applying Monarchy setup under %s:\n' "${ROOT:-/}"
   write_with_backup "${ROOT}/etc/monarchy/monarchy.conf" "$monarchy_conf_body" "$backup_root"
   write_with_backup "${ROOT}/etc/monarchy/firewall.conf" "$firewall_conf_body" "$backup_root"
+  apply_system_settings
 
   if [[ "$APPLY_HARDEN" -eq 1 ]]; then
-    "$SCRIPT_DIR/monarchy-harden.sh" --apply --root "${ROOT:-/}"
+    "$(find_harden)" --apply --root "${ROOT:-/}"
     # Re-apply our chosen firewall.conf so setup's ALLOW_TCP_PORTS is preserved.
     write_with_backup "${ROOT}/etc/monarchy/firewall.conf" "$firewall_conf_body" "$backup_root"
   fi
@@ -264,11 +359,11 @@ main() {
     if [[ -n "$USER_HOME" ]]; then
       desk_args+=(--user-home "$USER_HOME")
     fi
-    "$SCRIPT_DIR/monarchy" "${desk_args[@]}"
+    "$(find_monarchy)" "${desk_args[@]}"
   fi
 
   if [[ -n "$USER_HOME" ]]; then
-    "$SCRIPT_DIR/monarchy" display scale "$CFG_SCALE" --user-home "$USER_HOME"
+    "$(find_monarchy)" display scale "$CFG_SCALE" --user-home "$USER_HOME"
   fi
 
   printf 'Monarchy setup complete.\n'

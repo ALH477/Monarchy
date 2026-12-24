@@ -16,7 +16,7 @@ baseline after installation.
 
 ```sh
 installer/monarchy-gen-tagfiles.sh --sets base,security --output-dir /tmp/tagfiles
-installer/monarchy-gen-tagfiles.sh --sets base,security,x11-minimal,dev-exsecutor --stdout
+installer/monarchy-gen-tagfiles.sh --sets base,security,x11-minimal,desktop-deps,dev-exsecutor --stdout
 ```
 
 Output layout, one directory per series, as Slackware `setup` expects for
@@ -49,6 +49,25 @@ Using the tagfiles during installation:
 3. Enter the directory that *contains* the series subdirectories, for
    example `/cdrom/monarchy/tagfiles`.
 
+### Package closure
+
+The lists name what Monarchy wants, and Slackware has no dependency
+resolver, so the libraries those packages need must be listed explicitly.
+Otherwise a tagpath install skips them (`libX11`, `mesa`, fonts, ...).
+
+| Set | Adds |
+|---|---|
+| `base` | Also runtime data and hardware support: `aaa_terminfo`, `glibc-zoneinfo`, `kernel-firmware`, `pam`, `utempter`, `acpid`, `slackpkg`, UEFI boot (`elilo`, `grub`, `efibootmgr`, `efivar`), Wi-Fi (`wpa_supplicant`, `iw`, `libnl3`), ALSA (`alsa-lib`, `alsa-utils`). |
+| `desktop-deps` | X client and server libraries, input libraries, core fonts, cursor theme, and the toolkit libraries used by Openbox, tint2, rofi, dunst and feh (`glib2`, `pango`, `cairo`, ...). Always select it together with `x11-minimal`. |
+
+All listed packages are written as `ADD`, so the choice stays visible in the
+tagfiles. The closure was checked by following the shared-library
+dependencies (`DT_NEEDED`) of the executables and X modules in the stock
+Slackware 15.0 packages, plus the libraries the SlackBuilds.org builds of the
+desktop programs link against. SlackBuilds.org dependencies that Slackware
+does not ship (`imlib2` for tint2/feh, `giblib` for scrot, `xcb-util-xrm` for
+rofi, `libass` for mpv) are not in any list; build them yourself first.
+
 ## 2. Build an overlay ISO
 
 ```sh
@@ -67,7 +86,8 @@ Remove `--dry-run` for the real build. It needs `xorriso` (and optionally
 2. extracts the stock ISO into the work directory;
 3. generates tagfiles into `monarchy/tagfiles/`;
 4. copies `etc/`, `scripts/`, `packages/`, `installer/`, `kernel/`,
-   `screensavers/`, `tools/` and `docs/` into `monarchy/`;
+   `screensavers/`, `tools/`, `docs/`, `desktop/` and `slackbuilds/`, plus
+   `README.md` and `LICENSE`, into `monarchy/`;
 5. repacks with `xorriso -indev ... -outdev ... -boot_image any replay`,
    which keeps the original BIOS and UEFI boot setup.
 
@@ -103,16 +123,28 @@ On the running system, omit `--root` (default `/`).
 The script:
 
 1. runs `scripts/monarchy-harden.sh` against the root;
-2. installs `/etc/monarchy/monarchy.conf` (a different existing file is
-   backed up to `/var/backups/monarchy/<timestamp>/` first);
-3. writes `/etc/HOSTNAME` from `MONARCHY_HOSTNAME`, if set;
+2. installs `/etc/monarchy/monarchy.conf` if it is missing. An existing
+   different file (for example one written by `monarchy-setup`) is kept, and
+   the shipped version is written as `monarchy.conf.new` for review. The
+   same rule applies to `/etc/monarchy/firewall.conf` in the hardening step;
+3. writes `/etc/HOSTNAME` from `MONARCHY_HOSTNAME` in the config that is in
+   effect, if set;
 4. appends the boot block to `/etc/rc.d/rc.local` between
    `# BEGIN MONARCHY` and `# END MONARCHY`, and makes `rc.local`
    executable. Existing content is kept and backed up. Running it again
    does not add the block twice;
-5. prints a checklist for LUKS2/initrd, the bootloader and SSH lockout.
+5. installs the desktop system files and default user files into
+   `/etc/skel`, the same way `monarchy desktop install` does;
+6. prints a checklist for LUKS2/initrd, the bootloader and SSH lockout.
 
-Use `--config FILE` to install a different settings file.
+Use `--config FILE` to choose a different settings file. It is still only
+installed when `/etc/monarchy/monarchy.conf` is missing.
+
+To install Monarchy itself (`monarchy` on `PATH`, the setup wizard, and the
+desktop defaults), build `slackbuilds/monarchy-desktop/`.
+
+`tests/install-path-test.sh` checks that setup followed by post-install keeps
+the chosen hostname, timezone, keymap and firewall ports.
 
 ## 4. In the NixOS laptop QEMU VM
 

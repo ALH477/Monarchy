@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Slackware build script for monarchy-desktop
+#
+# Written for MonarchyOS (ALH477/Monarchy).
+# Packages Monarchy itself: the `monarchy` control CLI, the first-boot setup
+# wizard, the security baseline scripts and files, the desktop assets
+# (Openbox, tint2, rofi, dunst, GTK, wallpaper), and default user files in
+# /etc/skel. Sources come from this repository; nothing is downloaded.
+#
+#   SRCROOT=/path/to/Monarchy ./monarchy-desktop.SlackBuild
+#
+# Admin-owned /etc/monarchy/*.conf files are installed as *.new and handled
+# by doinst.sh (Slackware .new convention), so upgrades never overwrite them.
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="monarchy-desktop"
+VERSION="${VERSION:-0.1.0}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [[ -z "${ARCH:-}" ]]; then
+  case "$(uname -m)" in
+    i?86) ARCH="i586" ;;
+    arm*) ARCH="arm" ;;
+    *)    ARCH="$(uname -m)" ;;
+  esac
+fi
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+SRCROOT="${SRCROOT:-$CWD/../..}"
+SHARE="$PKG/usr/share/monarchy"
+
+for d in scripts desktop etc screensavers installer packages kernel tools docs slackbuilds; do
+  [[ -d "$SRCROOT/$d" ]] || {
+    printf 'monarchy-desktop.SlackBuild: %s/%s not found (set SRCROOT=/path/to/Monarchy)\n' "$SRCROOT" "$d" >&2
+    exit 1
+  }
+done
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/bin" "$PKG/usr/sbin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install" "$SHARE"
+
+# Repository tree under /usr/share/monarchy, which the CLI uses as REPO_ROOT
+# when it is not run from a checkout.
+for d in desktop etc screensavers installer packages kernel tools docs slackbuilds; do
+  cp -a "$SRCROOT/$d" "$SHARE/"
+done
+mkdir -p "$SHARE/scripts"
+cp -a "$SRCROOT"/scripts/* "$SHARE/scripts/"
+for f in README.md LICENSE; do
+  [[ -f "$SRCROOT/$f" ]] && cp -a "$SRCROOT/$f" "$SHARE/"
+done
+rm -rf "$SHARE/screensavers/build" "$SHARE"/tools/*/build
+find "$SHARE" -name '.git*' -prune -exec rm -rf {} +
+chmod -R u+w,go-w,a+rX "$SHARE"
+
+# Commands on PATH.
+install -m 0755 "$SRCROOT/scripts/monarchy"            "$PKG/usr/bin/monarchy"
+install -m 0755 "$SRCROOT/scripts/monarchy-harden.sh"  "$PKG/usr/bin/monarchy-harden.sh"
+install -m 0755 "$SRCROOT/scripts/monarchy-setup.sh"   "$PKG/usr/sbin/monarchy-setup"
+install -m 0755 "$SRCROOT/desktop/bin/monarchy-launcher" "$PKG/usr/bin/monarchy-launcher"
+
+# System desktop files (same destinations as `monarchy desktop install`).
+D="$SRCROOT/desktop"
+install -Dm0644 "$D/xorg.conf.d/30-monarchy-touchpad.conf" "$PKG/etc/X11/xorg.conf.d/30-monarchy-touchpad.conf.new"
+install -Dm0755 "$D/acpi/monarchy-acpi-handler.sh"        "$PKG/etc/acpi/monarchy-acpi-handler.sh"
+install -Dm0644 "$D/rofi/monarchy.rasi"                   "$PKG/etc/monarchy/rofi/monarchy.rasi"
+install -Dm0644 "$D/wallpaper/monarchy-wallpaper.svg"     "$PKG/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
+for tf in themerc close.xbm iconify.xbm max.xbm max_toggled.xbm; do
+  install -Dm0644 "$D/openbox/themes/Monarchy/openbox-3/$tf" "$PKG/usr/share/themes/Monarchy/openbox-3/$tf"
+done
+
+# Admin-owned Monarchy configuration: .new convention.
+install -Dm0644 "$SRCROOT/etc/monarchy/monarchy.conf" "$PKG/etc/monarchy/monarchy.conf.new"
+install -Dm0644 "$SRCROOT/etc/monarchy/firewall.conf" "$PKG/etc/monarchy/firewall.conf.new"
+
+# Default files for new users, mirroring `monarchy desktop install --user-home`.
+S="$PKG/etc/skel"
+install -Dm0755 "$D/skel/.xinitrc"            "$S/.xinitrc"
+install -Dm0644 "$D/skel/.Xresources"         "$S/.Xresources"
+install -Dm0644 "$D/openbox/rc.xml"           "$S/.config/openbox/rc.xml"
+install -Dm0644 "$D/openbox/menu.xml"         "$S/.config/openbox/menu.xml"
+install -Dm0755 "$D/openbox/autostart"        "$S/.config/openbox/autostart"
+install -Dm0644 "$D/tint2/tint2rc"            "$S/.config/tint2/tint2rc"
+install -Dm0644 "$D/rofi/monarchy.rasi"       "$S/.config/rofi/monarchy.rasi"
+install -Dm0644 "$D/fontconfig/99-monarchy-fonts.conf" "$S/.config/fontconfig/conf.d/99-monarchy-fonts.conf"
+install -Dm0644 "$D/gtk/gtk-3.0/settings.ini" "$S/.config/gtk-3.0/settings.ini"
+install -Dm0644 "$D/gtk/gtk-3.0/gtk.css"      "$S/.config/gtk-3.0/gtk.css"
+install -Dm0644 "$D/gtk/.gtkrc-2.0"           "$S/.gtkrc-2.0"
+install -Dm0644 "$D/dunst/dunstrc"            "$S/.config/dunst/dunstrc"
+
+install -m 0644 "$CWD/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -m 0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -m 0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+install -m 0644 "$CWD/doinst.sh" "$PKG/install/doinst.sh"
+
+cd "$PKG"
+if [[ "${NO_MAKEPKG:-0}" = 1 ]]; then
+  printf 'monarchy-desktop.SlackBuild: NO_MAKEPKG=1, staged package tree left in %s\n' "$PKG"
+  exit 0
+fi
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-${ARCH}-$BUILD$TAG.$PKGTYPE"

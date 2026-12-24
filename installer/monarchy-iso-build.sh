@@ -20,7 +20,7 @@
 #      or bsdtar).
 #   2. Generates tagfiles with installer/monarchy-gen-tagfiles.sh into
 #      <work-dir>/iso-tree/monarchy/tagfiles/.
-#   3. Copies etc/, scripts/, packages/, installer/, kernel/, screensavers/,
+#   3. Copies etc/, scripts/, packages/, installer/, kernel/, screensavers/, desktop/, slackbuilds/,
 #      tools/ and docs/ from this repository into <work-dir>/iso-tree/monarchy/.
 #   4. Repacks a bootable ISO with xorriso, replaying the original boot
 #      equipment (BIOS isolinux and UEFI El Torito) unchanged:
@@ -44,7 +44,7 @@ SETS="base,security"
 KEEP_WORK=0
 DRY_RUN=0
 
-OVERLAY_DIRS=(etc scripts packages installer kernel screensavers tools docs)
+OVERLAY_DIRS=(etc scripts packages installer kernel screensavers tools docs desktop slackbuilds)
 
 usage() {
     sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'

@@ -1,0 +1,17 @@
+# Handle .new config files the Slackware way.
+config() {
+  NEW="$1"
+  OLD="$(dirname "$NEW")/$(basename "$NEW" .new)"
+  if [ ! -r "$OLD" ]; then
+    # No existing file, so install the new one.
+    mv "$NEW" "$OLD"
+  elif [ "$(cat "$OLD" | md5sum)" = "$(cat "$NEW" | md5sum)" ]; then
+    # The old and new files are the same, so there is nothing to do.
+    rm "$NEW"
+  fi
+  # Otherwise leave the old file in place and keep the .new file for review.
+}
+
+config etc/monarchy/monarchy.conf.new
+config etc/monarchy/firewall.conf.new
+config etc/X11/xorg.conf.d/30-monarchy-touchpad.conf.new

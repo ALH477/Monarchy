@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart"
+          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart tests/*.sh"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -37,7 +37,8 @@ jobs:
             screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh \
             kernel/*.sh tools/*/slackbuild/*.SlackBuild \
             tools/*/tests/*.sh \
-            desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart
+            desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart \
+            tests/*.sh
 
       - name: Validate Openbox, fontconfig, and wallpaper XML/SVG files
         run: |
@@ -84,7 +85,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop
 
       - name: Package list audit smoke test
         run: |
@@ -131,7 +132,13 @@ jobs:
           grep -qx 'xf86-input-libinput:ADD' "$out/x/tagfile"
           grep -qx 'openbox:ADD' "$out/monarchy/tagfile"
           grep -qx 'tint2:ADD' "$out/monarchy/tagfile"
-          grep -qx 'aaa_terminfo:SKP' "$out/a/tagfile"
+          grep -qx 'aaa_terminfo:ADD' "$out/a/tagfile"
+          grep -qx 'libX11:SKP' "$out/x/tagfile"
+          rm -rf "$out"
+          installer/monarchy-gen-tagfiles.sh --sets base,security,x11-minimal,desktop-deps --output-dir "$out"
+          grep -qx 'libX11:ADD' "$out/x/tagfile"
+          grep -qx 'mesa:ADD' "$out/x/tagfile"
+          grep -qx 'wpa_supplicant:ADD' "$out/n/tagfile"
           # Every line is pkg:ADD or pkg:SKP.
           if cat "$out"/*/tagfile | grep -Ev '^[A-Za-z0-9][A-Za-z0-9._+-]*:(ADD|SKP)$'; then
             echo "unexpected tagfile line"
@@ -246,6 +253,23 @@ jobs:
           grep -qx 'MONARCHY_SCREENSAVER_IDLE_MIN="10"' "$s/etc/monarchy/monarchy.conf"
           grep -qx 'ALLOW_TCP_PORTS="22"' "$s/etc/monarchy/firewall.conf"
           grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$s/home/crown/.Xresources"
+
+      - name: Install-path regression test (setup choices survive post-install)
+        run: tests/install-path-test.sh
+
+      - name: ISO overlay includes desktop, slackbuilds, and LICENSE
+        run: |
+          set -e
+          sudo apt-get install -y xorriso
+          w=$(mktemp -d)
+          mkdir -p "$w/src"
+          echo hi > "$w/src/README.TXT"
+          xorriso -as mkisofs -o "$w/stock.iso" -V SLACK "$w/src"
+          installer/monarchy-iso-build.sh --slackware-iso "$w/stock.iso" --output "$w/monarchy.iso"
+          xorriso -osirrox on -indev "$w/monarchy.iso" -extract /monarchy "$w/out"
+          test -f "$w/out/desktop/openbox/rc.xml"
+          test -f "$w/out/slackbuilds/monarchy-desktop/monarchy-desktop.SlackBuild"
+          test -f "$w/out/LICENSE"
 
       - name: Safe-extract & 15-effect screensaver CLI smoke test
         run: |

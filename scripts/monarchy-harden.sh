@@ -13,6 +13,10 @@
 #            overwritten is first copied to
 #            <root>/var/backups/monarchy/<timestamp>/. Idempotent: files that
 #            already match are left untouched and not backed up.
+#            Exception: admin-owned configuration (/etc/monarchy/firewall.conf)
+#            is only installed when missing. If it exists and differs, it is
+#            kept and the shipped version is written next to it as
+#            firewall.conf.new (Slackware .new convention).
 # --root DIR Target root (default: $MONARCHY_ROOT or /). Use a temp dir to test.
 #
 # The script never edits sshd_config, rc.local, or starts services; it prints
@@ -67,14 +71,15 @@ if [ ! -d "$ROOT" ]; then
     # --dry-run on a missing root simply reports every file as missing.
 fi
 
-# Baseline manifest: source path (relative to repo) | destination (relative to root) | mode
+# Baseline manifest: source path (relative to repo) | destination (relative to root) | mode |
+# policy: enforce = keep the shipped content; keep = admin-owned, install only if missing
 MANIFEST=(
-    "etc/monarchy/firewall.conf|etc/monarchy/firewall.conf|644"
-    "etc/rc.d/rc.firewall|etc/rc.d/rc.firewall|755"
-    "etc/sysctl.d/99-monarchy-security.conf|etc/sysctl.d/99-monarchy-security.conf|644"
-    "etc/rc.d/rc.sysctl-monarchy|etc/rc.d/rc.sysctl-monarchy|755"
-    "etc/ssh/sshd_config.d/99-monarchy.conf|etc/ssh/sshd_config.d/99-monarchy.conf|644"
-    "etc/doas.conf.example|etc/doas.conf.example|600"
+    "etc/monarchy/firewall.conf|etc/monarchy/firewall.conf|644|keep"
+    "etc/rc.d/rc.firewall|etc/rc.d/rc.firewall|755|enforce"
+    "etc/sysctl.d/99-monarchy-security.conf|etc/sysctl.d/99-monarchy-security.conf|644|enforce"
+    "etc/rc.d/rc.sysctl-monarchy|etc/rc.d/rc.sysctl-monarchy|755|enforce"
+    "etc/ssh/sshd_config.d/99-monarchy.conf|etc/ssh/sshd_config.d/99-monarchy.conf|644|enforce"
+    "etc/doas.conf.example|etc/doas.conf.example|600|enforce"
 )
 
 for entry in "${MANIFEST[@]}"; do
@@ -118,10 +123,9 @@ echo
 
 for entry in "${MANIFEST[@]}"; do
     src="$SRC_ROOT/${entry%%|*}"
-    rest="${entry#*|}"
-    rel="${rest%%|*}"
-    want_mode="${rest##*|}"
+    IFS='|' read -r _ rel want_mode policy <<< "$entry"
     dst="$(dest_path "$rel")"
+    new="$dst.new"
 
     if [ ! -e "$dst" ]; then
         state="missing"
@@ -137,7 +141,11 @@ for entry in "${MANIFEST[@]}"; do
 
     case "$MODE" in
         check)
-            if [ "$state" = "ok" ]; then
+            if [ "$state" = "differs" ] && [ "$policy" = "keep" ]; then
+                printf '  [ KEPT ]    %-45s admin-owned, differs from shipped default
+' "$rel"
+                ok=$((ok + 1))
+            elif [ "$state" = "ok" ]; then
                 printf '  [ OK ]      %-45s %s\n' "$rel" "$want_mode"
                 ok=$((ok + 1))
             else
@@ -162,16 +170,35 @@ for entry in "${MANIFEST[@]}"; do
                     if [ "$MODE" = "apply" ]; then chmod "$want_mode" "$dst"; fi
                     changed=$((changed + 1))
                     ;;
-                missing|differs)
-                    if [ "$state" = "missing" ]; then
-                        printf '  [ INSTALL ] %-45s mode %s\n' "$rel" "$want_mode"
+                differs)
+                    if [ "$policy" = "keep" ]; then
+                        # Admin-owned config: never overwrite it.
+                        if [ -f "$new" ] && cmp -s "$src" "$new"; then
+                            printf '  [ KEPT ]    %-45s differs; %s already written\n' "$rel" "$(basename "$new")"
+                            ok=$((ok + 1))
+                        else
+                            printf '  [ NEW ]     %-45s differs; leaving it, writing %s\n' "$rel" "$(basename "$new")"
+                            if [ "$MODE" = "apply" ]; then
+                                install -m "$want_mode" "$src" "$new"
+                            fi
+                            changed=$((changed + 1))
+                        fi
                     else
                         printf '  [ UPDATE ]  %-45s mode %s\n' "$rel" "$want_mode"
+                        if [ "$MODE" = "apply" ]; then
+                            backup_file "$dst" "$rel"
+                            mkdir -p "$(dirname "$dst")"
+                            install -m "$want_mode" "$src" "$dst"
+                        fi
+                        changed=$((changed + 1))
                     fi
+                    ;;
+                missing)
+                    printf '  [ INSTALL ] %-45s mode %s\n' "$rel" "$want_mode"
                     if [ "$MODE" = "apply" ]; then
-                        [ "$state" = "differs" ] && backup_file "$dst" "$rel"
                         mkdir -p "$(dirname "$dst")"
                         install -m "$want_mode" "$src" "$dst"
+                        if [ "$policy" = "keep" ] && [ -e "$new" ]; then rm -f "$new"; fi
                     fi
                     changed=$((changed + 1))
                     ;;
