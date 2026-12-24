@@ -200,5 +200,65 @@ if command -v sfdisk >/dev/null 2>&1 && command -v mkfs.vfat >/dev/null 2>&1 && 
   fi
 fi
 
+# --- Test 7: Wrapper referencing secondary-store binary + Lua module paths -
+WRAP_PRI="66666666666666666666666666666666-fake-mixer-0.1.0"
+WRAP_SEC="77777777777777777777777777777777-fake-ui-0.1.0"
+WRAP_CLOSURE="${WORK}/wrap-closure"
+mkdir -p "${WRAP_CLOSURE}/nix/store/${WRAP_PRI}/bin" \
+         "${WRAP_CLOSURE}/nix/store/${WRAP_PRI}/share/lua/5.4" \
+         "${WRAP_CLOSURE}/nix/store/${WRAP_SEC}/bin" \
+         "${WRAP_CLOSURE}/nix/store/${WRAP_SEC}/lib/lua/5.4"
+cp "${APP_DIR}/bin/fake-demod" "${WRAP_CLOSURE}/nix/store/${WRAP_SEC}/bin/fake-ui-bin"
+cp -a "${LIB_DIR}" "${WRAP_CLOSURE}/nix/store/"
+touch "${WRAP_CLOSURE}/nix/store/${WRAP_PRI}/share/lua/5.4/mod.lua"
+touch "${WRAP_CLOSURE}/nix/store/${WRAP_SEC}/lib/lua/5.4/cmod.so"
+cat > "${WRAP_CLOSURE}/nix/store/${WRAP_PRI}/bin/fake-mixer" <<EOF
+#!/bin/sh
+exec /nix/store/${WRAP_SEC}/bin/fake-ui-bin "\$@"
+EOF
+chmod 0755 "${WRAP_CLOSURE}/nix/store/${WRAP_PRI}/bin/fake-mixer"
+
+WRAP_OUT="${WORK}/wrap-out"
+mkdir -p "$WRAP_OUT"
+"$CONVERTER" --patchelf "$PATCHELF_BIN" --input "$WRAP_CLOSURE" --name fake-mixer --version 0.1.0 --arch "$EXPECT_ARCH" --output-dir "$WRAP_OUT" >/dev/null
+WRAP_TXZ="${WRAP_OUT}/fake-mixer-0.1.0-${EXPECT_ARCH}-1_monarchy.txz"
+WRAP_EXT="${WORK}/wrap-ext"
+mkdir -p "$WRAP_EXT"
+tar -xJf "$WRAP_TXZ" -C "$WRAP_EXT"
+
+if [ -x "${WRAP_EXT}/opt/monarchy/fake-mixer/bin/fake-ui-bin" ] && [ ! -e "${WRAP_EXT}/usr/bin/fake-ui-bin" ]; then
+  ok "secondary-store binary auto-staged internally without /usr/bin collision"
+else
+  fail "secondary-store binary staging or /usr/bin isolation failed"
+fi
+
+if grep -Fq "/opt/monarchy/fake-mixer/bin/fake-ui-bin" "${WRAP_EXT}/opt/monarchy/fake-mixer/bin/fake-mixer"; then
+  ok "primary wrapper script rewritten to internal staged binary"
+else
+  fail "primary wrapper script not rewritten to internal staged binary"
+fi
+
+if [ -x "${WRAP_EXT}/usr/bin/fake-mixer" ] && grep -Fq "LUA_PATH=" "${WRAP_EXT}/usr/bin/fake-mixer" && grep -Fq "LUA_CPATH=" "${WRAP_EXT}/usr/bin/fake-mixer"; then
+  ok "usr/bin wrapper exports LUA_PATH and LUA_CPATH"
+else
+  fail "usr/bin wrapper missing LUA_PATH/LUA_CPATH"
+fi
+
+# --- Test 8: Cross-compiler triple libdir (<store>/*-linux-*/lib) ---------
+TRIPLE_DIR="${WORK}/triple-closure/nix/store/88888888888888888888888888888888-fake-app-1.0"
+GCCLIB_DIR="${WORK}/triple-closure/nix/store/99999999999999999999999999999999-riscv64-gcc-lib-15.2"
+mkdir -p "${TRIPLE_DIR}/bin" "${GCCLIB_DIR}/riscv64-unknown-linux-gnu/lib"
+cp "${APP_DIR}/bin/fake-demod" "${TRIPLE_DIR}/bin/fake-demod"
+cp -a "${LIB_DIR}" "${WORK}/triple-closure/nix/store/"
+"$CC" -shared -fPIC -Wl,-soname,libcrossrt.so.1 -o "${GCCLIB_DIR}/riscv64-unknown-linux-gnu/lib/libcrossrt.so.1" "${WORK}/libfake.c"
+TRIPLE_OUT="${WORK}/triple-out"
+mkdir -p "$TRIPLE_OUT"
+"$CONVERTER" --patchelf "$PATCHELF_BIN" --input "${WORK}/triple-closure" --name fake-app --version 1.0 --arch "$EXPECT_ARCH" --output-dir "$TRIPLE_OUT" >/dev/null
+if tar -tJf "${TRIPLE_OUT}/fake-app-1.0-${EXPECT_ARCH}-1_monarchy.txz" | grep -q 'lib/libcrossrt.so.1$'; then
+  ok "cross-triple libdir (*-linux-*/lib) shared library bundled"
+else
+  fail "cross-triple libdir shared library was not bundled"
+fi
+
 echo "nix2txz-test.sh: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" -eq 0 ]

@@ -90,3 +90,29 @@ Monarchy runs DeMoD as a **local real-time engine pinned to dedicated CPU cores*
 - **CPUs 0–1 (housekeeping):** OS, hardware IRQs (`irqaffinity=0,1`), `demod-ui`, and `demod-orchestrator`.
 - **CPUs 2–3 (isolated real-time):** `isolcpus=2,3 nohz_full=2,3 rcu_nocbs=2,3` in `extlinux.conf`, matched by `DEMOD_RT_CPUS="2-3"` and `DEMOD_RT_PRIO="80"` in `/etc/monarchy/demod.conf`.
 - `etc/rc.d/rc.demod` and `scripts/demod` pin `demod-rt` with `taskset -c` + `chrt -f` and grant the `audio` group `rtprio` / `memlock` via `/etc/security/limits.d/99-monarchy-audio.conf`. See `docs/DEMOD.md`.
+
+## QEMU `virt` PREEMPT_RT Smoke Test (NOT FML13V01 Hardware)
+
+Before flashing microSD for physical FML13V01 hardware, you can smoke-test the kernel `Image`, `PREEMPT_RT` + CPU isolation cmdline, `rc.S`/`rc.M` init, and converted `.txz` packages in QEMU `-M virt`:
+
+```sh
+# 1. Merge JH7110 + PREEMPT_RT config and build mainline Linux >= 6.13 Image
+kernel/riscv64/merge-jh7110-rt.sh --kernel-src /path/to/linux-6.13 --out /tmp/kbuild-rt
+make -C /path/to/linux-6.13 O=/tmp/kbuild-rt ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- -j$(nproc) Image
+
+# 2. Boot the raw SD image in QEMU virt (default: 4 vCPUs, 2G RAM, CPUs 2-3 isolated)
+vm/monarchy-riscv-virt.sh \
+  --kernel /tmp/kbuild-rt/arch/riscv/boot/Image \
+  --image monarchy-fml13v01-demod.img
+```
+
+`kernel/riscv64/qemu-virt.config` holds the testing-only `VIRTIO`/`SERIAL_8250` fragment if you start from a stripped config (mainline `riscv defconfig` already enables these as `=y`).
+
+**Verified in QEMU `virt` (Linux 6.13.0, 22 MiB `Image`, 238s build on 8 cores):**
+- `uname -a`: `Linux monarchy-riscv 6.13.0 #1 SMP PREEMPT_RT ... riscv64 GNU/Linux`
+- `/sys/devices/system/cpu/isolated`: `2-3`
+- `/sys/devices/system/cpu/nohz_full`: `2-3`
+- `rc.S` -> `rc.M` -> root shell, and `taskset -c 2-3 chrt -f 80` execution of converted `demod-rt`, `dsp-ctl`, and `quanta-analyzer`.
+- Note: mainline Linux 6.13 reports `PREEMPT_RT` in `uname -a` / `/proc/version` rather than the out-of-tree `/sys/kernel/realtime` sysfs file.
+
+**Caveat:** QEMU `-M virt` does NOT validate U-Boot SPL/OpenSBI on SPI flash, StarFive JH7110 peripherals (eMMC/SD, Cadence USB3, PCIe NVMe, UART0), or real-world `cyclictest` latency. Physical FML13V01 boot testing is still required.

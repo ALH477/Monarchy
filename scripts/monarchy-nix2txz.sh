@@ -266,11 +266,41 @@ copy_tree_writable "${PRIMARY_DIR}/libexec" "${STAGE_PREFIX}/libexec"
 copy_tree_writable "${PRIMARY_DIR}/share"   "${STAGE_PREFIX}/share"
 copy_tree_writable "${PRIMARY_DIR}/etc"     "${STAGE_PREFIX}/etc"
 
+# Record primary bin names so /usr/bin only exposes primary entrypoints unless --keep-all-bins
+PRIMARY_BINS=()
+if [ -d "${STAGE_PREFIX}/bin" ]; then
+  while IFS= read -r -d '' pb; do
+    PRIMARY_BINS+=("$(basename "$pb")")
+  done < <(find "${STAGE_PREFIX}/bin" -maxdepth 1 \( -type f -o -type l \) -print0 | sort -z)
+fi
+
 if [ "$KEEP_ALL_BINS" = "yes" ]; then
   for d in "${STORE_ENTRIES[@]}"; do
     [ "$d" = "$PRIMARY_DIR" ] && continue
     copy_tree_writable "${d}/bin" "${STAGE_PREFIX}/bin"
   done
+else
+  # Auto-stage secondary closure binaries directly referenced by primary wrapper scripts
+  # (e.g. demod-mixer invoking /nix/store/...-demod-ui-dcf-.../bin/demod-ui).
+  # They stay internal under <prefix>/bin and are not exposed in /usr/bin to avoid collisions.
+  if [ -d "${STAGE_PREFIX}/bin" ]; then
+    while IFS= read -r -d '' sb; do
+      if [ ! -f "$sb" ] || file -b "$sb" | grep -q '^ELF'; then continue; fi
+      while IFS= read -r ref; do
+        [ -n "$ref" ] || continue
+        ref_store="${ref#/nix/store/}"
+        ref_entry="${ref_store%%/bin/*}"
+        ref_prog="${ref_store#*/bin/}"
+        case "$ref_prog" in
+          ""|*/*) continue ;;
+        esac
+        if [ -e "${STORE_DIR}/${ref_entry}/bin/${ref_prog}" ] && [ ! -e "${STAGE_PREFIX}/bin/${ref_prog}" ]; then
+          cp -a "${STORE_DIR}/${ref_entry}/bin/${ref_prog}" "${STAGE_PREFIX}/bin/${ref_prog}"
+          chmod u+w "${STAGE_PREFIX}/bin/${ref_prog}" 2>/dev/null || true
+        fi
+      done < <(grep -aoE '/nix/store/[0-9a-z]{32}-[A-Za-z0-9._+-]+/bin/[A-Za-z0-9._+-]+' "$sb" 2>/dev/null | sort -u || true)
+    done < <(find "${STAGE_PREFIX}/bin" -maxdepth 1 -type f -print0)
+  fi
 fi
 
 if [ "$PRUNE_DEV" = "yes" ]; then
@@ -296,7 +326,7 @@ for d in "${STORE_ENTRIES[@]}"; do
   if [ "$SYSTEM_INTERP" = "yes" ] && is_libc_store_dir "$d"; then
     continue
   fi
-  for libdir in "${d}/lib" "${d}/lib64"; do
+  for libdir in "${d}/lib" "${d}/lib64" "${d}"/*-linux-*/lib "${d}"/*-linux-*/lib64; do
     [ -d "$libdir" ] || continue
     while IFS= read -r -d '' f; do
       bn="$(basename "$f")"
@@ -573,10 +603,48 @@ if [ -d "${STAGE_PREFIX}/lib/gconv" ]; then
   NEED_ENV_WRAPPER="yes"
   ENV_LINES+=("export GCONV_PATH=\"\${GCONV_PATH:-${PREFIX}/lib/gconv}\"")
 fi
+if [ -d "${STAGE_PREFIX}/share/lua" ]; then
+  lua_paths=""
+  for luaver in "${STAGE_PREFIX}"/share/lua/*; do
+    [ -d "$luaver" ] || continue
+    v="$(basename "$luaver")"
+    lua_paths="${lua_paths}${PREFIX}/share/lua/${v}/?.lua;${PREFIX}/share/lua/${v}/?/init.lua;"
+  done
+  if [ -n "$lua_paths" ]; then
+    NEED_ENV_WRAPPER="yes"
+    ENV_LINES+=("export LUA_PATH=\"${lua_paths}\${LUA_PATH:-;}\"")
+  fi
+fi
+if [ -d "${STAGE_PREFIX}/lib/lua" ]; then
+  lua_cpaths=""
+  for luaver in "${STAGE_PREFIX}"/lib/lua/*; do
+    [ -d "$luaver" ] || continue
+    v="$(basename "$luaver")"
+    lua_cpaths="${lua_cpaths}${PREFIX}/lib/lua/${v}/?.so;"
+  done
+  if [ -n "$lua_cpaths" ]; then
+    NEED_ENV_WRAPPER="yes"
+    ENV_LINES+=("export LUA_CPATH=\"${lua_cpaths}\${LUA_CPATH:-;}\"")
+  fi
+fi
+
+is_exposed_bin() {
+  local name="$1" pb
+  if [ "$KEEP_ALL_BINS" = "yes" ]; then
+    return 0
+  fi
+  for pb in "${PRIMARY_BINS[@]}"; do
+    if [ "$pb" = "$name" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
 
 if [ -d "${STAGE_PREFIX}/bin" ]; then
   while IFS= read -r -d '' b; do
     bn="$(basename "$b")"
+    is_exposed_bin "$bn" || continue
     if [ "$NEED_ENV_WRAPPER" = "yes" ]; then
       {
         echo "#!/bin/sh"

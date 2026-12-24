@@ -54,3 +54,11 @@ demod-mixer
 chmod +x /etc/rc.d/rc.demod
 /etc/rc.d/rc.demod start
 ```
+
+## Verified `riscv64` Packaging & QEMU RT Smoke Test
+
+Five DeMoD components (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod-mixer`) have been cross-built for `riscv64` via Nix `pkgsCross.riscv64`, converted to `/nix/store`-free Slackware `.txz` packages with `scripts/monarchy-nix2txz.sh`, installed into a rootless 228 MiB SD image via `image/monarchy-sd-image.sh --packages`, and booted under mainline Linux 6.13 `PREEMPT_RT` in QEMU `-M virt` (`vm/monarchy-riscv-virt.sh`):
+
+- `demod-rt`, `dsp-ctl`, and `quanta-analyzer` executed inside the booted RT VM under `taskset -c 2-3 chrt -f 80` with `/sys/devices/system/cpu/isolated` = `2-3` and `nohz_full` = `2-3`.
+- `demod-orchestrator` (Haskell) was skipped on the build box because `riscv64` GHC 9.10.3 is not cached in `cache.nixos.org`; convert a prebuilt closure from your NixOS laptop with `scripts/monarchy-nix2txz.sh`.
+- Real audio I/O (JACK/PipeWire) and physical FML13V01 hardware remain untested until booted on the actual board.

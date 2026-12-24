@@ -108,3 +108,21 @@ installpkg demod-rt-0.1.0-riscv64-1_monarchy.txz
 - **Prefix length vs store path length:** Exact-length `.rodata` scrubbing requires `--prefix` to be shorter than the `/nix/store/<32-char-hash>-<name>` path (at least 44 bytes). Keep `--prefix` concise (e.g. `/opt/demod/<name>`).
 - **glibc / kernel ABI:** Bundled glibc binaries still require a kernel >= the minimum version compiled into glibc (for `riscv64` glibc 2.44, Linux >= 4.15; Monarchy targets mainline Linux >= 6.13 PREEMPT_RT).
 - **System config & sockets:** DeMoD's local core-pinned configuration still lives in `/etc/monarchy/demod.conf` and `/etc/rc.d/rc.demod` (see `docs/DEMOD.md`), independent of how the binaries were packaged.
+
+## 6. Verified `riscv64` DeMoD conversions
+
+Tested end-to-end with Nix `pkgsCross.riscv64` closures converted on `x86_64` via `monarchy-nix2txz.sh`:
+
+| Component | Version | Closure tar | `.txz` size | ELFs / Leaks | Verification |
+|---|---:|---:|---:|---:|---|
+| `demod-rt` | 0.1.0 | 74 MiB | 7.4 MiB | 78 / 0 | Loaded `libjack` + `libstdc++` under `qemu-riscv64` and booted QEMU RT VM (`taskset -c 2-3 chrt -f 80`); initialized up to IPC shm open |
+| `dsp-ctl` | 1.0.0 | 44 MiB | 1.8 MiB | 22 / 0 | `dsp-ctl --help` passed under `qemu-riscv64` and booted QEMU RT VM |
+| `demod-quanta` | 0.3.1 | 35 MiB | 1.4 MiB | 35 / 0 | `quanta-analyzer` / `quanta-render` passed under `qemu-riscv64` and booted QEMU RT VM |
+| `demod-ui` | 0.1.0 | 57 MiB | 2.8 MiB | 31 / 0 | `SDL_VIDEODRIVER=dummy` + Lua 5.4 smoke script passed under `qemu-riscv64` |
+| `demod-mixer` | 0.1.0 | 57 MiB | 2.9 MiB | 31 / 0 | Auto-staged internal `demod-ui` without `/usr/bin` collision; Lua smoke passed under `qemu-riscv64` |
+| `demod-orchestrator` | — | — | skipped | — | Requires building uncached `riscv64-unknown-linux-gnu-ghc-9.10.3` (+58 drvs); convert from a prebuilt closure on a machine that already has it |
+
+Converter features exercised by these closures:
+- Scans cross-compiler triple library directories (`<store>/*-linux-*/lib`, e.g. `riscv64-unknown-linux-gnu/lib/libstdc++.so.6`).
+- Auto-stages secondary-store binaries referenced by primary wrapper scripts (e.g. `demod-mixer` -> `demod-ui`) into `<prefix>/bin/` without exposing them in `/usr/bin`.
+- Emits `LUA_PATH` and `LUA_CPATH` in `/usr/bin` wrappers when `share/lua/<ver>` or `lib/lua/<ver>` is present.

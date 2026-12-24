@@ -118,6 +118,8 @@ jobs:
           if vm/monarchy-vm.sh install; then exit 1; fi
           if MONARCHY_VM_SSH_PORT=abc vm/monarchy-vm.sh status; then exit 1; fi
           if vm/monarchy-vm.sh create-disk --size '20G;id'; then exit 1; fi
+          vm/monarchy-riscv-virt.sh --help > /dev/null
+          if vm/monarchy-riscv-virt.sh --frob; then exit 1; fi
 
       - name: Tagfile generator smoke test
         run: |
