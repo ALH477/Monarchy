@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+
+# Slackware build script for monarchy-fwcheck
+# Pure-Exsecutor semantic judge for /etc/monarchy/firewall.conf.
+#
+# Usage:
+#   EXSECUTOR_DIR=/usr/local/src/exsecutor ./monarchy-fwcheck.SlackBuild
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="monarchy-fwcheck"
+VERSION="${VERSION:-0.1.0}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [ -z "${ARCH:-}" ]; then
+  case "$(uname -m)" in
+    x86_64) ARCH="x86_64" ;;
+    aarch64) ARCH="aarch64" ;;
+    *) ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64)  SLKCFLAGS="-O2 -fPIC"; HOSPES_TRIPLE="x86_64-linux" ;;
+  aarch64) SLKCFLAGS="-O2 -fPIC"; HOSPES_TRIPLE="aarch64-linux" ;;
+  *)       SLKCFLAGS="-O2";       HOSPES_TRIPLE="x86_64-linux" ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+
+EXSC="${EXSC:-exsc}"
+EXSECUTOR_DIR="${EXSECUTOR_DIR:-/usr/local/src/exsecutor}"
+HOSPES="${HOSPES:-$EXSECUTOR_DIR/examples/somnium/hospes.c}"
+if [ ! -r "$HOSPES" ] && [ -r /usr/share/exsecutor/somnium/hospes.c ]; then
+  HOSPES="/usr/share/exsecutor/somnium/hospes.c"
+fi
+
+SRC="$CWD/../src/monarchy-fwcheck.exsc"
+command -v "$EXSC" >/dev/null 2>&1 || {
+  printf 'monarchy-fwcheck.SlackBuild: exsc not found (set EXSC=/path/to/exsc)\n' >&2
+  exit 1
+}
+[[ -r "$SRC" ]] || { printf 'monarchy-fwcheck.SlackBuild: missing %s\n' "$SRC" >&2; exit 1; }
+[[ -r "$HOSPES" ]] || { printf 'monarchy-fwcheck.SlackBuild: missing hospes.c at %s\n' "$HOSPES" >&2; exit 1; }
+
+rm -rf "${PKG:?}"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "${WORKDIR:?}"
+mkdir -p "$WORKDIR"
+
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c "$SRC" -o "$WORKDIR/monarchy-fwcheck.c"
+# shellcheck disable=SC2086
+gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math \
+  "$WORKDIR/monarchy-fwcheck.c" "$HOSPES" \
+  -o "$PKG/usr/bin/monarchy-fwcheck"
+
+install -Dm0644 "$CWD/../README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+strip --strip-unneeded "$PKG/usr/bin/monarchy-fwcheck" 2>/dev/null || true
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

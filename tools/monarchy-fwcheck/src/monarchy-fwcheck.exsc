@@ -1,0 +1,618 @@
+// tools/monarchy-fwcheck/src/monarchy-fwcheck.exsc
+// monarchy-fwcheck -- pure-Exsecutor semantic judge for /etc/monarchy/firewall.conf.
+//
+// Reads firewall.conf from standard input and writes its verdict to standard
+// output. Exit status:
+//   0  valid
+//   1  at least one syntax or semantic error (with line and column)
+//   2  input larger than the 64 KiB buffer; nothing was validated
+//
+// Enforces:
+//   - Strict KEY="value" syntax (no unquoted values, no CR/NUL/control/non-ASCII,
+//     no shell metacharacters, no duplicate keys).
+//   - Closed allowlist of the 7 valid firewall.conf keys:
+//       ALLOW_TCP_PORTS, ALLOW_UDP_PORTS, ALLOW_ICMP, LOG_DROPPED,
+//       STRICT_OUTBOUND, ALLOW_OUT_TCP_PORTS, ALLOW_OUT_UDP_PORTS.
+//   - Strict "yes" or "no" on boolean keys.
+//   - Strict space-separated ports (1..65535, no leading zeros) and ranges
+//     START-END (1 <= START <= END <= 65535) on port-list keys.
+//
+// Derives only `ambitus` (stdin/stdout) from `Mundus`, so the freestanding
+// fasmg build uses only read, write and exit_group.
+
+structura FwSeen {
+    kline: acies<u32, 7>
+}
+
+functio fw_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio fw_key_start(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio fw_key_char(c: u8) -> u8 {
+    si fw_key_start(c) eq 1 { redde 1; }
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio fw_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio fw_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio fw_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + fw_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio fw_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = fw_puts(s, "monarchy-fwcheck: line ");
+    w = w + fw_putnum(s, line);
+    si col gt 0 {
+        w = w + fw_puts(s, ", column ");
+        w = w + fw_putnum(s, col);
+    }
+    w = w + fw_puts(s, ": ");
+    w = w + fw_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+// Match buf[a..a+n) against one of the 7 allowed keys.
+// Returns 0..6 on match, or 255 if unknown.
+//   0: ALLOW_TCP_PORTS      (15)
+//   1: ALLOW_UDP_PORTS      (15)
+//   2: ALLOW_ICMP           (10)
+//   3: LOG_DROPPED          (11)
+//   4: STRICT_OUTBOUND      (15)
+//   5: ALLOW_OUT_TCP_PORTS  (19)
+//   6: ALLOW_OUT_UDP_PORTS  (19)
+functio fw_eq_allow_prefix(buf: acies<u8, 65536>, a: mensura) -> u8 {
+    // "ALLOW_" = 65 76 76 79 87 95
+    si buf[a] ne 65 { redde 0; }
+    si buf[a + 1] ne 76 { redde 0; }
+    si buf[a + 2] ne 76 { redde 0; }
+    si buf[a + 3] ne 79 { redde 0; }
+    si buf[a + 4] ne 87 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    redde 1;
+}
+
+functio fw_eq_ports_suffix(buf: acies<u8, 65536>, a: mensura) -> u8 {
+    // "_PORTS" = 95 80 79 82 84 83
+    si buf[a] ne 95 { redde 0; }
+    si buf[a + 1] ne 80 { redde 0; }
+    si buf[a + 2] ne 79 { redde 0; }
+    si buf[a + 3] ne 82 { redde 0; }
+    si buf[a + 4] ne 84 { redde 0; }
+    si buf[a + 5] ne 83 { redde 0; }
+    redde 1;
+}
+
+functio fw_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 10 {
+        // ALLOW_ICMP
+        si fw_eq_allow_prefix(buf, a) eq 1 {
+            si buf[a + 6] eq 73 {
+                si buf[a + 7] eq 67 {
+                    si buf[a + 8] eq 77 {
+                        si buf[a + 9] eq 80 { redde 2; }
+                    }
+                }
+            }
+        }
+        redde 255;
+    }
+    si n eq 11 {
+        // LOG_DROPPED = 76 79 71 95 68 82 79 80 80 69 68
+        si buf[a] ne 76 { redde 255; }
+        si buf[a + 1] ne 79 { redde 255; }
+        si buf[a + 2] ne 71 { redde 255; }
+        si buf[a + 3] ne 95 { redde 255; }
+        si buf[a + 4] ne 68 { redde 255; }
+        si buf[a + 5] ne 82 { redde 255; }
+        si buf[a + 6] ne 79 { redde 255; }
+        si buf[a + 7] ne 80 { redde 255; }
+        si buf[a + 8] ne 80 { redde 255; }
+        si buf[a + 9] ne 69 { redde 255; }
+        si buf[a + 10] ne 68 { redde 255; }
+        redde 3;
+    }
+    si n eq 15 {
+        si fw_eq_allow_prefix(buf, a) eq 1 {
+            si fw_eq_ports_suffix(buf, a + 9) eq 1 {
+                // TCP = 84 67 80
+                si buf[a + 6] eq 84 {
+                    si buf[a + 7] eq 67 {
+                        si buf[a + 8] eq 80 { redde 0; }
+                    }
+                }
+                // UDP = 85 68 80
+                si buf[a + 6] eq 85 {
+                    si buf[a + 7] eq 68 {
+                        si buf[a + 8] eq 80 { redde 1; }
+                    }
+                }
+            }
+            redde 255;
+        }
+        // STRICT_OUTBOUND = 83 84 82 73 67 84 95 79 85 84 66 79 85 78 68
+        si buf[a] ne 83 { redde 255; }
+        si buf[a + 1] ne 84 { redde 255; }
+        si buf[a + 2] ne 82 { redde 255; }
+        si buf[a + 3] ne 73 { redde 255; }
+        si buf[a + 4] ne 67 { redde 255; }
+        si buf[a + 5] ne 84 { redde 255; }
+        si buf[a + 6] ne 95 { redde 255; }
+        si buf[a + 7] ne 79 { redde 255; }
+        si buf[a + 8] ne 85 { redde 255; }
+        si buf[a + 9] ne 84 { redde 255; }
+        si buf[a + 10] ne 66 { redde 255; }
+        si buf[a + 11] ne 79 { redde 255; }
+        si buf[a + 12] ne 85 { redde 255; }
+        si buf[a + 13] ne 78 { redde 255; }
+        si buf[a + 14] ne 68 { redde 255; }
+        redde 4;
+    }
+    si n eq 19 {
+        // ALLOW_OUT_TCP_PORTS or ALLOW_OUT_UDP_PORTS
+        si fw_eq_allow_prefix(buf, a) eq 1 {
+            // OUT_ = 79 85 84 95
+            si buf[a + 6] eq 79 {
+                si buf[a + 7] eq 85 {
+                    si buf[a + 8] eq 84 {
+                        si buf[a + 9] eq 95 {
+                            si fw_eq_ports_suffix(buf, a + 13) eq 1 {
+                                si buf[a + 10] eq 84 {
+                                    si buf[a + 11] eq 67 {
+                                        si buf[a + 12] eq 80 { redde 5; }
+                                    }
+                                }
+                                si buf[a + 10] eq 85 {
+                                    si buf[a + 11] eq 68 {
+                                        si buf[a + 12] eq 80 { redde 6; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        redde 255;
+    }
+    redde 255;
+}
+
+// Check that buf[vstart..vend) is strictly "yes" or "no".
+functio fw_check_bool(s: Scriptor, buf: acies<u8, 65536>, span: acies<mensura, 4>) -> mensura {
+    firma bol: mensura = span[0];
+    firma vstart: mensura = span[1];
+    firma vend: mensura = span[2];
+    firma line: mensura = span[3];
+    firma vlen: mensura = vend - vstart;
+
+    si vlen eq 3 {
+        // "yes" = 121 101 115
+        si buf[vstart] eq 121 {
+            si buf[vstart + 1] eq 101 {
+                si buf[vstart + 2] eq 115 { redde 0; }
+            }
+        }
+    }
+    si vlen eq 2 {
+        // "no" = 110 111
+        si buf[vstart] eq 110 {
+            si buf[vstart + 1] eq 111 { redde 0; }
+        }
+    }
+    firma w = fw_error(s, line, vstart - bol + 1, "invalid boolean value (expected yes or no)");
+    redde 1;
+}
+
+// Parse one decimal port in 1..65535 starting at buf[pos..tend).
+// Rejects leading zeros, empty, non-digits, and values > 65535.
+// Returns the port value (1..65535), or 0 if invalid.
+functio fw_parse_port_num(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 0; }
+    firma len: mensura = b - a;
+    si len gt 5 { redde 0; }
+    // First digit must be 1..9 (rejects 0 and leading zeros like 022).
+    si buf[a] lt 49 { redde 0; }
+    si buf[a] gt 57 { redde 0; }
+    mutabilis val: mensura = 0;
+    per i in a..b {
+        firma c: u8 = buf[i];
+        si c lt 48 { redde 0; }
+        si c gt 57 { redde 0; }
+        val = val * 10 + ((c - 48) sicut mensura);
+    }
+    si val lt 1 { redde 0; }
+    si val gt 65535 { redde 0; }
+    redde val;
+}
+
+// Validate one space-separated port list in buf[vstart..vend).
+// Each token is PORT or START-END with 1 <= START <= END <= 65535.
+functio fw_check_ports(s: Scriptor, buf: acies<u8, 65536>, span: acies<mensura, 4>) -> mensura {
+    firma bol: mensura = span[0];
+    firma vstart: mensura = span[1];
+    firma vend: mensura = span[2];
+    firma line: mensura = span[3];
+    mutabilis p: mensura = vstart;
+
+    dum p lt vend terminus 65537 {
+        // Skip spaces/tabs between tokens.
+        mutabilis skipping: u8 = 1;
+        dum skipping eq 1 terminus 65537 {
+            si p ge vend {
+                skipping = 0;
+            } aliter {
+                si fw_wsp(buf[p]) eq 1 {
+                    p = p + 1;
+                } aliter {
+                    skipping = 0;
+                }
+            }
+        }
+        si p lt vend {
+            firma tstart: mensura = p;
+            mutabilis dash: mensura = 0;
+            mutabilis dash_count: mensura = 0;
+            mutabilis scanning: u8 = 1;
+            dum scanning eq 1 terminus 65537 {
+                si p ge vend {
+                    scanning = 0;
+                } aliter {
+                    si fw_wsp(buf[p]) eq 1 {
+                        scanning = 0;
+                    } aliter {
+                        si buf[p] eq 45 {
+                            dash = p;
+                            dash_count = dash_count + 1;
+                        }
+                        p = p + 1;
+                    }
+                }
+            }
+            firma tend: mensura = p;
+
+            si dash_count eq 0 {
+                firma port: mensura = fw_parse_port_num(buf, tstart, tend);
+                si port eq 0 {
+                    firma w = fw_error(s, line, tstart - bol + 1, "invalid port (expected 1..65535 without leading zeros)");
+                    redde 1;
+                }
+            } aliter {
+                si dash_count gt 1 {
+                    firma w = fw_error(s, line, tstart - bol + 1, "invalid port range (multiple hyphens)");
+                    redde 1;
+                }
+                firma lo: mensura = fw_parse_port_num(buf, tstart, dash);
+                si lo eq 0 {
+                    firma w = fw_error(s, line, tstart - bol + 1, "invalid port range start (expected 1..65535 without leading zeros)");
+                    redde 1;
+                }
+                firma hi: mensura = fw_parse_port_num(buf, dash + 1, tend);
+                si hi eq 0 {
+                    firma w = fw_error(s, line, dash - bol + 2, "invalid port range end (expected 1..65535 without leading zeros)");
+                    redde 1;
+                }
+                si lo gt hi {
+                    firma w = fw_error(s, line, tstart - bol + 1, "inverted port range (start must be <= end)");
+                    redde 1;
+                }
+            }
+        }
+    }
+    redde 0;
+}
+
+functio fw_line_end(buf: acies<u8, 65536>, from: mensura, len: mensura) -> mensura {
+    mutabilis e: mensura = from;
+    mutabilis scanning: u8 = 1;
+    dum scanning eq 1 terminus 65537 {
+        si e ge len {
+            scanning = 0;
+        } aliter {
+            si buf[e] eq 10 {
+                scanning = 0;
+            } aliter {
+                e = e + 1;
+            }
+        }
+    }
+    redde e;
+}
+
+functio fw_assign(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, seen: &mutabilis FwSeen) -> mensura {
+    firma bol: mensura = b[0];
+    firma start: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+    mutabilis p: mensura = start;
+
+    // --- key ---
+    si fw_key_start(buf[p]) eq 0 {
+        firma w = fw_error(s, line, p - bol + 1, "invalid key name");
+        redde 1;
+    }
+    firma kstart: mensura = p;
+    mutabilis scanning: u8 = 1;
+    dum scanning eq 1 terminus 65537 {
+        si p ge eol {
+            scanning = 0;
+        } aliter {
+            si fw_key_char(buf[p]) eq 0 {
+                scanning = 0;
+            } aliter {
+                p = p + 1;
+            }
+        }
+    }
+    firma klen: mensura = p - kstart;
+    firma kid: u8 = fw_match_key(buf, kstart, klen);
+    si kid eq 255 {
+        firma w = fw_error(s, line, kstart - bol + 1, "unknown key (not in firewall.conf allowlist)");
+        redde 1;
+    }
+
+    // --- optional blanks, then "=" ---
+    scanning = 1;
+    dum scanning eq 1 terminus 65537 {
+        si p ge eol { scanning = 0; }
+        aliter {
+            si fw_wsp(buf[p]) eq 0 { scanning = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    si p ge eol {
+        firma w = fw_error(s, line, p - bol + 1, "expected '=' after key");
+        redde 1;
+    }
+    si buf[p] ne 61 {
+        firma w = fw_error(s, line, p - bol + 1, "expected '=' after key");
+        redde 1;
+    }
+    p = p + 1;
+
+    // --- optional blanks, then opening quote ---
+    scanning = 1;
+    dum scanning eq 1 terminus 65537 {
+        si p ge eol { scanning = 0; }
+        aliter {
+            si fw_wsp(buf[p]) eq 0 { scanning = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    si p ge eol {
+        firma w = fw_error(s, line, p - bol + 1, "missing value (expected double-quoted string)");
+        redde 1;
+    }
+    si buf[p] ne 34 {
+        firma w = fw_error(s, line, p - bol + 1, "unquoted value (values must be in double quotes)");
+        redde 1;
+    }
+    p = p + 1;
+    firma vstart: mensura = p;
+
+    // --- value, up to closing quote ---
+    mutabilis closed: u8 = 0;
+    dum scanning eq 0 terminus 65537 {
+        si p ge eol {
+            scanning = 1;
+        } aliter {
+            si buf[p] eq 34 {
+                closed = 1;
+                scanning = 1;
+            } aliter {
+                firma c: u8 = buf[p];
+                si c lt 32 {
+                    firma w = fw_error(s, line, p - bol + 1, "control character in value");
+                    redde 1;
+                }
+                si c ge 127 {
+                    firma w = fw_error(s, line, p - bol + 1, "non-ASCII or DEL byte in value");
+                    redde 1;
+                }
+                si fw_meta(c) eq 1 {
+                    firma w = fw_error(s, line, p - bol + 1, "shell metacharacter in value");
+                    redde 1;
+                }
+                p = p + 1;
+            }
+        }
+    }
+    si closed eq 0 {
+        firma w = fw_error(s, line, eol - bol + 1, "unclosed quote");
+        redde 1;
+    }
+    firma vend: mensura = p;
+    p = p + 1;
+
+    // --- optional blanks, optional comment, end of line ---
+    scanning = 1;
+    dum scanning eq 1 terminus 65537 {
+        si p ge eol { scanning = 0; }
+        aliter {
+            si fw_wsp(buf[p]) eq 0 { scanning = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    si p lt eol {
+        si buf[p] ne 35 {
+            firma w = fw_error(s, line, p - bol + 1, "unexpected text after closing quote");
+            redde 1;
+        }
+    }
+
+    // --- duplicate key check ---
+    firma kidx: mensura = kid sicut mensura;
+    si (*seen).kline[kidx] gt 0 {
+        mutabilis w: mensura = fw_puts(s, "monarchy-fwcheck: line ");
+        w = w + fw_putnum(s, line);
+        w = w + fw_puts(s, ": duplicate key (first set on line ");
+        w = w + fw_putnum(s, (*seen).kline[kidx] sicut mensura);
+        w = w + s.scribe_octeto(41);
+        w = w + s.scribe_octeto(10);
+        redde 1;
+    }
+    (*seen).kline[kidx] = line sicut u32;
+
+    // --- semantic check on value ---
+    mutabilis span: acies<mensura, 4> = [0; 4];
+    span[0] = bol;
+    span[1] = vstart;
+    span[2] = vend;
+    span[3] = line;
+    si kid eq 2 { redde fw_check_bool(s, buf, span); }
+    si kid eq 3 { redde fw_check_bool(s, buf, span); }
+    si kid eq 4 { redde fw_check_bool(s, buf, span); }
+    redde fw_check_ports(s, buf, span);
+}
+
+functio fw_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis seen: FwSeen = FwSeen { kline: [0; 7] };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis assigns: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = fw_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+
+        mutabilis p: mensura = bol;
+        mutabilis scanning: u8 = 1;
+        dum scanning eq 1 terminus 65537 {
+            si p ge eol { scanning = 0; }
+            aliter {
+                si fw_wsp(buf[p]) eq 0 { scanning = 0; }
+                aliter { p = p + 1; }
+            }
+        }
+
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 {
+                    bad = 1;
+                    badcol = q - bol + 1;
+                }
+                si buf[q] eq 13 {
+                    bad = 2;
+                    badcol = q - bol + 1;
+                }
+            }
+        }
+
+        si bad eq 1 {
+            firma w = fw_error(s, line, badcol, "NUL byte");
+            errors = errors + 1;
+        } aliter {
+            si bad eq 2 {
+                firma w = fw_error(s, line, badcol, "carriage return (CRLF line endings are not allowed)");
+                errors = errors + 1;
+            } aliter {
+                si p ge eol {
+                    assigns = assigns + 0;
+                } aliter {
+                    si buf[p] eq 35 {
+                        assigns = assigns + 0;
+                    } aliter {
+                        b[0] = bol;
+                        b[1] = p;
+                        b[2] = eol;
+                        b[3] = line;
+                        firma e = fw_assign(s, buf, b, seen);
+                        errors = errors + e;
+                        si e eq 0 {
+                            assigns = assigns + 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        si eol lt len {
+            pos = eol + 1;
+        } aliter {
+            pos = len;
+        }
+        line = line + 1;
+    }
+
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = fw_puts(s, "monarchy-fwcheck: OK (");
+        w = w + fw_putnum(s, assigns);
+        w = w + fw_puts(s, " assignments)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = fw_puts(s, "monarchy-fwcheck: ");
+        w = w + fw_putnum(s, errors);
+        si errors eq 1 {
+            w = w + fw_puts(s, " error");
+        } aliter {
+            w = w + fw_puts(s, " errors");
+        }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-fwcheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+
+    si fw_validate(s, buf, len) gt 0 {
+        redde 1;
+    }
+    redde 0;
+}

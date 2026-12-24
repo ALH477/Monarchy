@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild tools/monarchy-confcheck/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart"
+          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -35,8 +35,8 @@ jobs:
           shellcheck --version
           shellcheck scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* \
             screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh \
-            kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild \
-            tools/monarchy-confcheck/tests/*.sh \
+            kernel/*.sh tools/*/slackbuild/*.SlackBuild \
+            tools/*/tests/*.sh \
             desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart
 
       - name: Validate Openbox, fontconfig, and wallpaper XML/SVG files
@@ -84,7 +84,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux
 
       - name: Package list audit smoke test
         run: |
@@ -246,3 +246,12 @@ jobs:
           grep -qx 'MONARCHY_SCREENSAVER_IDLE_MIN="10"' "$s/etc/monarchy/monarchy.conf"
           grep -qx 'ALLOW_TCP_PORTS="22"' "$s/etc/monarchy/firewall.conf"
           grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$s/home/crown/.Xresources"
+
+      - name: Safe-extract & 15-effect screensaver CLI smoke test
+        run: |
+          set -e
+          scripts/monarchy-safe-extract.sh --help | grep -Fq "exsecutor-arca"
+          screensavers/bin/monarchy-screensaver --list | grep -Fq "corona"
+          screensavers/bin/monarchy-screensaver --list | grep -Fq "imperium"
+          screensavers/bin/monarchy-screensaver --list | grep -Fq "plasma"
+          screensavers/bin/monarchy-screensaver --list | grep -Fq "edictum"

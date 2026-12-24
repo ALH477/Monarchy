@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # monarchy-sb-verify.sh — SlackBuild integrity and security audit helper.
 #
-# Usage: monarchy-sb-verify.sh SLACKBUILD_DIR [SLACKBUILD_DIR ...]
+# Usage: monarchy-sb-verify.sh [--require-arca] [--arca <path>] SLACKBUILD_DIR [SLACKBUILD_DIR ...]
 #
 # For each SlackBuild directory:
 #   1. Reads the .info file (parsed, never executed) and checks MD5SUM /
@@ -9,7 +9,10 @@
 #      the downloaded source archives in that directory.
 #   2. Verifies detached GPG signatures (*.asc, *.sig) found next to the
 #      sources, if any.
-#   3. Flags risky patterns in the *.SlackBuild script: missing "set -e",
+#   3. When exsecutor-arca is available (or --require-arca is passed), inspects
+#      any downloaded .tar* / .tgz / .txz source archives with exsecutor-arca
+#      to catch hostile tar headers before extraction.
+#   4. Flags risky patterns in the *.SlackBuild script: missing "set -e",
 #      unquoted $TMP / $PKG expansions, unsafe "rm -rf", and network fetches
 #      (curl / wget) inside the build.
 #
@@ -20,6 +23,9 @@ set -euo pipefail
 
 fails=0
 warns=0
+REQUIRE_ARCA=0
+ARCA_BIN=""
+ARCA_NOTE_SHOWN=0
 
 pass() { printf '  [PASS] %s\n' "$*"; }
 info() { printf '  [INFO] %s\n' "$*"; }
@@ -27,7 +33,7 @@ warn() { printf '  [WARN] %s\n' "$*"; warns=$((warns + 1)); }
 fail() { printf '  [FAIL] %s\n' "$*"; fails=$((fails + 1)); }
 
 usage() {
-    echo "Usage: $0 SLACKBUILD_DIR [SLACKBUILD_DIR ...]" >&2
+    echo "Usage: $0 [--require-arca] [--arca <path>] SLACKBUILD_DIR [SLACKBUILD_DIR ...]" >&2
 }
 
 # Print the value of KEY from a .info file, with surrounding quotes removed.
@@ -38,8 +44,8 @@ info_value() {
     line="${line#*=}"
     line="${line%$'\r'}"
     case "$line" in
-        \"*\") line="${line#\"}"; line="${line%\"}" ;;
-        \'*\') line="${line#\'}"; line="${line%\'}" ;;
+        \"*) line="${line#\"}"; line="${line%\"}" ;;
+        \'*) line="${line#\'}"; line="${line%\'}" ;;
     esac
     printf '%s' "$line"
 }
@@ -84,6 +90,92 @@ check_signature() {
         fail "GPG BAD signature: $(basename "$sig")"
     else
         warn "GPG signature could not be verified (signing key missing?): $(basename "$sig")"
+    fi
+}
+
+is_tar_archive() {
+    local lower
+    lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+        *.tar|*.tar.gz|*.tgz|*.tar.xz|*.txz|*.tar.bz2|*.tbz2|*.tbz|*.tar.zst|*.tzst)
+            return 0 ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+check_arca() {
+    local src="$1"
+    is_tar_archive "$src" || return 0
+
+    local bin="$ARCA_BIN"
+    if [ -z "$bin" ]; then
+        bin=$(command -v exsecutor-arca 2>/dev/null || true)
+    fi
+
+    if [ -z "$bin" ]; then
+        if [ "$REQUIRE_ARCA" -eq 1 ]; then
+            fail "arca required but exsecutor-arca is not installed: $(basename "$src")"
+        elif [ "$ARCA_NOTE_SHOWN" -eq 0 ]; then
+            info "exsecutor-arca not installed; skipping tar-header audit (pass --require-arca to enforce)"
+            ARCA_NOTE_SHOWN=1
+        fi
+        return 0
+    fi
+
+    if [ ! -x "$bin" ]; then
+        fail "exsecutor-arca binary not executable: $bin"
+        return 0
+    fi
+
+    local lower tmpdir tar_path out rc verdict
+    lower=$(printf '%s' "$src" | tr '[:upper:]' '[:lower:]')
+    tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/monarchy-sb-arca.XXXXXX")
+    tar_path="$tmpdir/archive.tar"
+
+    case "$lower" in
+        *.tar)
+            tar_path="$src"
+            ;;
+        *.tar.gz|*.tgz)
+            if ! command -v gzip >/dev/null 2>&1 || ! gzip -dc -- "$src" > "$tar_path"; then
+                rm -rf "$tmpdir"
+                fail "arca: failed to decompress $(basename "$src") with gzip"
+                return 0
+            fi
+            ;;
+        *.tar.xz|*.txz)
+            if ! command -v xz >/dev/null 2>&1 || ! xz -dc -- "$src" > "$tar_path"; then
+                rm -rf "$tmpdir"
+                fail "arca: failed to decompress $(basename "$src") with xz"
+                return 0
+            fi
+            ;;
+        *.tar.bz2|*.tbz2|*.tbz)
+            if ! command -v bzip2 >/dev/null 2>&1 || ! bzip2 -dc -- "$src" > "$tar_path"; then
+                rm -rf "$tmpdir"
+                fail "arca: failed to decompress $(basename "$src") with bzip2"
+                return 0
+            fi
+            ;;
+        *.tar.zst|*.tzst)
+            if ! command -v zstd >/dev/null 2>&1 || ! zstd -dc -- "$src" > "$tar_path"; then
+                rm -rf "$tmpdir"
+                fail "arca: failed to decompress $(basename "$src") with zstd"
+                return 0
+            fi
+            ;;
+    esac
+
+    rc=0
+    out=$("$bin" < "$tar_path" 2>&1) || rc=$?
+    rm -rf "$tmpdir"
+    verdict=$(printf '%s\n' "$out" | tail -n 1)
+
+    if [ "$rc" -eq 0 ] && [ "$verdict" = "ADMIT" ]; then
+        pass "arca ADMIT: $(basename "$src")"
+    else
+        fail "arca REFUSE: $(basename "$src") (${verdict:-exit $rc})"
     fi
 }
 
@@ -137,6 +229,7 @@ check_downloads() {
             fi
         fi
         check_signature "$src"
+        check_arca "$src"
     done
 }
 
@@ -224,14 +317,61 @@ audit_dir() {
     fi
 }
 
-[ $# -ge 1 ] || { usage; exit 2; }
-case "$1" in -h|--help) usage; exit 0 ;; esac
-
-for d in "$@"; do
-    audit_dir "${d%/}"
-    echo
+DIRS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --require-arca)
+            REQUIRE_ARCA=1
+            shift
+            ;;
+        --arca)
+            if [ $# -lt 2 ]; then
+                echo "monarchy-sb-verify: --arca requires a path" >&2
+                usage
+                exit 2
+            fi
+            ARCA_BIN="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            while [ $# -gt 0 ]; do
+                DIRS+=("$1")
+                shift
+            done
+            ;;
+        -*)
+            echo "monarchy-sb-verify: unknown option: $1" >&2
+            usage
+            exit 2
+            ;;
+        *)
+            DIRS+=("$1")
+            shift
+            ;;
+    esac
 done
 
-echo "Result: $fails failure(s), $warns warning(s)."
-[ "$fails" -eq 0 ] || exit 1
-exit 0
+[ "${#DIRS[@]}" -ge 1 ] || { usage; exit 2; }
+
+if [ "$REQUIRE_ARCA" -eq 1 ]; then
+    resolved_arca="$ARCA_BIN"
+    if [ -z "$resolved_arca" ]; then
+        resolved_arca=$(command -v exsecutor-arca 2>/dev/null || true)
+    fi
+    if [ -z "$resolved_arca" ] || [ ! -x "$resolved_arca" ]; then
+        fail "exsecutor-arca required (--require-arca) but not found or not executable"
+    fi
+fi
+
+for d in "${DIRS[@]}"; do
+    audit_dir "$d"
+done
+
+echo "---"
+echo "Summary: $fails failure(s), $warns warning(s)"
+[ "$fails" -eq 0 ]

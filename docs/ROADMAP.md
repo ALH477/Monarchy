@@ -51,6 +51,9 @@ Honest status. "Locally verified" means tested on the development box
   stderr and exit status on both backends. The fasmg build passed
   exsecutor's syscall audit (read, write, exit_group only).
 
+- **Exsecutor security gates & tools** (`scripts/monarchy-safe-extract.sh`, `tools/monarchy-fwcheck/`, `slackbuilds/exsecutor-potestas/`, 15-effect `monarchy-screensaver`):
+  `exsecutor-arca` tar-header defense wired into `monarchy-safe-extract.sh` and `monarchy-sb-verify.sh --require-arca`; `monarchy-fwcheck` semantic firewall judge verified on C11 and freestanding `fasmg` (31 tests + `read`/`write`/`exit_group` syscall audit) and wired into `rc.firewall`; `exsecutor-potestas` SlackBuild verified against all 129 upstream anchor tests; `monarchy-screensaver` unified across all 15 `SOM1` effects.
+
 - **Desktop UX & Control CLI** (`desktop/`, `scripts/monarchy`, `scripts/monarchy-setup.sh`):
   Openbox + 30px `tint2` Crown Bar + `rofi`/`dmenu` `monarchy-launcher` +
   `libinput` touchpad + ACPI handler, unified `monarchy` CLI/TUI, and

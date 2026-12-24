@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+                |-----handy-ruler------------------------------------------------------|
+monarchy-fwcheck: monarchy-fwcheck (Pure-Exsecutor firewall.conf semantic judge)
+monarchy-fwcheck:
+monarchy-fwcheck: A pure-Exsecutor (ALH477/exsecutor) semantic validator for
+monarchy-fwcheck: /etc/monarchy/firewall.conf. Enforces strict KEY="value" syntax,
+monarchy-fwcheck: the closed 7-key allowlist, strict yes/no booleans, and valid
+monarchy-fwcheck: space-separated ports (1..65535) and ranges (START<=END).
+monarchy-fwcheck:
+monarchy-fwcheck: Freestanding fasmg build uses only read, write, and exit_group.
+monarchy-fwcheck: Exit status: 0 = valid, 1 = errors, 2 = input > 64 KiB.
+monarchy-fwcheck:
+monarchy-fwcheck: Homepage: https://github.com/ALH477/Monarchy

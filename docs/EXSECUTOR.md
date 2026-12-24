@@ -40,11 +40,22 @@ output (when C11 is built with `-ffp-contract=off -fno-fast-math`):
   metacharacters, duplicate keys, and control/non-ASCII/CR/NUL bytes with
   exact line/column diagnostics. Verified on both C11 and freestanding
   `fasmg` builds.
+- **`tools/monarchy-fwcheck/`** — Pure-Exsecutor semantic judge for
+  `/etc/monarchy/firewall.conf` enforcing strict `KEY="value"` syntax, the
+  closed 7-key allowlist, `yes`/`no` booleans, and `1..65535` port/range
+  validation. Wired as an optional pre-flight gate into
+  `/etc/rc.d/rc.firewall`. Verified on both C11 and freestanding `fasmg`
+  builds (`read`, `write`, `exit_group` only).
 - **`slackbuilds/exsecutor-arca/`** — Builds `examples/arca/` from
   `ALH477/exsecutor` into `/usr/bin/exsecutor-arca`. A pure, zero-capability
   tar-header judge that inspects every 512-byte header before root hands an
   archive to GNU `tar`, refusing device nodes, FIFOs, symlinks, hardlinks,
-  path traversal, and non-zero trailing bytes.
+  path traversal, and non-zero trailing bytes. Wired into
+  `scripts/monarchy-safe-extract.sh` and `scripts/monarchy-sb-verify.sh --require-arca`.
+- **`slackbuilds/exsecutor-potestas/`** — Builds `examples/potestas/` from
+  `ALH477/exsecutor` into `libexsecutor_potestas.a`,
+  `/usr/include/exsecutor/potestas.h`, and `/usr/bin/exsecutor-potestas-check`.
+  A pure capability/path-overlap/W^X policy judge (no `poscit`, no I/O, no allocation).
 - **`slackbuilds/exsecutor-for-linux/`** — Builds
   [ALH477/exsecutor-for-linux](https://github.com/ALH477/exsecutor-for-linux)
   (`exsecutor_enforce.ko`, GPL-2.0-only), linking Exsecutor-emitted
@@ -57,7 +68,7 @@ output (when C11 is built with `-ffp-contract=off -fno-fast-math`):
 ### X11 SOM1 screensavers
 - **`screensavers/`** — Monarchy's own `corona` (id 1) and `imperium`
   (id 2) deterministic 160x100 `rgb24` effects, plus the
-  `monarchy-screensaver` launcher for `mpv --scale=nearest` and `ffmpeg`.
+  unified 15-effect `monarchy-screensaver` launcher (2 Monarchy originals + 13 upstream `exsecutor-somnium` effects) for `mpv --scale=nearest` and `ffmpeg`.
 - **`slackbuilds/exsecutor-somnium/`** — Builds all 13 upstream `somnium`
   effects (`plasma`, `ignis`, `vita`, `pluvia`, `stellae`,
   `cuniculus`, `abyssus`, `titulus`, `signum`, `fulmen`,

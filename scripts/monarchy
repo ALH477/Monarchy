@@ -750,11 +750,13 @@ cmd_exsecutor() {
 
   case "$sub" in
     status)
-      local exsc_bin fasmg_bin arca_bin confcheck_bin somnium_bin kmod_path
+      local exsc_bin fasmg_bin arca_bin potestas_bin confcheck_bin fwcheck_bin somnium_bin kmod_path
       exsc_bin="$(command -v exsc 2>/dev/null || printf 'not installed')"
       fasmg_bin="$(command -v fasmg 2>/dev/null || printf 'not installed')"
       arca_bin="$(command -v exsecutor-arca 2>/dev/null || printf 'not installed')"
+      potestas_bin="$(command -v exsecutor-potestas-check 2>/dev/null || printf 'not installed')"
       confcheck_bin="$(command -v monarchy-confcheck 2>/dev/null || printf 'not installed')"
+      fwcheck_bin="$(command -v monarchy-fwcheck 2>/dev/null || printf 'not installed')"
       if [[ -x /usr/libexec/exsecutor-somnium/somnium ]]; then
         somnium_bin="/usr/libexec/exsecutor-somnium/somnium"
       else
@@ -770,13 +772,15 @@ cmd_exsecutor() {
       printf '  Shared runtime dir:   %s\n' "$( [[ -d /usr/share/exsecutor ]] && printf '/usr/share/exsecutor' || printf 'not installed' )"
       printf '  Source checkout:      %s (%s)\n' "$exsec_dir" "$( [[ -d "$exsec_dir/compiler/x86_64" ]] && printf 'present' || printf 'not cloned' )"
       printf '  monarchy-confcheck:   %s\n' "$confcheck_bin"
+      printf '  monarchy-fwcheck:     %s\n' "$fwcheck_bin"
       printf '  exsecutor-arca:       %s\n' "$arca_bin"
+      printf '  exsecutor-potestas:   %s\n' "$potestas_bin"
       printf '  exsecutor-somnium:    %s\n' "$somnium_bin"
       printf '  exsecutor-for-linux:  %s\n' "$kmod_path"
       ;;
     audit)
       local rc=0
-      local exsc_bin audit_sh confcheck_bin
+      local exsc_bin audit_sh confcheck_bin fwcheck_bin potestas_bin
       exsc_bin="$(command -v exsc 2>/dev/null || true)"
       audit_sh=""
       for cand in /usr/share/exsecutor/tools/syscall-audit.sh "$exsec_dir/tools/syscall-audit.sh"; do
@@ -803,6 +807,22 @@ cmd_exsecutor() {
         done
       else
         printf 'Skipping confcheck (monarchy-confcheck not on PATH).\n'
+      fi
+
+      fwcheck_bin="$(command -v monarchy-fwcheck 2>/dev/null || true)"
+      if [[ -n "$fwcheck_bin" ]]; then
+        if [[ -r /etc/monarchy/firewall.conf ]]; then
+          printf 'Checking /etc/monarchy/firewall.conf with monarchy-fwcheck...\n'
+          "$fwcheck_bin" < /etc/monarchy/firewall.conf || rc=1
+        fi
+      else
+        printf 'Skipping fwcheck (monarchy-fwcheck not on PATH).\n'
+      fi
+
+      potestas_bin="$(command -v exsecutor-potestas-check 2>/dev/null || true)"
+      if [[ -n "$potestas_bin" ]]; then
+        printf 'Running exsecutor-potestas anchor self-test...\n'
+        "$potestas_bin" >/dev/null || rc=1
       fi
       return "$rc"
       ;;

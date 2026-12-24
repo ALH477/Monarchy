@@ -39,14 +39,16 @@ etc/doas.conf.example                    Minimal OpenDoas configuration
 installer/                               Tagfile generator, ISO overlay builder, post-install script
 kernel/                                  Kernel hardening Kconfig fragment and .config auditor
 packages/                                Curated Slackware package lists and audit usage
-screensavers/                            Exsecutor SOM1 screensavers (corona, imperium), launcher, SlackBuild, Makefile
+screensavers/                            Exsecutor SOM1 screensavers (corona, imperium + 13 somnium via launcher), SlackBuild, Makefile
 scripts/monarchy                         Unified control CLI & dialog(1) Control Center TUI
 scripts/monarchy-setup.sh                First-boot setup wizard (interactive dialog or --non-interactive)
 scripts/monarchy-harden.sh               Audit / dry-run / apply the baseline with backups
-scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature and script audit
+scripts/monarchy-safe-extract.sh         Tarball extraction gated by exsecutor-arca
+scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature, arca tar-header, and script audit
 scripts/monarchy-pkg-audit.sh            Validate package lists and compare with installed packages
-slackbuilds/                             SlackBuilds for exsecutor, exsecutor-arca, exsecutor-somnium, exsecutor-for-linux
-tools/monarchy-confcheck/                Exsecutor validator for /etc/monarchy/*.conf files
+slackbuilds/                             SlackBuilds for exsecutor, exsecutor-arca, exsecutor-potestas, exsecutor-somnium, exsecutor-for-linux
+tools/monarchy-confcheck/                Exsecutor syntax validator for /etc/monarchy/*.conf files
+tools/monarchy-fwcheck/                  Exsecutor semantic judge for /etc/monarchy/firewall.conf
 vm/                                      Plain QEMU/KVM Slackware test harness
 .github/workflows/ci.yml                 Shell syntax, ShellCheck, and smoke tests
 ```

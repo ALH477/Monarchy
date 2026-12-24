@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+
+# Slackware build script for exsecutor-potestas
+# Pure-Exsecutor capability, path-overlap, and W^X policy judge from ALH477/exsecutor.
+#
+# Usage:
+#   SRCDIR=/path/to/exsecutor ./exsecutor-potestas.SlackBuild
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="exsecutor-potestas"
+VERSION="${VERSION:-0.0.0_517e1ab}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [ -z "${ARCH:-}" ]; then
+  case "$(uname -m)" in
+    x86_64) ARCH="x86_64" ;;
+    aarch64) ARCH="aarch64" ;;
+    *) ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64)
+    SLKCFLAGS="-O2 -fPIC"
+    LIBDIRSUFFIX="64"
+    HOSPES_TRIPLE="x86_64-linux"
+    ;;
+  aarch64)
+    SLKCFLAGS="-O2 -fPIC"
+    LIBDIRSUFFIX="64"
+    HOSPES_TRIPLE="aarch64-linux"
+    ;;
+  *)
+    SLKCFLAGS="-O2"
+    LIBDIRSUFFIX=""
+    HOSPES_TRIPLE="x86_64-linux"
+    ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+
+EXSC="${EXSC:-exsc}"
+SRCDIR="${SRCDIR:-/usr/local/src/exsecutor}"
+
+command -v "$EXSC" >/dev/null 2>&1 || {
+  printf 'exsecutor-potestas.SlackBuild: exsc not found (set EXSC=/path/to/exsc)\n' >&2
+  exit 1
+}
+[[ -r "$SRCDIR/examples/potestas/potestas.exsc" && -r "$SRCDIR/examples/potestas/proba.c" && -r "$SRCDIR/examples/potestas/potestas.h" ]] || {
+  printf 'exsecutor-potestas.SlackBuild: examples/potestas not found under SRCDIR=%s\n' "$SRCDIR" >&2
+  exit 1
+}
+
+rm -rf "${PKG:?}"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/bin" \
+         "$PKG/usr/lib${LIBDIRSUFFIX}" \
+         "$PKG/usr/include/exsecutor" \
+         "$PKG/usr/doc/$PRGNAM-$VERSION" \
+         "$PKG/install"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "${WORKDIR:?}"
+mkdir -p "$WORKDIR"
+
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c \
+  "$SRCDIR/examples/potestas/potestas.exsc" \
+  -o "$WORKDIR/potestas.gen.c"
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte h \
+  "$SRCDIR/examples/potestas/potestas.exsc" \
+  -o "$WORKDIR/potestas.gen.h"
+
+# Keep -ffp-contract=off -fno-fast-math for bit-exact parity with Exsecutor's
+# freestanding reference backend. Compile potestas.gen.c and proba.c into
+# separate objects so ADR 0020 int exsrt_abortus does not collide.
+# shellcheck disable=SC2086
+gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math \
+  -include "$WORKDIR/potestas.gen.h" \
+  -c "$WORKDIR/potestas.gen.c" \
+  -o "$WORKDIR/potestas.o"
+ar rcs "$PKG/usr/lib${LIBDIRSUFFIX}/libexsecutor_potestas.a" "$WORKDIR/potestas.o"
+
+# Build and run the anchor self-test harness.
+# shellcheck disable=SC2086
+gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math \
+  -I "$SRCDIR/examples/potestas" \
+  -c "$SRCDIR/examples/potestas/proba.c" \
+  -o "$WORKDIR/proba.o"
+gcc "$WORKDIR/potestas.o" "$WORKDIR/proba.o" \
+  -o "$PKG/usr/bin/exsecutor-potestas-check"
+"$PKG/usr/bin/exsecutor-potestas-check"
+
+install -Dm0644 "$SRCDIR/examples/potestas/potestas.h" "$PKG/usr/include/exsecutor/potestas.h"
+install -Dm0644 "$WORKDIR/potestas.gen.h" "$PKG/usr/include/exsecutor/potestas.gen.h"
+install -Dm0644 "$SRCDIR/examples/potestas/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.upstream.md"
+install -Dm0644 "$CWD/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+strip --strip-unneeded "$PKG/usr/bin/exsecutor-potestas-check" 2>/dev/null || true
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

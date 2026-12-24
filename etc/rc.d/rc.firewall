@@ -37,6 +37,13 @@ load_conf() {
 
     [ -r "$CONF" ] || die "cannot read config $CONF"
 
+    # Optional Exsecutor pre-flight semantic gate (POSIX parser below remains defense-in-depth).
+    if command -v monarchy-fwcheck >/dev/null 2>&1; then
+        if ! fwcheck_out=$(monarchy-fwcheck < "$CONF" 2>&1); then
+            die "monarchy-fwcheck rejected $CONF: $fwcheck_out"
+        fi
+    fi
+
     lineno=0
     while IFS= read -r line || [ -n "$line" ]; do
         lineno=$((lineno + 1))

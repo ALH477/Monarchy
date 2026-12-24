@@ -231,6 +231,14 @@ source integrity matters.
   against the downloaded archives.
 - Verifies detached GPG signatures (`<archive>.asc` / `<archive>.sig`) if
   present. A bad signature is a failure; a missing public key is a warning.
+- When `exsecutor-arca` is installed (or `--require-arca` is passed),
+  inspects downloaded `.tar*`/`.tgz`/`.txz` archives with `exsecutor-arca`
+  before extraction to catch symlinks, hardlinks, device nodes, FIFOs,
+  path traversal, and non-zero trailing bytes. Use
+  `scripts/monarchy-safe-extract.sh` to gate standalone tarball extraction.
+- When `monarchy-fwcheck` is installed, `/etc/rc.d/rc.firewall` runs it as
+  a pre-flight semantic judge on `/etc/monarchy/firewall.conf` before
+  loading nftables rules.
 - Flags risky SlackBuild patterns: missing `set -e`, unquoted
   `$TMP`/`$PKG` expansions, `rm -rf` on `/` or with unquoted variables, and
   `curl`/`wget` fetching during the build.

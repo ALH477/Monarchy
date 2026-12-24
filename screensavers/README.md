@@ -9,6 +9,10 @@ Original, deterministic 160x100 `rgb24` screensavers for **MonarchyOS** (`ALH477
 | `corona` | `1` | `src/corona.exsc` | **Corona (The Sovereign Crown)** -- Royal-gold & crimson-velvet heraldic crown centered on an obsidian/crimson damask banner, double gold filigree border, deterministic rising golden torchlight embers, sweeping metallic sheen, and crisp 5x7 `MONARCHY` / `ONE CROWN` glyphs. |
 | `imperium` | `2` | `src/imperium.exsc` | **Imperium (Phosphor Sovereign)** -- Minimalist UNIX/Slackware dark amber CRT phosphor field with three layered golden/amber sine-wave interference ribbons, authentic CRT scanlines & vertical refresh sweep, oscilloscope graticule, pulsing/rotating sovereign diamond crest, and corner `MONARCHY` / `IMPERIUM` telemetry. |
 
+### Upstream `exsecutor-somnium` Effects (13 additional effects)
+
+When `slackbuilds/exsecutor-somnium` is installed (or `--somnium-bin <path>` is passed), `monarchy-screensaver` also runs all 13 upstream `SOM1` effects: `plasma` (0), `ignis` (1), `vita` (2), `pluvia` (3), `stellae` (4), `cuniculus` (5), `abyssus` (6), `titulus` (7), `signum` (8), `fulmen` (9), `cruor` (10), `pyramis` (11), and `edictum` (12). Run `monarchy-screensaver --list` to see all 15.
+
 ## Protocol (`SOM1`)
 
 Each binary reads an exact **17-byte** binary request from `stdin` (followed by EOF) and streams raw 160x100 `rgb24` frames (`48,000` bytes/frame) to `stdout`:

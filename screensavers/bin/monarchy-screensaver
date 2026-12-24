@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # monarchy-screensaver -- Slackware-native launcher for MonarchyOS Exsecutor screensavers
 # Speaks the 17-byte SOM1 binary protocol using pure Bash printf (zero runtime deps beyond mpv/ffmpeg).
+# Supports Monarchy's 2 original effects (corona, imperium) plus all 13 upstream exsecutor-somnium effects.
 set -euo pipefail
 
 EFFECT="corona"
@@ -10,6 +11,7 @@ FRAMES=""
 FPS="20"
 RENDER_OUT=""
 BIN_DIR=""
+SOMNIUM_BIN=""
 
 usage() {
   cat <<'EOF'
@@ -18,23 +20,39 @@ Usage: monarchy-screensaver [OPTIONS]
 Play or render MonarchyOS Exsecutor screensavers (160x100 rgb24, SOM1 protocol).
 
 Options:
-  --list                  List available screensaver effects and exit
-  --effect <name>         Effect to run: corona (default) or imperium
+  --list                  List available screensaver effects (15 total) and exit
+  --effect <name>         Effect to run (default: corona; see --list)
   --seed <n>              Unsigned 32-bit PRNG seed (decimal or 0x hex; default: 0 -> 0x9E3779B9)
   --skip <n>              Number of initial frames to skip (default: 0, or 30 for PNG render)
   --frames <n>            Number of frames to render (default: 120000 live, 120 MP4, 1 PNG)
   --fps <n>               Framerate for mpv/ffmpeg playback or MP4 render (default: 20)
   --render <out.mp4|png>  Render nearest-neighbor 640x400 output via ffmpeg instead of playing in mpv
   --bin-dir <dir>         Directory containing compiled corona/imperium binaries
+  --somnium-bin <path>    Path to upstream exsecutor-somnium binary (default: /usr/libexec/exsecutor-somnium/somnium)
   -h, --help              Show this help message and exit
 EOF
 }
 
 list_effects() {
   cat <<'EOF'
-Available MonarchyOS screensavers:
-  corona    (id 1)  The Sovereign Crown -- royal-gold & crimson-velvet heraldic banner with embers
-  imperium  (id 2)  Phosphor Sovereign  -- dark amber CRT phosphor field with sine ribbons & diamond crest
+MonarchyOS original screensavers (monarchy-screensavers):
+  corona     (id 1)   The Sovereign Crown -- royal-gold & crimson-velvet heraldic banner with embers
+  imperium   (id 2)   Phosphor Sovereign  -- dark amber CRT phosphor field with sine ribbons & diamond crest
+
+Upstream Exsecutor somnium screensavers (exsecutor-somnium):
+  plasma     (id 0)   Sine-wave plasma interference field
+  ignis      (id 1)   Procedural fire simulation
+  vita       (id 2)   Conway's Game of Life cellular automaton
+  pluvia     (id 3)   Falling rain / phosphor streaks
+  stellae    (id 4)   Parallax starfield
+  cuniculus  (id 5)   Perspective tunnel
+  abyssus    (id 6)   Deep-field wave abyss
+  titulus    (id 7)   Bitmap title banner
+  signum     (id 8)   Geometric emblem signal
+  fulmen     (id 9)   Procedural lightning arcs
+  cruor      (id 10)  Crimson drip / fluid study
+  pyramis    (id 11)  Rotating geometric pyramid
+  edictum    (id 12)  Scrolling proclamation display
 EOF
 }
 
@@ -85,7 +103,7 @@ emit_som1_request() {
   emit_u32_le "$seed"
 }
 
-resolve_binary() {
+resolve_monarchy_binary() {
   local name="$1"
   local script_dir
   script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -116,6 +134,34 @@ resolve_binary() {
   fi
 
   die "could not locate compiled '$name' binary (checked /usr/libexec/monarchy-screensavers, ../build, and PATH)"
+}
+
+resolve_somnium_binary() {
+  if [[ -n "$SOMNIUM_BIN" ]]; then
+    if [[ -x "$SOMNIUM_BIN" ]]; then
+      printf '%s\n' "$SOMNIUM_BIN"
+      return 0
+    fi
+    die "somnium binary not found or not executable: $SOMNIUM_BIN"
+  fi
+
+  local candidate
+  for candidate in \
+    "/usr/libexec/exsecutor-somnium/somnium" \
+    "/usr/local/libexec/exsecutor-somnium/somnium"
+  do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  if command -v exsecutor-somnium >/dev/null 2>&1; then
+    command -v exsecutor-somnium
+    return 0
+  fi
+
+  die "could not locate exsecutor-somnium binary (install slackbuilds/exsecutor-somnium or pass --somnium-bin <path>)"
 }
 
 while (( $# > 0 )); do
@@ -159,6 +205,11 @@ while (( $# > 0 )); do
       BIN_DIR="$2"
       shift 2
       ;;
+    --somnium-bin)
+      (( $# >= 2 )) || die "--somnium-bin requires a binary path"
+      SOMNIUM_BIN="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -169,10 +220,24 @@ while (( $# > 0 )); do
   esac
 done
 
+EFFECT_KIND="monarchy"
 case "$EFFECT" in
-  corona)   EFFECT_ID=1 ;;
-  imperium) EFFECT_ID=2 ;;
-  *)        die "unknown effect '$EFFECT' (use --list)" ;;
+  corona)    EFFECT_ID=1 ;;
+  imperium)  EFFECT_ID=2 ;;
+  plasma)    EFFECT_KIND="somnium"; EFFECT_ID=0 ;;
+  ignis)     EFFECT_KIND="somnium"; EFFECT_ID=1 ;;
+  vita)      EFFECT_KIND="somnium"; EFFECT_ID=2 ;;
+  pluvia)    EFFECT_KIND="somnium"; EFFECT_ID=3 ;;
+  stellae)   EFFECT_KIND="somnium"; EFFECT_ID=4 ;;
+  cuniculus) EFFECT_KIND="somnium"; EFFECT_ID=5 ;;
+  abyssus)   EFFECT_KIND="somnium"; EFFECT_ID=6 ;;
+  titulus)   EFFECT_KIND="somnium"; EFFECT_ID=7 ;;
+  signum)    EFFECT_KIND="somnium"; EFFECT_ID=8 ;;
+  fulmen)    EFFECT_KIND="somnium"; EFFECT_ID=9 ;;
+  cruor)     EFFECT_KIND="somnium"; EFFECT_ID=10 ;;
+  pyramis)   EFFECT_KIND="somnium"; EFFECT_ID=11 ;;
+  edictum)   EFFECT_KIND="somnium"; EFFECT_ID=12 ;;
+  *)         die "unknown effect '$EFFECT' (use --list)" ;;
 esac
 
 SEED_U32="$(parse_u32 "$SEED")"
@@ -198,7 +263,11 @@ else
   FRAMES_U32="$(parse_u32 "${FRAMES:-120000}")"
 fi
 
-BIN_PATH="$(resolve_binary "$EFFECT")"
+if [[ "$EFFECT_KIND" == "somnium" ]]; then
+  BIN_PATH="$(resolve_somnium_binary)"
+else
+  BIN_PATH="$(resolve_monarchy_binary "$EFFECT")"
+fi
 
 if [[ -n "$RENDER_OUT" ]]; then
   command -v ffmpeg >/dev/null 2>&1 || die "ffmpeg is required for --render"
