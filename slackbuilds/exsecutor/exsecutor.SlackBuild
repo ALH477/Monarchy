@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Slackware build script for exsecutor (ALH477/exsecutor)
+#
+# Written for MonarchyOS (ALH477/Monarchy).
+# Builds the freestanding x86-64 Exsecutor compiler (exsc) from source using
+# fasmg and the vendored vendor/fasmg-x86 macro package, verifies its closed
+# syscall allowlist with tools/syscall-audit.sh, and installs exsc alongside
+# its runtime/host support files under /usr/share/exsecutor.
+#
+# Required at build time:
+#   - fasmg on PATH (or FASMG=/path/to/fasmg)
+#   - Source checkout at SRCDIR (default: /usr/local/src/exsecutor) or
+#     tarball at $CWD/exsecutor-$VERSION.tar.gz
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="exsecutor"
+VERSION="${VERSION:-0.0.0_517e1ab}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [[ -z "${ARCH:-}" ]]; then
+  case "$(uname -m)" in
+    i?86)   ARCH="i586" ;;
+    arm*)   ARCH="arm" ;;
+    *)      ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64) ;;
+  *)
+    printf 'exsecutor.SlackBuild: compiler assembly targets x86_64-linux (got ARCH=%s)\n' "$ARCH" >&2
+    exit 1
+    ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+FASMG="${FASMG:-fasmg}"
+AUDIT="${AUDIT:-1}"
+SRCDIR="${SRCDIR:-}"
+
+command -v "$FASMG" >/dev/null 2>&1 || {
+  printf 'exsecutor.SlackBuild: fasmg not found (set FASMG=/path/to/fasmg)\n' >&2
+  exit 1
+}
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR"
+
+if [[ -n "$SRCDIR" ]]; then
+  [[ -d "$SRCDIR/compiler/x86_64" && -d "$SRCDIR/vendor/fasmg-x86" ]] || {
+    printf 'exsecutor.SlackBuild: SRCDIR=%s does not look like an ALH477/exsecutor checkout\n' "$SRCDIR" >&2
+    exit 1
+  }
+  SRC="$SRCDIR"
+elif [[ -f "$CWD/$PRGNAM-$VERSION.tar.gz" ]]; then
+  tar xvf "$CWD/$PRGNAM-$VERSION.tar.gz" -C "$WORKDIR" --strip-components=1
+  SRC="$WORKDIR"
+elif [[ -d "/usr/local/src/exsecutor/compiler/x86_64" ]]; then
+  SRC="/usr/local/src/exsecutor"
+else
+  printf 'exsecutor.SlackBuild: no source found (set SRCDIR=/path/to/exsecutor or provide %s-%s.tar.gz)\n' "$PRGNAM" "$VERSION" >&2
+  exit 1
+fi
+
+INCLUDE="$SRC/vendor/fasmg-x86" "$FASMG" "$SRC/compiler/x86_64/exsc.asm" "$WORKDIR/exsc"
+chmod 0755 "$WORKDIR/exsc"
+
+if [[ "$AUDIT" == "1" ]] && [[ -x "$SRC/tools/syscall-audit.sh" ]] && command -v objdump >/dev/null 2>&1; then
+  "$SRC/tools/syscall-audit.sh" "$WORKDIR/exsc"
+fi
+
+mkdir -p "$PKG/usr/bin"          "$PKG/usr/share/exsecutor/fasmg-x86"          "$PKG/usr/share/exsecutor/somnium"          "$PKG/usr/share/exsecutor/tools"          "$PKG/usr/doc/$PRGNAM-$VERSION"          "$PKG/install"
+
+install -Dm0755 "$WORKDIR/exsc" "$PKG/usr/bin/exsc"
+cp -a "$SRC/vendor/fasmg-x86/." "$PKG/usr/share/exsecutor/fasmg-x86/"
+install -Dm0644 "$SRC/examples/somnium/hospes.c" "$PKG/usr/share/exsecutor/somnium/hospes.c"
+install -Dm0644 "$SRC/examples/somnium/somnium.exsc" "$PKG/usr/share/exsecutor/somnium/somnium.exsc"
+install -Dm0755 "$SRC/tools/syscall-audit.sh" "$PKG/usr/share/exsecutor/tools/syscall-audit.sh"
+
+for doc in README.md LICENSE LICENSE.EXCEPTION LICENSE.GRANTS SECURITY.md AUTHORS; do
+  if [[ -f "$SRC/$doc" ]]; then
+    install -Dm0644 "$SRC/$doc" "$PKG/usr/doc/$PRGNAM-$VERSION/$doc"
+  fi
+done
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+# Do not strip exsc: it is a hand-assembled freestanding ELF64 emitted by fasmg.
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

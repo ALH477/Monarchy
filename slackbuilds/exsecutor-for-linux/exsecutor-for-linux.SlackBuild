@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Slackware build script for exsecutor-for-linux (ALH477/exsecutor-for-linux)
+#
+# Written for MonarchyOS (ALH477/Monarchy).
+# Builds the out-of-tree Linux kernel module prep (exsecutor_enforce.ko,
+# GPL-2.0-only) that links Exsecutor-emitted src/custos.c under kernel
+# compiler flags (-mcmodel=kernel -mno-sse -mgeneral-regs-only).
+#
+# NOTE: Upstream status is Phase K2/K3 prep (not yet an active LSM; mod.c
+# links custos.o without calling into it until Exsecutor's returning-trap ABI
+# lands). Load only for kernel-integration testing.
+#
+# Required at build time:
+#   - Linux kernel headers/build tree at KDIR (default: /lib/modules/$(uname -r)/build)
+#   - Source checkout at SRCDIR (default: /usr/local/src/exsecutor-for-linux) or
+#     tarball at $CWD/exsecutor-for-linux-$VERSION.tar.gz
+#   - Optional: SHAPE_CHECK=1 and EXSECUTOR_DIR=/usr/local/src/exsecutor to run
+#     tests/kbuild-shape.sh before building the kernel module.
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="exsecutor-for-linux"
+VERSION="${VERSION:-0.0.0_d64c641}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+KERNEL="${KERNEL:-$(uname -r)}"
+KDIR="${KDIR:-/lib/modules/$KERNEL/build}"
+
+if [[ -z "${ARCH:-}" ]]; then
+  case "$(uname -m)" in
+    i?86)   ARCH="i586" ;;
+    arm*)   ARCH="arm" ;;
+    *)      ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64) ;;
+  *)
+    printf 'exsecutor-for-linux.SlackBuild: targets x86_64 Linux kernels (got ARCH=%s)\n' "$ARCH" >&2
+    exit 1
+    ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+SRCDIR="${SRCDIR:-}"
+SHAPE_CHECK="${SHAPE_CHECK:-0}"
+EXSECUTOR_DIR="${EXSECUTOR_DIR:-/usr/local/src/exsecutor}"
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR"
+
+if [[ -n "$SRCDIR" ]]; then
+  [[ -r "$SRCDIR/Makefile" && -r "$SRCDIR/src/Kbuild" ]] || {
+    printf 'exsecutor-for-linux.SlackBuild: SRCDIR=%s is not an exsecutor-for-linux checkout\n' "$SRCDIR" >&2
+    exit 1
+  }
+  cp -a "$SRCDIR/." "$WORKDIR/"
+elif [[ -f "$CWD/$PRGNAM-$VERSION.tar.gz" ]]; then
+  tar xvf "$CWD/$PRGNAM-$VERSION.tar.gz" -C "$WORKDIR" --strip-components=1
+elif [[ -r "/usr/local/src/exsecutor-for-linux/Makefile" ]]; then
+  cp -a "/usr/local/src/exsecutor-for-linux/." "$WORKDIR/"
+else
+  printf 'exsecutor-for-linux.SlackBuild: no source found (set SRCDIR=/path/to/exsecutor-for-linux)\n' >&2
+  exit 1
+fi
+
+if [[ "$SHAPE_CHECK" == "1" ]]; then
+  "$WORKDIR/tests/kbuild-shape.sh" "$EXSECUTOR_DIR"
+fi
+
+[[ -r "$KDIR/Makefile" ]] || {
+  printf 'exsecutor-for-linux.SlackBuild: kernel build tree missing at KDIR=%s\n' "$KDIR" >&2
+  exit 1
+}
+
+make -C "$WORKDIR" KDIR="$KDIR"
+
+mkdir -p "$PKG/lib/modules/$KERNEL/extra"          "$PKG/usr/doc/$PRGNAM-$VERSION"          "$PKG/install"
+
+install -Dm0644 "$WORKDIR/src/exsecutor_enforce.ko"   "$PKG/lib/modules/$KERNEL/extra/exsecutor_enforce.ko"
+
+for doc in README.md COPYING DCO.md; do
+  if [[ -f "$WORKDIR/$doc" ]]; then
+    install -Dm0644 "$WORKDIR/$doc" "$PKG/usr/doc/$PRGNAM-$VERSION/$doc"
+  fi
+done
+install -Dm0644 "$CWD/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.monarchy.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+sed "s|@KERNEL@|$KERNEL|g" "$CWD/doinst.sh" > "$PKG/install/doinst.sh"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

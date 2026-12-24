@@ -42,7 +42,15 @@ TMP="${TMP:-/tmp/SBo}"
 PKG="$TMP/package-$PRGNAM"
 OUTPUT="${OUTPUT:-/tmp}"
 EXSC="${EXSC:-exsc}"
-HOSPES="${HOSPES:-$CWD/hospes.c}"
+if [[ -z "${HOSPES:-}" ]]; then
+  if [[ -r "$CWD/hospes.c" ]]; then
+    HOSPES="$CWD/hospes.c"
+  elif [[ -r "/usr/share/exsecutor/somnium/hospes.c" ]]; then
+    HOSPES="/usr/share/exsecutor/somnium/hospes.c"
+  else
+    HOSPES="$CWD/hospes.c"
+  fi
+fi
 SRCROOT="${SRCROOT:-$CWD/..}"
 
 command -v "$EXSC" >/dev/null 2>&1 || {

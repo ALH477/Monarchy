@@ -9,6 +9,14 @@ Honest status. "Locally verified" means tested on the development box
   `scripts/monarchy-sb-verify.sh`): shell syntax, ShellCheck, staged-root
   apply/check, `sshd -t`/`-T` with OpenSSH 10.0, and `nft` tests in an
   isolated network namespace.
+- **Exsecutor ecosystem SlackBuilds** (`slackbuilds/`, `docs/EXSECUTOR.md`,
+  `monarchy exsecutor`): SlackBuilds for `exsecutor` (`exsc` built with
+  `fasmg` and verified with `tools/syscall-audit.sh`), `exsecutor-arca`
+  (pure tar-header security judge, tested on clean and hostile symlink
+  archives), `exsecutor-somnium` (13 upstream SOM1 effects, verified frame
+  size), and `exsecutor-for-linux` (passed upstream `tests/kbuild-shape.sh`
+  against freshly built `exsc`; real Kbuild against Slackware kernel headers
+  awaits the VM).
 - **Exsecutor screensavers** (`screensavers/`): `corona` and `imperium`
   build with `make` on the C11 backend; `make ref` builds the freestanding
   fasmg backend; `make check` confirms 60 frames x 48,000 bytes,

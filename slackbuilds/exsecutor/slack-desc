@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+         |-----handy-ruler------------------------------------------------------|
+exsecutor: exsecutor (Exsecutor systems language and freestanding compiler)
+exsecutor:
+exsecutor: Exsecutor is a systems language in which locale and target are
+exsecutor: explicit capabilities, never ambient state. Its compiler (exsc) is
+exsecutor: written in freestanding x86-64 fasmg assembly with a closed syscall
+exsecutor: allowlist (zero network syscalls, zero execve, zero libc).
+exsecutor:
+exsecutor: Installs /usr/bin/exsc alongside /usr/share/exsecutor (vendored
+exsecutor: fasmg-x86 macros, somnium hospes.c host, and syscall-audit.sh).
+exsecutor:
+exsecutor: Homepage: https://github.com/ALH477/exsecutor

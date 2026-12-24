@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Slackware build script for exsecutor-arca
+#
+# Written for MonarchyOS (ALH477/Monarchy).
+# Builds the pure-Exsecutor tar-header security judge (examples/arca from
+# ALH477/exsecutor) via exsc's C11 backend and links it with proba.c to
+# provide /usr/bin/exsecutor-arca: a zero-ambient-authority pre-flight gate
+# that judges every 512-byte tar header before root hands an archive to tar(1).
+#
+# Required at build time:
+#   - exsc on PATH (or EXSC=/path/to/exsc)
+#   - gcc (C11 compiler)
+#   - ALH477/exsecutor checkout at SRCDIR (default: /usr/local/src/exsecutor)
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="exsecutor-arca"
+VERSION="${VERSION:-0.0.0_517e1ab}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [[ -z "${ARCH:-}" ]]; then
+  case "$(uname -m)" in
+    i?86)   ARCH="i586" ;;
+    arm*)   ARCH="arm" ;;
+    *)      ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64)  HOSPES_TRIPLE="x86_64-linux"; SLKCFLAGS="-O2 -fPIC" ;;
+  riscv64) HOSPES_TRIPLE="riscv64-linux"; SLKCFLAGS="-O2 -fPIC" ;;
+  *)
+    printf 'exsecutor-arca.SlackBuild: unsupported ARCH=%s\n' "$ARCH" >&2
+    exit 1
+    ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+EXSC="${EXSC:-exsc}"
+SRCDIR="${SRCDIR:-/usr/local/src/exsecutor}"
+
+command -v "$EXSC" >/dev/null 2>&1 || {
+  printf 'exsecutor-arca.SlackBuild: exsc not found (set EXSC=/path/to/exsc)\n' >&2
+  exit 1
+}
+[[ -r "$SRCDIR/examples/arca/arca.exsc" && -r "$SRCDIR/examples/arca/proba.c" && -r "$SRCDIR/examples/arca/arca.h" ]] || {
+  printf 'exsecutor-arca.SlackBuild: examples/arca not found under SRCDIR=%s\n' "$SRCDIR" >&2
+  exit 1
+}
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/bin"          "$PKG/usr/include/exsecutor"          "$PKG/usr/doc/$PRGNAM-$VERSION"          "$PKG/install"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR"
+
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c   "$SRCDIR/examples/arca/arca.exsc"   -o "$WORKDIR/arca.gen.c"
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte h   "$SRCDIR/examples/arca/arca.exsc"   -o "$WORKDIR/arca.gen.h"
+
+# Keep -ffp-contract=off -fno-fast-math for bit-exact parity with Exsecutor's
+# freestanding reference backend; force-include arca.gen.h to verify arca.h
+# matches the emitted ABI.
+# shellcheck disable=SC2086
+gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math   -include "$WORKDIR/arca.gen.h"   -I "$SRCDIR/examples/arca"   "$WORKDIR/arca.gen.c" "$SRCDIR/examples/arca/proba.c"   -o "$PKG/usr/bin/exsecutor-arca"
+
+install -Dm0644 "$SRCDIR/examples/arca/arca.h" "$PKG/usr/include/exsecutor/arca.h"
+install -Dm0644 "$WORKDIR/arca.gen.h" "$PKG/usr/include/exsecutor/arca.gen.h"
+install -Dm0644 "$SRCDIR/examples/arca/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.upstream.md"
+install -Dm0644 "$CWD/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+strip --strip-unneeded "$PKG/usr/bin/exsecutor-arca" 2>/dev/null || true
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

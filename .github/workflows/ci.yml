@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild tools/monarchy-confcheck/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart"
+          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild tools/monarchy-confcheck/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -34,7 +34,7 @@ jobs:
         run: |
           shellcheck --version
           shellcheck scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* \
-            screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh \
+            screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh \
             kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild \
             tools/monarchy-confcheck/tests/*.sh \
             desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart
@@ -84,7 +84,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux
 
       - name: Package list audit smoke test
         run: |
@@ -230,6 +230,7 @@ jobs:
           grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$d/home/testuser/.Xresources"
           scripts/monarchy power status
           scripts/monarchy power suspend --dry-run
+          scripts/monarchy exsecutor status
 
           s=/tmp/monarchy-setup-ci
           rm -rf "$s"

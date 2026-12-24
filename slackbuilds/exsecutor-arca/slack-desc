@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+              |-----handy-ruler------------------------------------------------------|
+exsecutor-arca: exsecutor-arca (Pure-Exsecutor tar-header security judge)
+exsecutor-arca:
+exsecutor-arca: arca is a pure Exsecutor unit (no poscit, no capabilities, no I/O, no
+exsecutor-arca: allocation) from ALH477/exsecutor that judges a tar stream one
+exsecutor-arca: 512-byte header at a time before root hands it to GNU tar.
+exsecutor-arca:
+exsecutor-arca: Rejects device nodes, FIFOs, symlinks, hardlinks, path traversal, and
+exsecutor-arca: non-zero trailing bytes after the end-of-archive marker.
+exsecutor-arca:
+exsecutor-arca: Installs /usr/bin/exsecutor-arca and /usr/include/exsecutor/arca.h.
+exsecutor-arca:

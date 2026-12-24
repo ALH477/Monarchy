@@ -120,6 +120,7 @@ Commands:
                                             Manage Exsecutor screensavers
   desktop [install|check] [--root <dir>] [--user-home <dir>]
                                             Install or audit Openbox/Crown Bar
+  exsecutor [status|audit]                  Inspect Exsecutor toolchain & tools
   setup [args...]                           Run first-boot setup wizard
   help                                      Show this help
 EOF
@@ -736,6 +737,81 @@ cmd_desktop() {
   fi
 }
 
+cmd_exsecutor() {
+  local sub="${1:-status}"
+  if [[ "$#" -gt 0 ]]; then shift; fi
+
+  local conf_file="/etc/monarchy/monarchy.conf"
+  if [[ ! -r "$conf_file" && -r "$REPO_ROOT/etc/monarchy/monarchy.conf" ]]; then
+    conf_file="$REPO_ROOT/etc/monarchy/monarchy.conf"
+  fi
+  local exsec_dir
+  exsec_dir="$(conf_get "$conf_file" MONARCHY_EXSECUTOR_DIR /usr/local/src/exsecutor)"
+
+  case "$sub" in
+    status)
+      local exsc_bin fasmg_bin arca_bin confcheck_bin somnium_bin kmod_path
+      exsc_bin="$(command -v exsc 2>/dev/null || printf 'not installed')"
+      fasmg_bin="$(command -v fasmg 2>/dev/null || printf 'not installed')"
+      arca_bin="$(command -v exsecutor-arca 2>/dev/null || printf 'not installed')"
+      confcheck_bin="$(command -v monarchy-confcheck 2>/dev/null || printf 'not installed')"
+      if [[ -x /usr/libexec/exsecutor-somnium/somnium ]]; then
+        somnium_bin="/usr/libexec/exsecutor-somnium/somnium"
+      else
+        somnium_bin="not installed"
+      fi
+      kmod_path="/lib/modules/$(uname -r)/extra/exsecutor_enforce.ko"
+      if [[ ! -f "$kmod_path" ]]; then
+        kmod_path="not installed"
+      fi
+      printf 'Exsecutor Ecosystem Status\n'
+      printf '  exsc compiler:        %s\n' "$exsc_bin"
+      printf '  fasmg assembler:      %s\n' "$fasmg_bin"
+      printf '  Shared runtime dir:   %s\n' "$( [[ -d /usr/share/exsecutor ]] && printf '/usr/share/exsecutor' || printf 'not installed' )"
+      printf '  Source checkout:      %s (%s)\n' "$exsec_dir" "$( [[ -d "$exsec_dir/compiler/x86_64" ]] && printf 'present' || printf 'not cloned' )"
+      printf '  monarchy-confcheck:   %s\n' "$confcheck_bin"
+      printf '  exsecutor-arca:       %s\n' "$arca_bin"
+      printf '  exsecutor-somnium:    %s\n' "$somnium_bin"
+      printf '  exsecutor-for-linux:  %s\n' "$kmod_path"
+      ;;
+    audit)
+      local rc=0
+      local exsc_bin audit_sh confcheck_bin
+      exsc_bin="$(command -v exsc 2>/dev/null || true)"
+      audit_sh=""
+      for cand in /usr/share/exsecutor/tools/syscall-audit.sh "$exsec_dir/tools/syscall-audit.sh"; do
+        if [[ -x "$cand" ]]; then
+          audit_sh="$cand"
+          break
+        fi
+      done
+      if [[ -n "$exsc_bin" && -n "$audit_sh" ]]; then
+        printf 'Running syscall-audit on %s...\n' "$exsc_bin"
+        "$audit_sh" "$exsc_bin" || rc=1
+      else
+        printf 'Skipping syscall-audit (need exsc on PATH and syscall-audit.sh).\n'
+      fi
+
+      confcheck_bin="$(command -v monarchy-confcheck 2>/dev/null || true)"
+      if [[ -n "$confcheck_bin" ]]; then
+        local cf
+        for cf in /etc/monarchy/monarchy.conf /etc/monarchy/firewall.conf; do
+          if [[ -r "$cf" ]]; then
+            printf 'Checking %s with monarchy-confcheck...\n' "$cf"
+            "$confcheck_bin" < "$cf" || rc=1
+          fi
+        done
+      else
+        printf 'Skipping confcheck (monarchy-confcheck not on PATH).\n'
+      fi
+      return "$rc"
+      ;;
+    *)
+      die "exsecutor: unknown subcommand '$sub' (expected status|audit)"
+      ;;
+  esac
+}
+
 cmd_setup() {
   local setup="$SCRIPT_DIR/monarchy-setup.sh"
   [[ -x "$setup" ]] || die "monarchy-setup.sh not found at $setup"
@@ -745,12 +821,12 @@ cmd_setup() {
 run_tui() {
   local choice
   while true; do
-    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 18 66 9       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
+    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 18 66 9       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       exsecutor   "Exsecutor toolchain & tools status"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
 
     case "$choice" in
       quit|"") break ;;
       setup)   "$SCRIPT_DIR/monarchy-setup.sh" || true ;;
-      status|wifi|audio|display|power|screensaver)
+      status|wifi|audio|display|power|screensaver|exsecutor)
         local out
         out="$("$0" "$choice" 2>&1 || true)"
         dialog --title "monarchy $choice" --msgbox "$out" 20 72
@@ -785,6 +861,7 @@ main() {
     power)       cmd_power "$@" ;;
     screensaver) cmd_screensaver "$@" ;;
     desktop)     cmd_desktop "$@" ;;
+    exsecutor)   cmd_exsecutor "$@" ;;
     setup)       cmd_setup "$@" ;;
     help|-h|--help) usage ;;
     *)

@@ -15,8 +15,13 @@ pkg-config
 # Exsecutor (ALH477/exsecutor) is written in fasmg assembly; its only build
 # tool is fasmg plus the vendored x86-64 includes in vendor/fasmg-x86.
 # fasm is on SlackBuilds.org (development/fasm); fasmg may need to be built
-# from upstream or taken from the exsecutor flake.
+# from upstream. Once fasmg is installed, build exsecutor from
+# slackbuilds/exsecutor/ and the Exsecutor system tools from slackbuilds/.
 # fasmg
+exsecutor           # slackbuild (slackbuilds/exsecutor)
+exsecutor-arca      # slackbuild (slackbuilds/exsecutor-arca, tar security judge)
+# exsecutor-somnium # slackbuild (optional: 13 upstream SOM1 screensavers)
+# exsecutor-for-linux # slackbuild (optional: Phase K2/K3 kernel module prep)
 
 # --- Source management and fetching ---
 git

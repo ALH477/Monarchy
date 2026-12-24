@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Slackware build script for exsecutor-somnium
+#
+# Written for MonarchyOS (ALH477/Monarchy).
+# Compiles the 13 upstream Exsecutor SOM1 screensaver effects from
+# ALH477/exsecutor (examples/somnium/ + examples/signaculum/forma.exsc) into
+# a single frame-buffered C11 binary at /usr/libexec/exsecutor-somnium/somnium.
+#
+# Required at build time:
+#   - exsc on PATH (or EXSC=/path/to/exsc)
+#   - gcc (C11 compiler)
+#   - ALH477/exsecutor checkout at SRCDIR (default: /usr/local/src/exsecutor)
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="exsecutor-somnium"
+VERSION="${VERSION:-0.0.0_517e1ab}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [[ -z "${ARCH:-}" ]]; then
+  case "$(uname -m)" in
+    i?86)   ARCH="i586" ;;
+    arm*)   ARCH="arm" ;;
+    *)      ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64)  HOSPES_TRIPLE="x86_64-linux"; SLKCFLAGS="-O2 -fPIC" ;;
+  riscv64) HOSPES_TRIPLE="riscv64-linux"; SLKCFLAGS="-O2 -fPIC" ;;
+  *)
+    printf 'exsecutor-somnium.SlackBuild: unsupported ARCH=%s\n' "$ARCH" >&2
+    exit 1
+    ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+EXSC="${EXSC:-exsc}"
+SRCDIR="${SRCDIR:-/usr/local/src/exsecutor}"
+
+command -v "$EXSC" >/dev/null 2>&1 || {
+  printf 'exsecutor-somnium.SlackBuild: exsc not found (set EXSC=/path/to/exsc)\n' >&2
+  exit 1
+}
+
+SOURCES=(
+  "$SRCDIR/examples/somnium/somnium.exsc"
+  "$SRCDIR/examples/somnium/plasma.exsc"
+  "$SRCDIR/examples/somnium/ignis.exsc"
+  "$SRCDIR/examples/somnium/vita.exsc"
+  "$SRCDIR/examples/somnium/pluvia.exsc"
+  "$SRCDIR/examples/somnium/stellae.exsc"
+  "$SRCDIR/examples/somnium/cuniculus.exsc"
+  "$SRCDIR/examples/somnium/abyssus.exsc"
+  "$SRCDIR/examples/somnium/titulus.exsc"
+  "$SRCDIR/examples/signaculum/forma.exsc"
+  "$SRCDIR/examples/somnium/signum.exsc"
+  "$SRCDIR/examples/somnium/fulmen.exsc"
+  "$SRCDIR/examples/somnium/cruor.exsc"
+  "$SRCDIR/examples/somnium/pyramis.exsc"
+  "$SRCDIR/examples/somnium/edictum.exsc"
+  "$SRCDIR/examples/somnium/machina.exsc"
+)
+HOSPES="$SRCDIR/examples/somnium/hospes.c"
+
+for f in "${SOURCES[@]}" "$HOSPES"; do
+  [[ -r "$f" ]] || {
+    printf 'exsecutor-somnium.SlackBuild: missing source file: %s\n' "$f" >&2
+    exit 1
+  }
+done
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/libexec/$PRGNAM"          "$PKG/usr/doc/$PRGNAM-$VERSION"          "$PKG/install"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR"
+
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c "${SOURCES[@]}"   -o "$WORKDIR/somnium.c"
+
+# shellcheck disable=SC2086
+gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math   "$WORKDIR/somnium.c" "$HOSPES"   -o "$PKG/usr/libexec/$PRGNAM/somnium"
+
+install -Dm0644 "$CWD/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+strip --strip-unneeded "$PKG/usr/libexec/$PRGNAM/somnium" 2>/dev/null || true
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

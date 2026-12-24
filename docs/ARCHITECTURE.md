@@ -77,7 +77,11 @@ is of Oligarchy. It compiles to C11 or to freestanding x86_64 assembly
 (assembled by fasmg, no libc). Monarchy uses it for native utilities and
 for the screensavers. The Exsecutor compiler's own build closure is just
 fasmg plus its vendored x86 includes, which fits Monarchy's small-toolchain
-rule.
+rule. Native SlackBuilds for `exsecutor`, `exsecutor-arca` (tar-header
+security judge), `exsecutor-somnium` (13 upstream SOM1 screensavers), and
+`exsecutor-for-linux` (out-of-tree kernel module prep) live under
+[`slackbuilds/`](../slackbuilds/README.md); see
+[`docs/EXSECUTOR.md`](EXSECUTOR.md).
 
 ## X11 and SOM1 screensavers
 

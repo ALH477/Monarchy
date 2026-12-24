@@ -26,6 +26,7 @@ machine, and an administrator who can read every moving part.
 docs/ARCHITECTURE.md                     System architecture overview
 docs/ROADMAP.md                          What is built, what awaits Slackware VM testing, what is next
 desktop/                                 Openbox + Crown Bar (tint2) + rofi/dmenu + touchpad & ACPI defaults
+docs/EXSECUTOR.md                        Exsecutor toolchain, backends & integrated systems
 docs/SECURITY.md                         Security architecture and guidance
 etc/monarchy/monarchy.conf               Central plain-text Monarchy settings
 etc/monarchy/firewall.conf               Plain-text firewall configuration
@@ -44,6 +45,7 @@ scripts/monarchy-setup.sh                First-boot setup wizard (interactive di
 scripts/monarchy-harden.sh               Audit / dry-run / apply the baseline with backups
 scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature and script audit
 scripts/monarchy-pkg-audit.sh            Validate package lists and compare with installed packages
+slackbuilds/                             SlackBuilds for exsecutor, exsecutor-arca, exsecutor-somnium, exsecutor-for-linux
 tools/monarchy-confcheck/                Exsecutor validator for /etc/monarchy/*.conf files
 vm/                                      Plain QEMU/KVM Slackware test harness
 .github/workflows/ci.yml                 Shell syntax, ShellCheck, and smoke tests

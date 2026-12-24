@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+                 |-----handy-ruler------------------------------------------------------|
+exsecutor-somnium: exsecutor-somnium (Upstream Exsecutor SOM1 screensaver suite)
+exsecutor-somnium:
+exsecutor-somnium: Compiles the 13 upstream deterministic 160x100 rgb24 screensavers
+exsecutor-somnium: from ALH477/exsecutor (examples/somnium/): plasma, ignis, vita,
+exsecutor-somnium: pluvia, stellae, cuniculus, abyssus, titulus, signum, fulmen,
+exsecutor-somnium: cruor, pyramis, and edictum.
+exsecutor-somnium:
+exsecutor-somnium: Complements MonarchyOS's own corona and imperium effects using the
+exsecutor-somnium: same 17-byte SOM1 stdin protocol and mpv playback pipeline.
+exsecutor-somnium:
+exsecutor-somnium: Installs /usr/libexec/exsecutor-somnium/somnium.
