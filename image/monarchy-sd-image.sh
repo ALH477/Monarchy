@@ -155,6 +155,7 @@ EOF
 #!/bin/sh
 # /etc/rc.d/rc.M -- multi-user initialization
 if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start; fi
+if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start; fi
 if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start; fi
 if [ -x /etc/rc.d/rc.local ]; then /etc/rc.d/rc.local; fi
 EOF
@@ -166,12 +167,12 @@ EOF
 EOF
   chmod 0755 "$r/etc/rc.d/rc.local"
 
-  for f in monarchy.conf firewall.conf demod.conf; do
+  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf; do
     if [ -f "${REPO_ROOT}/etc/monarchy/${f}" ]; then
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
     fi
   done
-  for rc in rc.firewall rc.demod; do
+  for rc in rc.firewall rc.rtaudio rc.demod; do
     if [ -f "${REPO_ROOT}/etc/rc.d/${rc}" ]; then
       cp "${REPO_ROOT}/etc/rc.d/${rc}" "$r/etc/rc.d/${rc}"
       chmod 0755 "$r/etc/rc.d/${rc}"

@@ -2,7 +2,7 @@
 
 Target hardware: **DeepComputing DC-ROMA RISC-V Mainboard** (`FML13V01`, Framework SKU `FRANHQ0001`) — **StarFive JH7110** quad-core SiFive U74 (`rv64gc`), 8 GB LPDDR4 RAM, microSD slot, eMMC, M.2 NVMe (PCIe), and Framework 13 expansion bays.
 
-> **Status:** Cross-build, kernel config merge, DTB compilation, and SD image generation are verified on x86-64 + `qemu-riscv64`. **Nothing here has been booted on physical FML13V01 hardware yet.**
+> **Status:** Cross-build, Linux **6.18.71 LTS** `PREEMPT_RT` kernel + DTB compilation (`rt-audit.sh`: 127/127 passed), `rc.rtaudio` tuning, `demod-rt-pinned`, and QEMU `virt` boot + `cyclictest` smoke tests are verified. **Nothing here has been booted on physical FML13V01 hardware yet** — see [`LATENCY.md`](LATENCY.md) for the hardware test procedure.
 
 ---
 
@@ -18,20 +18,20 @@ Slackware has **no official `riscv64` port**. The only notable unofficial Slackw
 ## 2. Mainline Linux & PREEMPT_RT support matrix
 
 - **PREEMPT_RT on RISC-V:** Mainline since **Linux 6.12** (`arch/riscv/Kconfig` added `select ARCH_SUPPORTS_RT` alongside x86 and arm64; see [kernel-internals.org/locking/preempt-rt](https://kernel-internals.org/locking/preempt-rt/) and [realtime-linux.org](https://realtime-linux.org/getting-started-with-preempt_rt-guide/)).
-- **FML13V01 DeviceTree:** Mainline since **Linux 6.13** (`arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts`, [torvalds/linux](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts)).
+- **FML13V01 DeviceTree & Pinned Kernel:** Mainline since Linux 6.13, **pinned baseline: Linux 6.18.71 LTS** (`arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts`). Linux 6.18 LTS is chosen over 6.12 LTS (no FML13V01 DTS) and 6.13 (EOL) because it is an active LTS kernel with mainline RISC-V `PREEMPT_RT` and adds PCIe1 NVMe, USB VBUS pinctrl, and USB3 SuperSpeed PHY nodes to the FML13V01 DTS.
 - **Vendor tree (for proprietary GPU):** [DC-DeepComputing/fml13v01-linux](https://github.com/DC-DeepComputing/fml13v01-linux) (`fm7110-6.6`) and [DC-DeepComputing/fml13v01](https://github.com/DC-DeepComputing/fml13v01).
 
 | Subsystem | Mainline Linux (>= 6.13) | Vendor `fm7110-6.6` | Notes |
 | --- | --- | --- | --- |
 | CPU / SMP / OpenSBI | Yes | Yes | 4x SiFive U74 (`rv64gc`) |
-| PREEMPT_RT + isolation | **Yes** (mainline >= 6.12) | Needs RT patchset | `PREEMPT_RT`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION` verified on Linux 6.13 |
+| PREEMPT_RT + isolation | **Yes** (pinned **6.18.71 LTS**) | Needs RT patchset | `PREEMPT_RT`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `RCU_BOOST`, `OSNOISE`/`TIMERLAT` verified (`rt-audit.sh` 127/127) |
 | Serial UART0 | Yes | Yes | 115200 8N1 on lower-right USB-C SBU1/SBU2 (3.3 V) |
 | microSD (`mmc1`) | Yes | Yes | Primary Monarchy SD boot target |
 | eMMC (`mmc0`) | Yes | Yes | HS200 / DDR 1.8 V in mainline DTS |
 | USB host (`usb0`) | Yes | Yes | Cadence USB3 host; USB Ethernet, Wi-Fi, and USB audio work |
 | PCIe NVMe (`pcie1`) | Yes (NVMe) | Yes | NVMe works; PCIe Wi-Fi cards & eGPUs are incomplete in mainline (Ubuntu FML13V01 docs) |
 | Display / GPU | **No** (proprietary Imagination BXE-4-32) | Closed-source stack | Use UART/SSH or vendor kernel for local GUI; mainline lacks open BXE-4-32 driver |
-| Audio | USB audio (mainline) | I2S + HDMI | `CONFIG_SND_USB_AUDIO=m` enabled; local `demod-rt` pinned to CPUs 2-3 |
+| Audio | USB audio + JH7110 PWMDAC/TDM/I2S | I2S + HDMI | `SND_USB_AUDIO`, `SND_SOC_JH7110_PWMDAC/TDM`, `SND_DESIGNWARE_I2S`, `DW_AXI_DMAC`; runtime tuning via `rc.rtaudio`; `demod-rt` pinned to core 2 |
 | Wi-Fi | USB Wi-Fi dongle | Vendor / USB | On-board PCIe Wi-Fi is not supported in mainline yet |
 
 Sources:

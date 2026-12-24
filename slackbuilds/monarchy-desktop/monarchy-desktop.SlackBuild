@@ -81,6 +81,10 @@ done
 # Admin-owned Monarchy configuration: .new convention.
 install -Dm0644 "$SRCROOT/etc/monarchy/monarchy.conf" "$PKG/etc/monarchy/monarchy.conf.new"
 install -Dm0644 "$SRCROOT/etc/monarchy/firewall.conf" "$PKG/etc/monarchy/firewall.conf.new"
+install -Dm0644 "$SRCROOT/etc/monarchy/demod.conf"    "$PKG/etc/monarchy/demod.conf.new"
+install -Dm0644 "$SRCROOT/etc/monarchy/rtaudio.conf"  "$PKG/etc/monarchy/rtaudio.conf.new"
+install -Dm0755 "$SRCROOT/etc/rc.d/rc.rtaudio"       "$PKG/etc/rc.d/rc.rtaudio"
+install -Dm0755 "$SRCROOT/etc/rc.d/rc.demod"         "$PKG/etc/rc.d/rc.demod"
 
 # Default files for new users, mirroring `monarchy desktop install --user-home`.
 S="$PKG/etc/skel"

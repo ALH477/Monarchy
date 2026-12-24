@@ -1,0 +1,257 @@
+#!/bin/sh
+# /etc/rc.d/rc.rtaudio -- Slackware BSD-style runtime tuning for low-latency DSP.
+# Configured via /etc/monarchy/rtaudio.conf. Idempotent; no background daemons.
+#
+# Note on /dev/cpu_dma_latency: holding the fd open requires a persistent
+# daemon, which Monarchy avoids (and JH7110 mainline DTS has no deep C-states).
+#
+# Supports MONARCHY_SYSFS_ROOT, MONARCHY_PROC_ROOT, and MONARCHY_RTAUDIO_CONF
+# overrides for dry-run / CI smoke testing.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+set -eu
+
+CONF="${MONARCHY_RTAUDIO_CONF:-/etc/monarchy/rtaudio.conf}"
+SYSFS="${MONARCHY_SYSFS_ROOT:-/sys}"
+PROC="${MONARCHY_PROC_ROOT:-/proc}"
+
+RTAUDIO_HOUSEKEEPING_CPUS="0-1"
+RTAUDIO_HOUSEKEEPING_MASK="3"
+RTAUDIO_ISOL_CPUS="2-3"
+RTAUDIO_CPUFREQ_CPUS="0-3"
+RTAUDIO_GOVERNOR="performance"
+RTAUDIO_RESTORE_GOVERNOR="schedutil"
+RTAUDIO_IRQ_USB_PRIO="75"
+RTAUDIO_IRQ_AUDIO_PRIO="72"
+RTAUDIO_IRQ_USB_REGEX="xhci|cdns|usb"
+RTAUDIO_IRQ_AUDIO_REGEX="pwmdac|tdm|i2s|dw_axi_dmac|snd"
+RTAUDIO_SCHED_RT_RUNTIME_US="950000"
+RTAUDIO_SWAPPINESS="10"
+RTAUDIO_VM_STAT_INTERVAL="120"
+RTAUDIO_COMPACTION_PROACTIVENESS="0"
+RTAUDIO_TIMER_MIGRATION="0"
+
+if [ -r "$CONF" ]; then
+  # shellcheck disable=SC1090
+  . "$CONF"
+fi
+
+is_dry_root() {
+  [ "$SYSFS" != "/sys" ] || [ "$PROC" != "/proc" ]
+}
+
+# Expand a simple CPU list like "0-3" or "0,2-3" to space-separated integers.
+expand_cpus() {
+  old_ifs="$IFS"
+  IFS=","
+  for part in $1; do
+    case "$part" in
+      *-*)
+        s="${part%-*}"
+        e="${part#*-}"
+        i="$s"
+        while [ "$i" -le "$e" ]; do
+          printf "%s " "$i"
+          i=$((i + 1))
+        done
+        ;;
+      *)
+        printf "%s " "$part"
+        ;;
+    esac
+  done
+  IFS="$old_ifs"
+}
+
+write_node() {
+  path="$1"
+  val="$2"
+  label="$3"
+  if [ ! -e "$path" ]; then
+    return 1
+  fi
+  cur=""
+  if [ -r "$path" ]; then
+    cur="$(cat "$path" 2>/dev/null || true)"
+  fi
+  if [ "$cur" = "$val" ]; then
+    printf "  [keep] %s = %s\n" "$label" "$val"
+    return 0
+  fi
+  if printf "%s\n" "$val" > "$path" 2>/dev/null; then
+    printf "  [set]  %s: %s -> %s\n" "$label" "${cur:-?}" "$val"
+    return 0
+  fi
+  printf "  [warn] %s: failed to write %s\n" "$label" "$val" >&2
+  return 1
+}
+
+tune_cpufreq() {
+  gov="$1"
+  found=0
+  for c in $(expand_cpus "$RTAUDIO_CPUFREQ_CPUS"); do
+    f="${SYSFS}/devices/system/cpu/cpu${c}/cpufreq/scaling_governor"
+    if [ -e "$f" ]; then
+      found=1
+      write_node "$f" "$gov" "cpu${c}.governor" || true
+    fi
+  done
+  if [ "$found" -eq 0 ]; then
+    printf "  [skip] cpufreq: no scaling_governor nodes under %s\n" "$SYSFS"
+  fi
+}
+
+tune_cpuidle() {
+  disable_val="$1"
+  found=0
+  for c in $(expand_cpus "$RTAUDIO_ISOL_CPUS"); do
+    for st in "${SYSFS}/devices/system/cpu/cpu${c}/cpuidle"/state*; do
+      [ -d "$st" ] || continue
+      base="$(basename "$st")"
+      [ "$base" = "state0" ] && continue
+      if [ -e "${st}/disable" ]; then
+        found=1
+        write_node "${st}/disable" "$disable_val" "cpu${c}.${base}.disable" || true
+      fi
+    done
+  done
+  if [ "$found" -eq 0 ]; then
+    printf "  [skip] cpuidle: no deep idle states (>state0) on CPUs %s\n" "$RTAUDIO_ISOL_CPUS"
+  fi
+}
+
+tune_workqueue() {
+  mask="$1"
+  wq="${SYSFS}/devices/virtual/workqueue/cpumask"
+  if [ -e "$wq" ]; then
+    write_node "$wq" "$mask" "workqueue.cpumask" || true
+  else
+    printf "  [skip] workqueue.cpumask not present\n"
+  fi
+}
+
+tune_sysctls() {
+  mode="$1"
+  if [ "$mode" = "start" ]; then
+    write_node "${PROC}/sys/kernel/timer_migration" "$RTAUDIO_TIMER_MIGRATION" "kernel.timer_migration" || true
+    write_node "${PROC}/sys/kernel/sched_rt_runtime_us" "$RTAUDIO_SCHED_RT_RUNTIME_US" "kernel.sched_rt_runtime_us" || true
+    write_node "${PROC}/sys/vm/swappiness" "$RTAUDIO_SWAPPINESS" "vm.swappiness" || true
+    write_node "${PROC}/sys/vm/stat_interval" "$RTAUDIO_VM_STAT_INTERVAL" "vm.stat_interval" || true
+    write_node "${PROC}/sys/vm/compaction_proactiveness" "$RTAUDIO_COMPACTION_PROACTIVENESS" "vm.compaction_proactiveness" || true
+  else
+    write_node "${PROC}/sys/kernel/timer_migration" "1" "kernel.timer_migration" || true
+    write_node "${PROC}/sys/kernel/sched_rt_runtime_us" "950000" "kernel.sched_rt_runtime_us" || true
+    write_node "${PROC}/sys/vm/swappiness" "60" "vm.swappiness" || true
+    write_node "${PROC}/sys/vm/stat_interval" "1" "vm.stat_interval" || true
+    write_node "${PROC}/sys/vm/compaction_proactiveness" "20" "vm.compaction_proactiveness" || true
+  fi
+}
+
+tune_irqs() {
+  mode="$1"
+  intr="${PROC}/interrupts"
+  if [ ! -r "$intr" ]; then
+    printf "  [skip] %s not readable\n" "$intr"
+    return 0
+  fi
+  matched=0
+  while IFS= read -r line; do
+    irq="$(printf "%s\n" "$line" | sed -n "s/^[[:space:]]*\([0-9][0-9]*\):.*/\1/p")"
+    [ -n "$irq" ] || continue
+    prio=""
+    kind=""
+    if printf "%s\n" "$line" | grep -qiE "$RTAUDIO_IRQ_USB_REGEX"; then
+      prio="$RTAUDIO_IRQ_USB_PRIO"
+      kind="usb"
+    elif printf "%s\n" "$line" | grep -qiE "$RTAUDIO_IRQ_AUDIO_REGEX"; then
+      prio="$RTAUDIO_IRQ_AUDIO_PRIO"
+      kind="audio"
+    else
+      continue
+    fi
+    matched=$((matched + 1))
+    aff="${PROC}/irq/${irq}/smp_affinity"
+    if [ -e "$aff" ]; then
+      write_node "$aff" "$RTAUDIO_HOUSEKEEPING_MASK" "irq${irq}(${kind}).smp_affinity" || true
+    fi
+    if ! is_dry_root && command -v chrt >/dev/null 2>&1; then
+      target_prio="$prio"
+      [ "$mode" = "stop" ] && target_prio="50"
+      for pid in $(ps -eo pid=,comm= 2>/dev/null | awk -v p="irq/${irq}-" "index(\$2, p) == 1 { print \$1 }"); do
+        if chrt -f -p "$target_prio" "$pid" >/dev/null 2>&1; then
+          printf "  [set]  irq/%s (%s, pid %s) -> SCHED_FIFO %s\n" "$irq" "$kind" "$pid" "$target_prio"
+        fi
+      done
+    fi
+  done < "$intr"
+  if [ "$matched" -eq 0 ]; then
+    printf "  [skip] no USB/audio IRQs matched in %s\n" "$intr"
+  fi
+}
+
+pin_rcuo_kthreads() {
+  cpus="$1"
+  if is_dry_root || ! command -v taskset >/dev/null 2>&1; then
+    return 0
+  fi
+  pinned=0
+  for pid in $(ps -eo pid=,comm= 2>/dev/null | awk "\$2 ~ /^rcuo[a-z]/ { print \$1 }"); do
+    if taskset -cp "$cpus" "$pid" >/dev/null 2>&1; then
+      pinned=$((pinned + 1))
+    fi
+  done
+  printf "  [set]  pinned %d rcuo* kthread(s) to CPUs %s\n" "$pinned" "$cpus"
+}
+
+do_start() {
+  echo "rc.rtaudio: applying real-time audio tuning (housekeeping=${RTAUDIO_HOUSEKEEPING_CPUS}, isolated=${RTAUDIO_ISOL_CPUS})"
+  tune_cpufreq "$RTAUDIO_GOVERNOR"
+  tune_cpuidle 1
+  tune_workqueue "$RTAUDIO_HOUSEKEEPING_MASK"
+  tune_sysctls start
+  tune_irqs start
+  pin_rcuo_kthreads "$RTAUDIO_HOUSEKEEPING_CPUS"
+}
+
+do_stop() {
+  echo "rc.rtaudio: restoring general-purpose defaults"
+  tune_cpufreq "$RTAUDIO_RESTORE_GOVERNOR"
+  tune_cpuidle 0
+  tune_workqueue "f"
+  tune_sysctls stop
+  tune_irqs stop
+}
+
+do_status() {
+  echo "rc.rtaudio status:"
+  for f in \
+    "${SYSFS}/devices/system/cpu/isolated" \
+    "${SYSFS}/devices/system/cpu/nohz_full" \
+    "${SYSFS}/devices/virtual/workqueue/cpumask" \
+    "${PROC}/sys/kernel/timer_migration" \
+    "${PROC}/sys/kernel/sched_rt_runtime_us" \
+    "${PROC}/sys/vm/swappiness" \
+    "${PROC}/sys/vm/stat_interval" \
+    "${PROC}/sys/vm/compaction_proactiveness"; do
+    if [ -r "$f" ]; then
+      printf "  %-50s = %s\n" "$f" "$(cat "$f")"
+    fi
+  done
+  for c in $(expand_cpus "$RTAUDIO_CPUFREQ_CPUS"); do
+    g="${SYSFS}/devices/system/cpu/cpu${c}/cpufreq/scaling_governor"
+    if [ -r "$g" ]; then
+      printf "  cpu%-47s = %s\n" "${c}.scaling_governor" "$(cat "$g")"
+    fi
+  done
+}
+
+case "${1:-}" in
+  start)   do_start ;;
+  stop)    do_stop ;;
+  restart) do_stop; do_start ;;
+  status)  do_status ;;
+  *)
+    echo "Usage: /etc/rc.d/rc.rtaudio {start|stop|restart|status}" >&2
+    exit 2
+    ;;
+esac

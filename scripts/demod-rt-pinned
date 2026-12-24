@@ -1,7 +1,12 @@
-#!/usr/bin/env bash
-# scripts/demod-rt-pinned -- launch demod-rt pinned to DEMOD_RT_CPUS at SCHED_FIFO.
+#!/bin/sh
+# scripts/demod-rt-pinned -- launch demod-rt pinned to DEMOD_RT_CPUS at SCHED_FIFO
+# and pass --core <DEMOD_RT_CORE> so demod-rt's own pthread_setaffinity_np()
+# targets an isolated core rather than its upstream default (core 4).
 # Passed to demod-orchestrator via --rt-binary /usr/bin/demod-rt-pinned.
-set -euo pipefail
+# POSIX sh so it runs on both full Slackware and minimal BusyBox SD images.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+set -eu
 
 CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
 if [ -r "$CONF" ]; then
@@ -12,17 +17,36 @@ fi
 RT_BIN="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"
 RT_CPUS="${DEMOD_RT_CPUS:-2-3}"
 RT_PRIO="${DEMOD_RT_PRIO:-80}"
+RT_CORE="${DEMOD_RT_CORE:-}"
 
 if [ ! -x "$RT_BIN" ]; then
   echo "demod-rt-pinned: demod-rt binary not found or not executable: ${RT_BIN}" >&2
   exit 1
 fi
 
-CMD=("$RT_BIN" "$@")
+# Derive primary core from the first CPU in RT_CPUS if DEMOD_RT_CORE is unset.
+if [ -z "$RT_CORE" ] && [ -n "$RT_CPUS" ]; then
+  first_part="${RT_CPUS%%,*}"
+  RT_CORE="${first_part%%-*}"
+fi
+
+# Respect an explicit --core argument if the caller already supplied one.
+has_core_arg="no"
+for arg in "$@"; do
+  if [ "$arg" = "--core" ]; then
+    has_core_arg="yes"
+    break
+  fi
+done
+
+if [ "$has_core_arg" = "no" ] && [ -n "$RT_CORE" ]; then
+  set -- --core "$RT_CORE" "$@"
+fi
+set -- "$RT_BIN" "$@"
 
 if [ -n "$RT_PRIO" ] && command -v chrt >/dev/null 2>&1; then
   if chrt -f "$RT_PRIO" true 2>/dev/null; then
-    CMD=(chrt -f "$RT_PRIO" "${CMD[@]}")
+    set -- chrt -f "$RT_PRIO" "$@"
   else
     echo "demod-rt-pinned: warning: cannot set SCHED_FIFO prio ${RT_PRIO} (check /etc/security/limits.d/99-monarchy-audio.conf)" >&2
   fi
@@ -30,10 +54,10 @@ fi
 
 if [ -n "$RT_CPUS" ] && command -v taskset >/dev/null 2>&1; then
   if taskset -c "$RT_CPUS" true 2>/dev/null; then
-    CMD=(taskset -c "$RT_CPUS" "${CMD[@]}")
+    set -- taskset -c "$RT_CPUS" "$@"
   else
     echo "demod-rt-pinned: warning: cannot pin to CPUs ${RT_CPUS}; running unpinned" >&2
   fi
 fi
 
-exec "${CMD[@]}"
+exec "$@"

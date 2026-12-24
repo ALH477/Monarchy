@@ -14,4 +14,6 @@ config() {
 
 config etc/monarchy/monarchy.conf.new
 config etc/monarchy/firewall.conf.new
+config etc/monarchy/demod.conf.new
+config etc/monarchy/rtaudio.conf.new
 config etc/X11/xorg.conf.d/30-monarchy-touchpad.conf.new

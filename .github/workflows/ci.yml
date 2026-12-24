@@ -298,14 +298,45 @@ jobs:
         run: |
           set -e
           sudo apt-get install -y dosfstools mtools e2fsprogs fdisk patchelf gcc-riscv64-linux-gnu
-          shellcheck kernel/riscv64/merge-jh7110-rt.sh scripts/monarchy-cross.sh image/monarchy-sd-image.sh scripts/monarchy-nix2txz.sh tests/nix2txz-test.sh scripts/demod scripts/demod-mixer scripts/demod-rt-pinned scripts/demod-user-start scripts/demod-autolink etc/rc.d/rc.demod
+          shellcheck kernel/riscv64/merge-jh7110-rt.sh kernel/riscv64/rt-audit.sh vm/monarchy-riscv-virt.sh scripts/monarchy-cross.sh image/monarchy-sd-image.sh scripts/monarchy-nix2txz.sh tests/nix2txz-test.sh scripts/demod scripts/demod-mixer scripts/demod-rt-pinned scripts/demod-user-start scripts/demod-autolink etc/rc.d/rc.demod etc/rc.d/rc.rtaudio
           tests/nix2txz-test.sh
           scripts/monarchy-cross.sh --help | grep -Fq "riscv64"
           grep -qx "CONFIG_PREEMPT_RT=y" kernel/riscv64/jh7110-rt.config
           grep -qx "CONFIG_NO_HZ_FULL=y" kernel/riscv64/jh7110-rt.config
           grep -qx "CONFIG_RCU_NOCB_CPU=y" kernel/riscv64/jh7110-rt.config
           grep -qx "CONFIG_CPU_ISOLATION=y" kernel/riscv64/jh7110-rt.config
-          grep -Fq "isolcpus=2,3" boards/framework13-riscv/extlinux.conf
+          grep -Fq "isolcpus=domain,managed_irq,2,3" boards/framework13-riscv/extlinux.conf
+          grep -Fq "rcu_nocb_poll" boards/framework13-riscv/extlinux.conf
+          grep -qx 'DEMOD_RT_CORE="2"' etc/monarchy/demod.conf
+          # Fake-sysfs/proc smoke test for etc/rc.d/rc.rtaudio
+          rt_tmp="$(mktemp -d)"
+          mkdir -p "$rt_tmp/sys/devices/system/cpu/cpu0/cpufreq" "$rt_tmp/sys/devices/system/cpu/cpu2/cpufreq" "$rt_tmp/sys/devices/system/cpu/cpu2/cpuidle/state1" "$rt_tmp/sys/devices/virtual/workqueue" "$rt_tmp/proc/sys/kernel" "$rt_tmp/proc/sys/vm" "$rt_tmp/proc/irq/42"
+          echo schedutil > "$rt_tmp/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+          echo schedutil > "$rt_tmp/sys/devices/system/cpu/cpu2/cpufreq/scaling_governor"
+          echo 0 > "$rt_tmp/sys/devices/system/cpu/cpu2/cpuidle/state1/disable"
+          echo f > "$rt_tmp/sys/devices/virtual/workqueue/cpumask"
+          echo 1 > "$rt_tmp/proc/sys/kernel/timer_migration"
+          echo 950000 > "$rt_tmp/proc/sys/kernel/sched_rt_runtime_us"
+          echo 60 > "$rt_tmp/proc/sys/vm/swappiness"
+          echo 1 > "$rt_tmp/proc/sys/vm/stat_interval"
+          echo 20 > "$rt_tmp/proc/sys/vm/compaction_proactiveness"
+          echo f > "$rt_tmp/proc/irq/42/smp_affinity"
+          printf " 42: 0 0 0 0 PLIC 42 Edge xhci-hcd:usb1\n" > "$rt_tmp/proc/interrupts"
+          MONARCHY_SYSFS_ROOT="$rt_tmp/sys" MONARCHY_PROC_ROOT="$rt_tmp/proc" MONARCHY_RTAUDIO_CONF=etc/monarchy/rtaudio.conf etc/rc.d/rc.rtaudio start
+          test "$(cat "$rt_tmp/sys/devices/system/cpu/cpu2/cpufreq/scaling_governor")" = "performance"
+          test "$(cat "$rt_tmp/sys/devices/system/cpu/cpu2/cpuidle/state1/disable")" = "1"
+          test "$(cat "$rt_tmp/sys/devices/virtual/workqueue/cpumask")" = "3"
+          test "$(cat "$rt_tmp/proc/sys/kernel/timer_migration")" = "0"
+          test "$(cat "$rt_tmp/proc/irq/42/smp_affinity")" = "3"
+          MONARCHY_SYSFS_ROOT="$rt_tmp/sys" MONARCHY_PROC_ROOT="$rt_tmp/proc" MONARCHY_RTAUDIO_CONF=etc/monarchy/rtaudio.conf etc/rc.d/rc.rtaudio stop
+          test "$(cat "$rt_tmp/sys/devices/system/cpu/cpu2/cpufreq/scaling_governor")" = "schedutil"
+          rm -rf "$rt_tmp"
+          # Verify demod-rt-pinned passes --core 2 by default
+          stub="$(mktemp)"
+          printf "#!/bin/sh\necho \"ARGS:$*\"\n" > "$stub"
+          chmod +x "$stub"
+          MONARCHY_DEMOD_CONF=etc/monarchy/demod.conf DEMOD_RT_BIN="$stub" DEMOD_RT_CPUS="" DEMOD_RT_PRIO="" scripts/demod-rt-pinned | grep -qx "ARGS:--core 2"
+          rm -f "$stub"
           grep -qx 'DEMOD_ENGINE="local"' etc/monarchy/demod.conf
           img="/tmp/monarchy-ci-sd.img"
           rm -f "$img"

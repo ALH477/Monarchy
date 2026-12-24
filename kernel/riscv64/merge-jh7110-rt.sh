@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # kernel/riscv64/merge-jh7110-rt.sh -- merge the JH7110 + PREEMPT_RT fragment
-# onto mainline Linux defconfig and verify key symbols survive olddefconfig.
+# onto mainline Linux defconfig and audit every symbol after olddefconfig.
+#
+# Pinned baseline: mainline Linux 6.18.71 LTS (compatible with >= 6.13).
+# SPDX-License-Identifier: BSD-2-Clause
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 FRAGMENT="${SCRIPT_DIR}/jh7110-rt.config"
+AUDIT="${SCRIPT_DIR}/rt-audit.sh"
 HARDENING="${REPO_ROOT}/kernel/monarchy-hardening.config"
 
 KERNEL_SRC=""
@@ -18,7 +22,7 @@ usage() {
 Usage: kernel/riscv64/merge-jh7110-rt.sh --kernel-src <dir> [options]
 
 Options:
-  --kernel-src <dir>     Path to mainline Linux >= 6.13 source tree (required)
+  --kernel-src <dir>     Path to mainline Linux source tree (pinned: 6.18.71 LTS; >= 6.13)
   --out <dir>            Out-of-tree build directory (O=<dir>; default: in-tree)
   --cross <prefix>       CROSS_COMPILE prefix (default: riscv64-linux-gnu-)
   --with-hardening       Also merge kernel/monarchy-hardening.config
@@ -76,40 +80,7 @@ echo "==> Running olddefconfig..."
 make -C "$KERNEL_SRC" "${MAKE_ARGS[@]}" olddefconfig >/dev/null
 
 CFG="${CFG_DIR}/.config"
-echo "==> Verifying required PREEMPT_RT and JH7110 symbols in ${CFG}:"
-REQUIRED=(
-  "CONFIG_PREEMPT_RT=y"
-  "CONFIG_NO_HZ_FULL=y"
-  "CONFIG_RCU_NOCB_CPU=y"
-  "CONFIG_CPU_ISOLATION=y"
-  "CONFIG_ARCH_STARFIVE=y"
-  "CONFIG_SOC_STARFIVE=y"
-  "CONFIG_PINCTRL_STARFIVE_JH7110_SYS=y"
-  "CONFIG_CLK_STARFIVE_JH7110_SYS=y"
-  "CONFIG_MMC_DW_STARFIVE=y"
-  "CONFIG_USB_CDNS3_STARFIVE=y"
-  "CONFIG_PCIE_STARFIVE_HOST=y"
-  "CONFIG_SERIAL_8250_DW=y"
-  "CONFIG_EXT4_FS=y"
-  "CONFIG_VFAT_FS=y"
-  "CONFIG_NF_TABLES=m"
-  "CONFIG_SECURITY_YAMA=y"
-  "CONFIG_SECCOMP_FILTER=y"
-)
-
-missing=0
-for sym in "${REQUIRED[@]}"; do
-  if grep -qx "$sym" "$CFG"; then
-    printf "  [ok]   %s\n" "$sym"
-  else
-    printf "  [MISS] %s\n" "$sym" >&2
-    missing=$((missing + 1))
-  fi
-done
-
-if [ "$missing" -ne 0 ]; then
-  echo "merge-jh7110-rt.sh: ${missing} required symbol(s) did not survive olddefconfig" >&2
-  exit 1
-fi
+echo "==> Auditing all JH7110 PREEMPT_RT symbols in ${CFG}:"
+bash "$AUDIT" --config "$CFG" --fragment "$FRAGMENT"
 
 echo "==> Config verified: ${CFG}"

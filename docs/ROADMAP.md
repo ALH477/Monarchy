@@ -134,3 +134,10 @@ Follow [vm/README.md](../vm/README.md):
 - [x] Real `riscv64` DeMoD Nix closures (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod-mixer`) converted via `monarchy-nix2txz.sh` (0 `/nix/store` leaks), verified under `qemu-riscv64`, and booted under mainline Linux 6.13 `PREEMPT_RT` in QEMU `-M virt` (`vm/monarchy-riscv-virt.sh`, `isolated=2-3`, `nohz_full=2-3`, `taskset -c 2-3 chrt -f 80`).
 - [ ] Convert prebuilt `riscv64` `demod-orchestrator` closure (skipped on build box due to uncached `riscv64` GHC 9.10.3).
 - [ ] Real hardware boot test on physical DeepComputing FML13V01 mainboard (UART console, microSD boot, PREEMPT_RT `cyclictest`, and live local DeMoD audio).
+
+### Completed — JH7110 Ultra-Low-Latency RT DSP Tuning
+- Pinned **Linux 6.18.71 LTS** `PREEMPT_RT` baseline in `kernel/riscv64/jh7110-rt.config` with full 127-symbol `kernel/riscv64/rt-audit.sh` verification (`Image` 26.2 MiB + `jh7110-deepcomputing-fml13v01.dtb` built in 238 s).
+- Tuned `boards/framework13-riscv/extlinux.conf` (`isolcpus=domain,managed_irq,2,3 nohz_full=2,3 rcu_nocbs=2,3 rcu_nocb_poll irqaffinity=0,1 skew_tick=1 nowatchdog`).
+- Added Slackware-style `/etc/rc.d/rc.rtaudio` + `/etc/monarchy/rtaudio.conf` runtime tuner (cpufreq, cpuidle, workqueue cpumask, sysctls, rtirq-style USB/audio IRQ priorities, `rcuo*` pinning).
+- Fixed `demod-rt` core-4 default via `DEMOD_RT_CORE="2"` and POSIX `/bin/sh` `scripts/demod-rt-pinned`, verified in QEMU `virt` alongside `cyclictest` and `timerlat`/`osnoise` tracers.
+- Added physical board benchmark procedure in `boards/framework13-riscv/LATENCY.md`.

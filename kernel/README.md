@@ -84,3 +84,15 @@ The fragment's symbols were compared with Slackware 15.0's
 `config-generic-5.15.19.x64` and with the development box's 6.12 config,
 and the auditor was tested on both plus mock configs. `merge_config.sh`
 was not run, and no kernel has been built or booted.
+
+## RISC-V PREEMPT_RT DSP profile (`kernel/riscv64/`)
+
+For the Framework Laptop 13 RISC-V mainboard (DeepComputing FML13V01, StarFive
+JH7110, 4× SiFive U74 @ 1.5 GHz, 8 GB LPDDR4), Monarchy ships a tuned
+ultra-low-latency `PREEMPT_RT` fragment:
+
+- **Pinned kernel baseline:** mainline **Linux 6.18.71 LTS** (compatible with `>= 6.13`).
+- **Fragment:** `kernel/riscv64/jh7110-rt.config` (PREEMPT_RT, `NO_HZ_FULL`, `HZ_1000`, `RCU_NOCB_CPU`, `RCU_BOOST`, `RT_GROUP_SCHED=n`, `TRANSPARENT_HUGEPAGE=n`, `MEMCG=n`, `CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y`, `OSNOISE_TRACER` + `TIMERLAT_TRACER` without function-tracer overhead, JH7110 PWMDAC/TDM/I2S + USB audio + AXI DMA, and RT-safe Monarchy hardening).
+- **Merge & audit:** `kernel/riscv64/merge-jh7110-rt.sh --kernel-src /path/to/linux-6.18.71 --out /path/to/kbuild` runs `defconfig` + `merge_config.sh` + `olddefconfig` and audits all 127 directives with `kernel/riscv64/rt-audit.sh`.
+- **Runtime tuning:** `/etc/rc.d/rc.rtaudio` + `/etc/monarchy/rtaudio.conf` apply cpufreq, cpuidle, workqueue cpumask, sysctls, rtirq-style USB/audio IRQ priorities, and `rcuo*` kthread pinning.
+- **Hardware validation:** see `boards/framework13-riscv/LATENCY.md`.

@@ -1,6 +1,7 @@
 #!/bin/sh
 # /etc/rc.d/rc.demod -- Slackware BSD-style init script for the local DeMoD engine.
 # Configured via /etc/monarchy/demod.conf. Make executable (chmod +x) to enable at boot.
+# Runs /etc/rc.d/rc.rtaudio start beforehand when present and executable.
 set -eu
 
 CONF="/etc/monarchy/demod.conf"
@@ -13,6 +14,9 @@ fi
 
 run_as_user() {
   action="$1"
+  if [ "$action" = "start" ] && [ -x /etc/rc.d/rc.rtaudio ]; then
+    /etc/rc.d/rc.rtaudio start || true
+  fi
   if [ "$DEMOD_ENGINE" = "remote" ]; then
     echo "rc.demod: DEMOD_ENGINE=remote; local engine disabled."
     return 0

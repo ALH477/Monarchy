@@ -62,3 +62,24 @@ Five DeMoD components (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod
 - `demod-rt`, `dsp-ctl`, and `quanta-analyzer` executed inside the booted RT VM under `taskset -c 2-3 chrt -f 80` with `/sys/devices/system/cpu/isolated` = `2-3` and `nohz_full` = `2-3`.
 - `demod-orchestrator` (Haskell) was skipped on the build box because `riscv64` GHC 9.10.3 is not cached in `cache.nixos.org`; convert a prebuilt closure from your NixOS laptop with `scripts/monarchy-nix2txz.sh`.
 - Real audio I/O (JACK/PipeWire) and physical FML13V01 hardware remain untested until booted on the actual board.
+
+## Real-time kernel tuning & `demod-rt` core pinning
+
+- **Runtime tuning (`/etc/rc.d/rc.rtaudio`, `/etc/monarchy/rtaudio.conf`):**
+  Called automatically before `rc.demod` (and in `rc.M` on SD images). Pins all
+  four JH7110 cores to the `performance` governor (required because `cpu_opp` is
+  `opp-shared` on a single `vdd-cpu` rail), disables any deep cpuidle states on
+  CPUs `2-3`, confines `/sys/devices/virtual/workqueue/cpumask` and `rcuo*`
+  kthreads to housekeeping CPUs `0-1`, sets `timer_migration=0`, `swappiness=10`,
+  `stat_interval=120`, `compaction_proactiveness=0`, keeps `sched_rt_runtime_us=950000`
+  as a safety guardrail, and raises threaded USB/audio IRQ priorities to `SCHED_FIFO`
+  75 / 72 pinned to CPUs `0-1` (above default IRQs at 50 and JACK at 70, below
+  `demod-rt` at 80).
+- **`demod-rt` core-4 fix (`DEMOD_RT_CORE`):** Upstream `demod-rt` defaults its
+  `--core` argument to `4` (physical core 2, logical thread 4 on x86-64 SMT) and
+  calls `pthread_setaffinity_np()` on that core inside `demod_rt_engine_init()`.
+  On the 4-core JH7110 (CPUs `0-3`), core `4` does not exist. `scripts/demod-rt-pinned`
+  (now POSIX `/bin/sh`) passes `--core "${DEMOD_RT_CORE:-2}"` automatically unless
+  the caller already specified `--core`, so `demod-rt` pins cleanly to isolated
+  core `2` while `taskset -c 2-3` bounds the process to `DEMOD_RT_CPUS`.
+- **Latency verification:** see `boards/framework13-riscv/LATENCY.md`.
