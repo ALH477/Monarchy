@@ -7,9 +7,29 @@ CONF="${MONARCHY_BOARD_CONF:-/etc/monarchy/board.conf}"
 FP_FILE="/run/monarchy-ssh-fingerprints"
 SHOW_LOGIN_BANNER="yes"
 
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
 if [ -r "$CONF" ]; then
-  val="$(grep -E "^SHOW_LOGIN_BANNER=" "$CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
-  [ -n "$val" ] && SHOW_LOGIN_BANNER="$val"
+  if monarchy_judge_select rc.banner monarchy-boardcheck board.conf "$CONF"; then
+    val="$(grep -E "^SHOW_LOGIN_BANNER=" "$MONARCHY_JUDGED_CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+    [ -n "$val" ] && SHOW_LOGIN_BANNER="$val"
+  fi
 fi
 [ "$SHOW_LOGIN_BANNER" = "yes" ] || exit 0
 

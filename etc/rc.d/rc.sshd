@@ -1,13 +1,32 @@
 #!/bin/sh
 # /etc/rc.d/rc.sshd -- MonarchyOS OpenSSH server rc script
-# Generates host keys on first boot, logs SHA256 fingerprints to console and
-# /run/monarchy-ssh-fingerprints, and starts sshd.
+# Mandatory Exsecutor judge gate on /etc/ssh/sshd_config.d/*.conf before start.
 # SPDX-License-Identifier: BSD-2-Clause
 
 SSHD_BIN=""
 SSH_KEYGEN_BIN=""
 PIDFILE="/run/sshd.pid"
 FP_FILE="/run/monarchy-ssh-fingerprints"
+SSHD_CONF="${MONARCHY_SSHD_CONF:-/etc/ssh/sshd_config}"
+SSHD_DROPIN_DIR="${MONARCHY_SSHD_DROPIN_DIR:-/etc/ssh/sshd_config.d}"
+
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
 
 find_bins() {
   for cand in /usr/sbin/sshd /opt/monarchy/openssh/bin/sshd /opt/monarchy/openssh/sbin/sshd; do
@@ -16,6 +35,40 @@ find_bins() {
   for cand in /usr/bin/ssh-keygen /opt/monarchy/openssh/bin/ssh-keygen; do
     if [ -x "$cand" ]; then SSH_KEYGEN_BIN="$cand"; break; fi
   done
+}
+
+judge_sshd_dropins() {
+  [ -d "$SSHD_DROPIN_DIR" ] || {
+    monarchy_judge_log rc.sshd "REFUSED: drop-in directory '$SSHD_DROPIN_DIR' missing"
+    return 1
+  }
+  found=0
+  for f in "$SSHD_DROPIN_DIR"/*.conf; do
+    [ -e "$f" ] || continue
+    found=1
+    bname="$(basename "$f")"
+    if [ "$bname" = "50-monarchy-firstboot.conf" ]; then
+      jname="monarchy-sshd-firstboot-check"
+    else
+      jname="monarchy-sshdcheck"
+    fi
+    if ! monarchy_judge_select rc.sshd "$jname" "sshd-${bname}" "$f" "${MONARCHY_DEFAULTS_DIR}/${bname}"; then
+      monarchy_judge_log rc.sshd "REFUSED: sshd will not start (no valid LKG/default for '$bname')"
+      return 1
+    fi
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+      monarchy_judge_save_lkg "sshd-${bname}" "$f"
+    else
+      cp "$MONARCHY_JUDGED_CONF" "$f"
+      chmod 0644 "$f" 2>/dev/null || true
+      monarchy_judge_log rc.sshd "reverted rejected '$f' to $MONARCHY_JUDGED_SOURCE before starting sshd"
+    fi
+  done
+  if [ "$found" -eq 0 ]; then
+    monarchy_judge_log rc.sshd "REFUSED: no sshd hardening drop-in found in '$SSHD_DROPIN_DIR'"
+    return 1
+  fi
+  return 0
 }
 
 ensure_keys() {
@@ -42,6 +95,7 @@ ensure_keys() {
 }
 
 start() {
+  judge_sshd_dropins || return 1
   find_bins
   if [ -z "$SSHD_BIN" ]; then
     echo "rc.sshd: sshd binary not found; install openssh package" >&2
@@ -52,7 +106,11 @@ start() {
     echo "rc.sshd: already running (pid $(cat "$PIDFILE"))"
     return 0
   fi
-  "$SSHD_BIN" -f /etc/ssh/sshd_config -o "PidFile=${PIDFILE}" -E /var/log/sshd.log
+  "$SSHD_BIN" -t -f "$SSHD_CONF" || {
+    monarchy_judge_log rc.sshd "REFUSED: sshd -t config test failed"
+    return 1
+  }
+  "$SSHD_BIN" -f "$SSHD_CONF" -o "PidFile=${PIDFILE}" -E /var/log/sshd.log
   echo "rc.sshd: started ($SSHD_BIN)"
 }
 

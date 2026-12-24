@@ -14,15 +14,57 @@
 FAMILY="inet"
 TABLE="monarchy"
 CONF="${MONARCHY_FIREWALL_CONF:-/etc/monarchy/firewall.conf}"
+FW_LOADED_MARKER="${MONARCHY_FW_MARKER:-/run/monarchy-firewall.loaded}"
+FW_FAILED_MARKER="${MONARCHY_FW_FAIL_MARKER:-/run/monarchy-firewall.failed}"
+
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
 
 die() {
     echo "rc.firewall: $*" >&2
     exit 1
 }
 
+mark_fw_failed() {
+    rm -f "$FW_LOADED_MARKER" 2>/dev/null || true
+    _fdir="$(dirname "$FW_FAILED_MARKER")"
+    if [ -d "$_fdir" ] && [ -w "$_fdir" ]; then
+        printf '%s\n' "$1" > "$FW_FAILED_MARKER" 2>/dev/null || true
+    fi
+}
+
+mark_fw_loaded() {
+    rm -f "$FW_FAILED_MARKER" 2>/dev/null || true
+    _ldir="$(dirname "$FW_LOADED_MARKER")"
+    if [ -d "$_ldir" ] && [ -w "$_ldir" ]; then
+        printf '%s\n' "$1" > "$FW_LOADED_MARKER" 2>/dev/null || true
+    fi
+}
+
 need_nft() {
-    command -v nft >/dev/null 2>&1 || \
+    if ! command -v nft >/dev/null 2>&1; then
+        rm -f "$FW_LOADED_MARKER" 2>/dev/null || true
         die "nftables ('nft') not found. Install the nftables package (Slackware: installpkg nftables)."
+    fi
+    _nft_err="$(nft --version 2>&1 >/dev/null)" || {
+        mark_fw_failed "nft --version failed: $_nft_err"
+        die "FATAL: nft binary is unusable ($_nft_err). Check that iptables (libxtables.so.12), libnftnl, and libmnl are installed."
+    }
 }
 
 # Read KEY="value" lines without executing the config file.
@@ -35,13 +77,13 @@ load_conf() {
     ALLOW_OUT_TCP_PORTS=""
     ALLOW_OUT_UDP_PORTS=""
 
-    [ -r "$CONF" ] || die "cannot read config $CONF"
-
-    # Optional Exsecutor pre-flight semantic gate (POSIX parser below remains defense-in-depth).
-    if command -v monarchy-fwcheck >/dev/null 2>&1; then
-        if ! fwcheck_out=$(monarchy-fwcheck < "$CONF" 2>&1); then
-            die "monarchy-fwcheck rejected $CONF: $fwcheck_out"
-        fi
+    FW_JUDGED_FAIL=0
+    if monarchy_judge_select rc.firewall monarchy-fwcheck firewall.conf "$CONF"; then
+        ACTIVE_CONF="$MONARCHY_JUDGED_CONF"
+    else
+        FW_JUDGED_FAIL=1
+        ACTIVE_CONF=""
+        return 0
     fi
 
     lineno=0
@@ -73,7 +115,7 @@ load_conf() {
             ALLOW_OUT_UDP_PORTS) ALLOW_OUT_UDP_PORTS=$val ;;
             *) die "$CONF:$lineno: unknown key '$key'" ;;
         esac
-    done < "$CONF"
+    done < "$ACTIVE_CONF"
 
     for v in "$ALLOW_ICMP" "$LOG_DROPPED" "$STRICT_OUTBOUND"; do
         case "$v" in
@@ -170,17 +212,47 @@ build_ruleset() {
 fw_start() {
     need_nft
     load_conf
+    if [ "${FW_JUDGED_FAIL:-0}" -eq 1 ]; then
+        if nft list table "$FAMILY" "$TABLE" >/dev/null 2>&1; then
+            monarchy_judge_log rc.firewall "keeping already-loaded nftables ruleset (fail closed)"
+            exit 1
+        fi
+        monarchy_judge_log rc.firewall "enforcing built-in default-deny ruleset (fail closed; firewall never left off)"
+        rules=$(build_ruleset) || exit 1
+        printf '%s\n' "$rules" | nft -c -f - || { mark_fw_failed "built-in default-deny check failed"; die "built-in default-deny ruleset check failed"; }
+        printf '%s\n' "$rules" | nft -f - || { mark_fw_failed "built-in default-deny load failed"; die "failed to load built-in default-deny ruleset"; }
+        mark_fw_loaded "default-deny"
+        exit 1
+    fi
     rules=$(build_ruleset) || exit 1
     # Check first so a bad ruleset never replaces a working one.
-    printf '%s\n' "$rules" | nft -c -f - || die "ruleset check failed; firewall unchanged"
-    printf '%s\n' "$rules" | nft -f - || die "failed to load ruleset"
-    echo "rc.firewall: Monarchy firewall started (strict outbound: $STRICT_OUTBOUND)"
+    printf '%s\n' "$rules" | nft -c -f - || {
+        if ! nft list table "$FAMILY" "$TABLE" >/dev/null 2>&1; then
+            mark_fw_failed "ruleset check failed and no table loaded"
+        fi
+        die "ruleset check failed; firewall unchanged"
+    }
+    printf '%s\n' "$rules" | nft -f - || {
+        if ! nft list table "$FAMILY" "$TABLE" >/dev/null 2>&1; then
+            mark_fw_failed "nft -f failed and no table loaded"
+        fi
+        die "failed to load ruleset"
+    }
+    mark_fw_loaded "$MONARCHY_JUDGED_SOURCE"
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+        monarchy_judge_save_lkg firewall.conf "$CONF"
+        echo "rc.firewall: Monarchy firewall started (source: live, strict outbound: $STRICT_OUTBOUND)"
+    else
+        echo "rc.firewall: Monarchy firewall started (FALLBACK source: $MONARCHY_JUDGED_SOURCE, strict outbound: $STRICT_OUTBOUND)" >&2
+        exit 1
+    fi
 }
 
 fw_stop() {
     need_nft
     if nft list table "$FAMILY" "$TABLE" >/dev/null 2>&1; then
         nft delete table "$FAMILY" "$TABLE" || die "failed to delete table $TABLE"
+        rm -f "$FW_LOADED_MARKER" 2>/dev/null || true
         echo "rc.firewall: Monarchy firewall stopped"
     else
         echo "rc.firewall: Monarchy firewall is not loaded"

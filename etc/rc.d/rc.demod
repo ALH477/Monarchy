@@ -1,15 +1,43 @@
 #!/bin/sh
 # /etc/rc.d/rc.demod -- Slackware BSD-style init script for the local DeMoD engine.
-# Configured via /etc/monarchy/demod.conf. Make executable (chmod +x) to enable at boot.
-# Runs /etc/rc.d/rc.rtaudio start beforehand when present and executable.
+# Configured via /etc/monarchy/demod.conf (judged by monarchy-demodcheck).
+# SPDX-License-Identifier: BSD-2-Clause
 set -eu
 
-CONF="/etc/monarchy/demod.conf"
+CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
 DEMOD_ENGINE="local"
 DEMOD_USER=""
+DEMOD_RT_CORE="2"
+
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
 if [ -r "$CONF" ]; then
-  # shellcheck disable=SC1090
-  . "$CONF"
+  if monarchy_judge_select rc.demod monarchy-demodcheck demod.conf "$CONF"; then
+    # shellcheck disable=SC1090
+    . "$MONARCHY_JUDGED_CONF"
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+      monarchy_judge_save_lkg demod.conf "$CONF"
+    fi
+  else
+    monarchy_judge_log rc.demod "REFUSED: will not start DeMoD with unjudged/invalid $CONF"
+    exit 1
+  fi
 fi
 
 run_as_user() {
@@ -29,7 +57,7 @@ run_as_user() {
     echo "rc.demod: /usr/bin/demod-user-start not found." >&2
     return 1
   fi
-  su -s /bin/sh "$DEMOD_USER" -c "/usr/bin/demod-user-start ${action}"
+  su -s /bin/sh "$DEMOD_USER" -c "DEMOD_RT_CORE='${DEMOD_RT_CORE:-2}' /usr/bin/demod-user-start ${action}"
 }
 
 case "${1:-}" in

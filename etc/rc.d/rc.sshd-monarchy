@@ -1,0 +1,82 @@
+#!/bin/sh
+# /etc/rc.d/rc.sshd-monarchy -- mandatory Exsecutor judge gate for sshd drop-ins.
+# Validates every /etc/ssh/sshd_config.d/*.conf before sshd starts:
+#   - 50-monarchy-firstboot.conf -> monarchy-sshd-firstboot-check
+#   - all other *.conf           -> monarchy-sshdcheck
+# On reject: logs loudly, restores LKG or shipped default if valid, or refuses
+# to start sshd (fail closed).
+# SPDX-License-Identifier: BSD-2-Clause
+
+SSHD_DROPIN_DIR="${MONARCHY_SSHD_DROPIN_DIR:-/etc/ssh/sshd_config.d}"
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
+judge_dropins() {
+  any_fallback=0
+  if [ ! -d "$SSHD_DROPIN_DIR" ]; then
+    monarchy_judge_log rc.sshd-monarchy "REFUSED: drop-in directory '$SSHD_DROPIN_DIR' missing"
+    return 1
+  fi
+  found=0
+  for f in "$SSHD_DROPIN_DIR"/*.conf; do
+    [ -e "$f" ] || continue
+    found=1
+    bname="$(basename "$f")"
+    if [ "$bname" = "50-monarchy-firstboot.conf" ]; then
+      jname="monarchy-sshd-firstboot-check"
+    else
+      jname="monarchy-sshdcheck"
+    fi
+    if ! monarchy_judge_select rc.sshd-monarchy "$jname" "sshd-${bname}" "$f" "${MONARCHY_DEFAULTS_DIR}/${bname}"; then
+      monarchy_judge_log rc.sshd-monarchy "REFUSED: sshd will not start with rejected drop-in '$f'"
+      return 1
+    fi
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+      monarchy_judge_save_lkg "sshd-${bname}" "$f"
+    else
+      # Restore valid LKG/default into place so sshd never reads the rejected file
+      cp "$MONARCHY_JUDGED_CONF" "$f"
+      chmod 0644 "$f" 2>/dev/null || true
+      any_fallback=1
+    fi
+  done
+  if [ "$found" -eq 0 ]; then
+    monarchy_judge_log rc.sshd-monarchy "REFUSED: no sshd hardening drop-in found in '$SSHD_DROPIN_DIR'"
+    return 1
+  fi
+  if [ "$any_fallback" -eq 1 ]; then
+    monarchy_judge_log rc.sshd-monarchy "WARNING: one or more sshd drop-ins were rejected and reverted to LKG/default"
+  fi
+  return 0
+}
+
+case "${1:-check}" in
+  check)
+    judge_dropins
+    ;;
+  start|restart)
+    judge_dropins || exit 1
+    if [ -x /etc/rc.d/rc.sshd ]; then
+      exec /etc/rc.d/rc.sshd "$1"
+    fi
+    ;;
+  *)
+    echo "Usage: $0 {check|start|restart}" >&2
+    exit 2
+    ;;
+esac

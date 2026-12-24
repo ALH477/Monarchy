@@ -206,7 +206,20 @@ backup_file() {
 
 changed=0
 
-# --- 2. monarchy.conf -------------------------------------------------------
+# --- 2. monarchy.conf (mandatory Exsecutor judge gate) ----------------------
+_cc=""
+if [ -n "${MONARCHY_JUDGE_DIR:-}" ] && [ -x "${MONARCHY_JUDGE_DIR}/monarchy-confcheck" ]; then
+    _cc="${MONARCHY_JUDGE_DIR}/monarchy-confcheck"
+elif command -v monarchy-confcheck >/dev/null 2>&1; then
+    _cc="$(command -v monarchy-confcheck)"
+elif [ -x "$REPO_ROOT/tools/monarchy-confcheck/build/monarchy-confcheck" ]; then
+    _cc="$REPO_ROOT/tools/monarchy-confcheck/build/monarchy-confcheck"
+else
+    die "REFUSED: mandatory judge 'monarchy-confcheck' not found; will not install unjudged $CONFIG"
+fi
+if ! _cc_out="$("$_cc" < "$CONFIG" 2>&1)"; then
+    die "monarchy-confcheck rejected $CONFIG: $_cc_out"
+fi
 echo "== 2. /etc/monarchy/monarchy.conf"
 conf_dst="$(dest_path etc/monarchy/monarchy.conf)"
 conf_new="$conf_dst.new"

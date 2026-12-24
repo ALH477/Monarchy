@@ -1,16 +1,51 @@
 #!/usr/bin/env bash
 # scripts/demod-user-start -- per-user DeMoD engine supervisor (no systemd).
-# Starts demod-orchestrator on DEMOD_HOUSEKEEPING_CPUS with demod-rt pinned to
-# DEMOD_RT_CPUS at SCHED_FIFO DEMOD_RT_PRIO, plus optional demod-autolink.
+# Starts demod-orchestrator on DEMOD_HOUSEKEEPING_CPUS with --rt-core <DEMOD_RT_CORE>
+# and explicit --control-socket, and demod-rt pinned to DEMOD_RT_CPUS at SCHED_FIFO.
+# Mandatory Exsecutor judge: monarchy-demodcheck.
+# SPDX-License-Identifier: BSD-2-Clause
 set -euo pipefail
 
 CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
 if [ -r "$CONF" ]; then
-  # shellcheck disable=SC1090
-  . "$CONF"
+  if monarchy_judge_select demod-user-start monarchy-demodcheck demod.conf "$CONF"; then
+    # shellcheck disable=SC1090
+    . "$MONARCHY_JUDGED_CONF"
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+      monarchy_judge_save_lkg demod.conf "$CONF"
+    fi
+  else
+    monarchy_judge_log demod-user-start "REFUSED: will not start DeMoD with unjudged/invalid $CONF"
+    exit 1
+  fi
 fi
 
 ENGINE="${DEMOD_ENGINE:-local}"
+RT_CPUS="${DEMOD_RT_CPUS:-2-3}"
+RT_CORE="${DEMOD_RT_CORE:-}"
+if [ -z "$RT_CORE" ]; then
+  first_part="${RT_CPUS%%,*}"
+  RT_CORE="${first_part%%-*}"
+  RT_CORE="${RT_CORE:-2}"
+fi
 HK_CPUS="${DEMOD_HOUSEKEEPING_CPUS:-0-1}"
 AUTOLINK="${DEMOD_AUTOLINK:-no}"
 ORCH_BIN="${DEMOD_ORCHESTRATOR_BIN:-/usr/bin/demod-orchestrator}"
@@ -46,13 +81,15 @@ start_demod() {
   else
     local rt_arg="$RT_WRAPPER"
     if [ ! -x "$rt_arg" ]; then rt_arg="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"; fi
-    local cmd=("$ORCH_BIN" --control-socket "$SOCK" --rt-binary "$rt_arg" --data-dir "$STATE_DIR")
+    # MD-20: pass --rt-core explicitly (orchestrator otherwise defaults --core to 4)
+    # and always pass --control-socket (orchestrator ignores XDG_RUNTIME_DIR).
+    local cmd=("$ORCH_BIN" --control-socket "$SOCK" --rt-binary "$rt_arg" --rt-core "$RT_CORE" --data-dir "$STATE_DIR")
     if [ -n "$HK_CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$HK_CPUS" true 2>/dev/null; then
       cmd=(taskset -c "$HK_CPUS" "${cmd[@]}")
     fi
     "${cmd[@]}" >> "${STATE_DIR}/orchestrator.log" 2>&1 &
     echo "$!" > "$ORCH_PIDFILE"
-    echo "demod-user-start: started demod-orchestrator (pid $(cat "$ORCH_PIDFILE"), hk=${HK_CPUS}, rt=${DEMOD_RT_CPUS:-2-3} prio=${DEMOD_RT_PRIO:-80})"
+    echo "demod-user-start: started demod-orchestrator (pid $(cat "$ORCH_PIDFILE"), hk=${HK_CPUS}, rt=${RT_CPUS} core=${RT_CORE} prio=${DEMOD_RT_PRIO:-80})"
   fi
   if [ "$AUTOLINK" = "yes" ] && [ -x "$AUTOLINK_BIN" ]; then
     if ! is_running "$AUTO_PIDFILE"; then
@@ -79,7 +116,7 @@ status_demod() {
     echo "mode: remote (${DEMOD_REMOTE_ADDRESS:-10.78.0.2:47000})"
     return 0
   fi
-  echo "mode: local (rt_cpus=${DEMOD_RT_CPUS:-2-3}, hk_cpus=${HK_CPUS}, rt_prio=${DEMOD_RT_PRIO:-80})"
+  echo "mode: local (rt_cpus=${RT_CPUS}, rt_core=${RT_CORE}, hk_cpus=${HK_CPUS}, rt_prio=${DEMOD_RT_PRIO:-80})"
   if is_running "$ORCH_PIDFILE"; then
     echo "orchestrator: running (pid $(cat "$ORCH_PIDFILE"))"
   else

@@ -1,17 +1,36 @@
 #!/bin/sh
 # scripts/demod-rt-pinned -- launch demod-rt pinned to DEMOD_RT_CPUS at SCHED_FIFO
-# and pass --core <DEMOD_RT_CORE> so demod-rt's own pthread_setaffinity_np()
-# targets an isolated core rather than its upstream default (core 4).
-# Passed to demod-orchestrator via --rt-binary /usr/bin/demod-rt-pinned.
-# POSIX sh so it runs on both full Slackware and minimal BusyBox SD images.
-#
+# and pass --core <DEMOD_RT_CORE>. Mandatory Exsecutor judge: monarchy-demodcheck.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 
 CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
 if [ -r "$CONF" ]; then
-  # shellcheck disable=SC1090
-  . "$CONF"
+  if monarchy_judge_select demod-rt-pinned monarchy-demodcheck demod.conf "$CONF"; then
+    # shellcheck disable=SC1090
+    . "$MONARCHY_JUDGED_CONF"
+  else
+    monarchy_judge_log demod-rt-pinned "REFUSED: will not launch demod-rt with unjudged/invalid $CONF"
+    exit 1
+  fi
 fi
 
 RT_BIN="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"
@@ -24,13 +43,11 @@ if [ ! -x "$RT_BIN" ]; then
   exit 1
 fi
 
-# Derive primary core from the first CPU in RT_CPUS if DEMOD_RT_CORE is unset.
 if [ -z "$RT_CORE" ] && [ -n "$RT_CPUS" ]; then
   first_part="${RT_CPUS%%,*}"
   RT_CORE="${first_part%%-*}"
 fi
 
-# Respect an explicit --core argument if the caller already supplied one.
 has_core_arg="no"
 for arg in "$@"; do
   if [ "$arg" = "--core" ]; then

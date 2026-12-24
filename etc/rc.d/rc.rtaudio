@@ -31,9 +31,35 @@ RTAUDIO_VM_STAT_INTERVAL="120"
 RTAUDIO_COMPACTION_PROACTIVENESS="0"
 RTAUDIO_TIMER_MIGRATION="0"
 
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
+RTAUDIO_ACTIVE_CONF=""
 if [ -r "$CONF" ]; then
-  # shellcheck disable=SC1090
-  . "$CONF"
+  if monarchy_judge_select rc.rtaudio monarchy-rtaudiocheck rtaudio.conf "$CONF"; then
+    RTAUDIO_ACTIVE_CONF="$MONARCHY_JUDGED_CONF"
+    # Safe to read: Exsecutor judge verified closed allowlist and zero shell metacharacters.
+    # shellcheck disable=SC1090
+    . "$RTAUDIO_ACTIVE_CONF"
+  else
+    monarchy_judge_log rc.rtaudio "REFUSED: will not apply unjudged or invalid rtaudio.conf"
+    exit 1
+  fi
 fi
 
 is_dry_root() {
@@ -211,6 +237,12 @@ do_start() {
   tune_sysctls start
   tune_irqs start
   pin_rcuo_kthreads "$RTAUDIO_HOUSEKEEPING_CPUS"
+  if [ "$MONARCHY_JUDGED_SOURCE" = "live" ] && [ -n "$RTAUDIO_ACTIVE_CONF" ]; then
+    monarchy_judge_save_lkg rtaudio.conf "$CONF"
+  elif [ -n "$RTAUDIO_ACTIVE_CONF" ] && [ "$MONARCHY_JUDGED_SOURCE" != "live" ]; then
+    monarchy_judge_log rc.rtaudio "applied FALLBACK ($MONARCHY_JUDGED_SOURCE); live $CONF was rejected"
+    return 1
+  fi
 }
 
 do_stop() {

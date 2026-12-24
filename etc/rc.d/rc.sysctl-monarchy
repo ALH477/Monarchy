@@ -1,15 +1,30 @@
 #!/bin/sh
 # /etc/rc.d/rc.sysctl-monarchy — apply Monarchy kernel hardening sysctls
-#
-# Usage: /etc/rc.d/rc.sysctl-monarchy {start|restart|status|stop}
-#
-# Start at boot from /etc/rc.d/rc.local:
-#   [ -x /etc/rc.d/rc.sysctl-monarchy ] && /etc/rc.d/rc.sysctl-monarchy start
+# Mandatory fail-closed Exsecutor judge (monarchy-sysctlcheck) with LKG fallback.
+# SPDX-License-Identifier: BSD-2-Clause
 
-CONF="/etc/sysctl.d/99-monarchy-security.conf"
+CONF="${MONARCHY_SYSCTL_CONF:-/etc/sysctl.d/99-monarchy-security.conf}"
+
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
 
 die() {
-    echo "rc.sysctl-monarchy: $*" >&2
+    monarchy_judge_log rc.sysctl-monarchy "$*"
     exit 1
 }
 
@@ -25,14 +40,20 @@ find_sysctl() {
 
 sysctl_start() {
     SYSCTL=$(find_sysctl)
-    [ -r "$CONF" ] || die "cannot read $CONF"
-    # -e ignores keys unknown to this kernel (e.g. yama built as a module
-    # that is not loaded) so boot never stops on a missing knob.
-    "$SYSCTL" -e -p "$CONF"
-    echo "rc.sysctl-monarchy: applied $CONF"
+    if ! monarchy_judge_select rc.sysctl-monarchy monarchy-sysctlcheck 99-monarchy-security.conf "$CONF"; then
+        die "refused to apply unjudged or invalid sysctl config"
+    fi
+    ACTIVE_CONF="$MONARCHY_JUDGED_CONF"
+    "$SYSCTL" -e -p "$ACTIVE_CONF"
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+        monarchy_judge_save_lkg 99-monarchy-security.conf "$CONF"
+        echo "rc.sysctl-monarchy: applied $ACTIVE_CONF (source: live)"
+    else
+        monarchy_judge_log rc.sysctl-monarchy "applied FALLBACK $ACTIVE_CONF (source: $MONARCHY_JUDGED_SOURCE); live $CONF was rejected"
+        exit 1
+    fi
 }
 
-# Compare each configured key with the running value.
 sysctl_status() {
     rc=0
     [ -r "$CONF" ] || die "cannot read $CONF"

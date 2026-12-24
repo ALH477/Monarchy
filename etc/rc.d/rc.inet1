@@ -14,8 +14,35 @@ USB_GADGET_IP="10.55.0.1"
 USB_GADGET_NETMASK="255.255.255.0"
 USB_GADGET_DHCP="yes"
 
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+    _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+    elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+        _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+    fi
+fi
+if [ -r "$_JLIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_JLIB"
+else
+    echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+    exit 1
+fi
+
 load_conf() {
   [ -r "$CONF" ] || return 0
+  if monarchy_judge_select rc.inet1 monarchy-boardcheck board.conf "$CONF"; then
+    _active="$MONARCHY_JUDGED_CONF"
+    if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+      monarchy_judge_save_lkg board.conf "$CONF"
+    fi
+  else
+    monarchy_judge_log rc.inet1 "REFUSED board.conf; using safe built-in defaults"
+    return 0
+  fi
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ""|"#"*) continue ;; esac
     key="${line%%=*}"
@@ -30,7 +57,7 @@ load_conf() {
       USB_GADGET_NETMASK) USB_GADGET_NETMASK="$val" ;;
       USB_GADGET_DHCP)  USB_GADGET_DHCP="$val" ;;
     esac
-  done < "$CONF"
+  done < "$_active"
 }
 
 setup_usb_gadget() {
@@ -104,6 +131,11 @@ start() {
   load_conf
   ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null || true
   ip addr add 127.0.0.1/8 dev lo 2>/dev/null || true
+  _fw_fail="${MONARCHY_FW_FAIL_MARKER:-/run/monarchy-firewall.failed}"
+  if [ -e "$_fw_fail" ] && [ "${MONARCHY_ALLOW_UNFIREWALLED:-no}" != "yes" ]; then
+    monarchy_judge_log rc.inet1 "REFUSED: firewall failed to load (${_fw_fail}); keeping external network interfaces down (loopback only)"
+    return 1
+  fi
   setup_usb_gadget
   start_dhcp
 }

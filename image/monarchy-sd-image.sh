@@ -258,11 +258,12 @@ EOF
 #!/bin/sh
 # /etc/rc.d/rc.M -- multi-user initialization
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
-if [ -x /etc/rc.d/rc.inet1 ]; then /etc/rc.d/rc.inet1 start; fi
-if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start 2>/dev/null || true; fi
-if [ -x /etc/rc.d/rc.sshd ]; then /etc/rc.d/rc.sshd start 2>/dev/null || true; fi
-if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start 2>/dev/null || true; fi
-if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start 2>/dev/null || true; fi
+if [ -x /etc/rc.d/rc.sysctl-monarchy ]; then /etc/rc.d/rc.sysctl-monarchy start || true; fi
+if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start || true; fi
+if [ -x /etc/rc.d/rc.inet1 ]; then /etc/rc.d/rc.inet1 start || true; fi
+if [ -x /etc/rc.d/rc.sshd ]; then /etc/rc.d/rc.sshd start || true; fi
+if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start || true; fi
+if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start || true; fi
 if [ -x /etc/rc.d/rc.banner ]; then /etc/rc.d/rc.banner; fi
 if [ -x /etc/rc.d/rc.local ]; then /etc/rc.d/rc.local; fi
 EOF
@@ -279,7 +280,7 @@ EOF
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
     fi
   done
-  for rc in rc.inet1 rc.firewall rc.sshd rc.rtaudio rc.demod rc.banner; do
+  for rc in rc.inet1 rc.sysctl-monarchy rc.firewall rc.sshd rc.sshd-monarchy rc.rtaudio rc.demod rc.banner; do
     if [ -f "${REPO_ROOT}/etc/rc.d/${rc}" ]; then
       cp "${REPO_ROOT}/etc/rc.d/${rc}" "$r/etc/rc.d/${rc}"
       chmod 0755 "$r/etc/rc.d/${rc}"
@@ -289,6 +290,33 @@ EOF
     if [ -f "${REPO_ROOT}/scripts/${sc}" ]; then
       cp "${REPO_ROOT}/scripts/${sc}" "$r/usr/bin/${sc}"
       chmod 0755 "$r/usr/bin/${sc}"
+    fi
+  done
+  if [ -f "${REPO_ROOT}/etc/sysctl.d/99-monarchy-security.conf" ]; then
+    mkdir -p "$r/etc/sysctl.d"
+    cp "${REPO_ROOT}/etc/sysctl.d/99-monarchy-security.conf" "$r/etc/sysctl.d/99-monarchy-security.conf"
+  fi
+  if [ -f "${REPO_ROOT}/scripts/monarchy-judge-lib.sh" ]; then
+    mkdir -p "$r/usr/libexec/monarchy"
+    cp "${REPO_ROOT}/scripts/monarchy-judge-lib.sh" "$r/usr/libexec/monarchy/judge-lib.sh"
+    chmod 0755 "$r/usr/libexec/monarchy/judge-lib.sh"
+  fi
+  # Install build-time-judged shipped defaults for first-boot LKG fallback
+  mkdir -p "$r/usr/share/monarchy/defaults" "$r/var/lib/monarchy/lkg"
+  for _df in     "etc/monarchy/monarchy.conf:monarchy.conf"     "etc/monarchy/firewall.conf:firewall.conf"     "etc/monarchy/demod.conf:demod.conf"     "etc/monarchy/rtaudio.conf:rtaudio.conf"     "etc/monarchy/board.conf:board.conf"     "etc/sysctl.d/99-monarchy-security.conf:99-monarchy-security.conf"     "etc/ssh/sshd_config.d/99-monarchy.conf:99-monarchy.conf"     "etc/ssh/sshd_config.d/50-monarchy-firstboot.conf:50-monarchy-firstboot.conf"     "etc/security/limits.d/99-monarchy-audio.conf:99-monarchy-audio.conf"     "etc/doas.conf.example:doas.conf"; do
+    _src="${REPO_ROOT}/${_df%%:*}"
+    _dst="$r/usr/share/monarchy/defaults/${_df#*:}"
+    if [ -f "$_src" ]; then cp "$_src" "$_dst"; fi
+  done
+  # Install static riscv64 Exsecutor config judges into /usr/bin
+  for _jdir in     "${REPO_ROOT}/tools/monarchy-judges/build/riscv64"     "${REPO_ROOT}/tools/monarchy-confcheck/build/riscv64"     "${REPO_ROOT}/tools/monarchy-fwcheck/build/riscv64"; do
+    if [ -d "$_jdir" ]; then
+      for _jb in "$_jdir"/monarchy-*; do
+        if [ -x "$_jb" ] && [ -f "$_jb" ]; then
+          cp "$_jb" "$r/usr/bin/$(basename "$_jb")"
+          chmod 0755 "$r/usr/bin/$(basename "$_jb")"
+        fi
+      done
     fi
   done
   if [ -f "${REPO_ROOT}/etc/security/limits.d/99-monarchy-audio.conf" ]; then
@@ -490,6 +518,24 @@ if [ -n "$DISPLAY_MODULES_DIR" ]; then install_modules_tree "$ROOTFS" "$DISPLAY_
 # --- Build FAT32 boot partition image (rootless via mkfs.vfat + mtools) ---
 EXTLINUX_STAGED="${WORK}/extlinux.conf"
 cp "$EXTLINUX" "$EXTLINUX_STAGED"
+
+# Judge extlinux.conf kernel command lines before writing boot partition (fail closed)
+CMDLINE_JUDGE="${MONARCHY_CMDLINE_JUDGE:-}"
+if [ -z "$CMDLINE_JUDGE" ]; then
+  if [ -x "${REPO_ROOT}/tools/monarchy-judges/build/monarchy-cmdlinecheck" ]; then
+    CMDLINE_JUDGE="${REPO_ROOT}/tools/monarchy-judges/build/monarchy-cmdlinecheck"
+  elif command -v monarchy-cmdlinecheck >/dev/null 2>&1; then
+    CMDLINE_JUDGE="$(command -v monarchy-cmdlinecheck)"
+  fi
+fi
+if [ -z "$CMDLINE_JUDGE" ] || [ ! -x "$CMDLINE_JUDGE" ]; then
+  echo "monarchy-sd-image.sh: REFUSED: mandatory judge 'monarchy-cmdlinecheck' not found (build tools/monarchy-judges first)" >&2
+  exit 1
+fi
+if ! "$CMDLINE_JUDGE" < "$EXTLINUX_STAGED"; then
+  echo "monarchy-sd-image.sh: REFUSED: extlinux.conf rejected by monarchy-cmdlinecheck" >&2
+  exit 1
+fi
 
 BOOT_IMG="${WORK}/boot.vfat"
 truncate -s "${BOOT_MB}M" "$BOOT_IMG"

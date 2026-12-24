@@ -12,6 +12,7 @@
 
 # --- Firewall ---
 nftables            # slackware (n): nft, used by rc.firewall
+iptables            # slackware (n): provides libxtables.so.12 required by Slackware 15.0's nft
 libnftnl            # slackware: nftables library
 libmnl              # slackware: nftables library
 

@@ -79,8 +79,49 @@ MANIFEST=(
     "etc/sysctl.d/99-monarchy-security.conf|etc/sysctl.d/99-monarchy-security.conf|644|enforce"
     "etc/rc.d/rc.sysctl-monarchy|etc/rc.d/rc.sysctl-monarchy|755|enforce"
     "etc/ssh/sshd_config.d/99-monarchy.conf|etc/ssh/sshd_config.d/99-monarchy.conf|644|enforce"
+    "etc/rc.d/rc.sshd-monarchy|etc/rc.d/rc.sshd-monarchy|755|enforce"
     "etc/doas.conf.example|etc/doas.conf.example|600|enforce"
+    "etc/security/limits.d/99-monarchy-audio.conf|etc/security/limits.d/99-monarchy-audio.conf|644|enforce"
+    "scripts/monarchy-judge-lib.sh|usr/libexec/monarchy/judge-lib.sh|755|enforce"
 )
+
+find_harden_judge() {
+    local j="$1"
+    if [ -n "${MONARCHY_JUDGE_DIR:-}" ] && [ -x "${MONARCHY_JUDGE_DIR}/${j}" ]; then
+        printf '%s' "${MONARCHY_JUDGE_DIR}/${j}"; return 0
+    fi
+    if command -v "$j" >/dev/null 2>&1; then
+        command -v "$j"; return 0
+    fi
+    for d in "$SRC_ROOT/tools/monarchy-judges/build" "$SRC_ROOT/tools/monarchy-fwcheck/build" "$SRC_ROOT/tools/monarchy-confcheck/build"; do
+        if [ -x "$d/$j" ]; then printf '%s' "$d/$j"; return 0; fi
+    done
+    return 1
+}
+
+judge_for_rel() {
+    case "$1" in
+        etc/monarchy/firewall.conf)                printf 'monarchy-fwcheck' ;;
+        etc/sysctl.d/99-monarchy-security.conf)    printf 'monarchy-sysctlcheck' ;;
+        etc/ssh/sshd_config.d/99-monarchy.conf)    printf 'monarchy-sshdcheck' ;;
+        etc/doas.conf.example)                     printf 'monarchy-doascheck' ;;
+        etc/security/limits.d/99-monarchy-audio.conf) printf 'monarchy-limitscheck' ;;
+        *)                                         printf '' ;;
+    esac
+}
+
+# Mandatory pre-flight judge check on every security-relevant baseline config
+for entry in "${MANIFEST[@]}"; do
+    _rel="${entry%%|*}"
+    _j="$(judge_for_rel "$_rel")"
+    if [ -n "$_j" ]; then
+        _jbin="$(find_harden_judge "$_j" || true)"
+        [ -n "$_jbin" ] || die "mandatory judge '$_j' not found (build tools/monarchy-judges and tools/monarchy-fwcheck first)"
+        if ! _jout="$("$_jbin" < "$SRC_ROOT/$_rel" 2>&1)"; then
+            die "judge '$_j' rejected $SRC_ROOT/$_rel: $_jout"
+        fi
+    fi
+done
 
 for entry in "${MANIFEST[@]}"; do
     [ -f "$SRC_ROOT/${entry%%|*}" ] || die "baseline source missing: $SRC_ROOT/${entry%%|*}"
@@ -238,6 +279,12 @@ fi
 doas_conf="$(dest_path etc/doas.conf)"
 if [ -f "$doas_conf" ]; then
     echo "  - $doas_conf present (mode $(file_mode "$doas_conf"); should be 600, root-owned)."
+    if _dj="$(find_harden_judge monarchy-doascheck || true)" && [ -n "$_dj" ]; then
+        if ! _dout="$("$_dj" < "$doas_conf" 2>&1)"; then
+            echo "  - [FAIL] monarchy-doascheck rejected $doas_conf: $_dout" >&2
+            problems=$((problems + 1))
+        fi
+    fi
 else
     echo "  - No $doas_conf. To enable doas: install -o root -g root -m 0600 $(dest_path etc/doas.conf.example) $doas_conf"
 fi
