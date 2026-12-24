@@ -2,9 +2,9 @@
 
 # Slackware build script for monarchy-fwcheck
 # Pure-Exsecutor semantic judge for /etc/monarchy/firewall.conf.
-#
-# Usage:
-#   EXSECUTOR_DIR=/usr/local/src/exsecutor ./monarchy-fwcheck.SlackBuild
+# Prefers freestanding zero-libc fasmg binary on x86_64 when exsc+fasmg are
+# available; otherwise builds static C11 from committed gen/monarchy-fwcheck.gen.c.
+# SPDX-License-Identifier: BSD-2-Clause
 
 set -euo pipefail
 
@@ -20,15 +20,15 @@ PKGTYPE="${PKGTYPE:-txz}"
 if [ -z "${ARCH:-}" ]; then
   case "$(uname -m)" in
     x86_64) ARCH="x86_64" ;;
+    riscv64) ARCH="riscv64" ;;
     aarch64) ARCH="aarch64" ;;
     *) ARCH="$(uname -m)" ;;
   esac
 fi
 
 case "$ARCH" in
-  x86_64)  SLKCFLAGS="-O2 -fPIC"; HOSPES_TRIPLE="x86_64-linux" ;;
-  aarch64) SLKCFLAGS="-O2 -fPIC"; HOSPES_TRIPLE="aarch64-linux" ;;
-  *)       SLKCFLAGS="-O2";       HOSPES_TRIPLE="x86_64-linux" ;;
+  x86_64|riscv64|aarch64) SLKCFLAGS="-O2 -fPIC" ;;
+  *) SLKCFLAGS="-O2" ;;
 esac
 
 TMP="${TMP:-/tmp/SBo}"
@@ -36,39 +36,34 @@ PKG="$TMP/package-$PRGNAM"
 OUTPUT="${OUTPUT:-/tmp}"
 
 EXSC="${EXSC:-exsc}"
+FASMG="${FASMG:-fasmg}"
 EXSECUTOR_DIR="${EXSECUTOR_DIR:-/usr/local/src/exsecutor}"
-HOSPES="${HOSPES:-$EXSECUTOR_DIR/examples/somnium/hospes.c}"
-if [ ! -r "$HOSPES" ] && [ -r /usr/share/exsecutor/somnium/hospes.c ]; then
-  HOSPES="/usr/share/exsecutor/somnium/hospes.c"
-fi
-
-SRC="$CWD/../src/monarchy-fwcheck.exsc"
-command -v "$EXSC" >/dev/null 2>&1 || {
-  printf 'monarchy-fwcheck.SlackBuild: exsc not found (set EXSC=/path/to/exsc)\n' >&2
-  exit 1
-}
-[[ -r "$SRC" ]] || { printf 'monarchy-fwcheck.SlackBuild: missing %s\n' "$SRC" >&2; exit 1; }
-[[ -r "$HOSPES" ]] || { printf 'monarchy-fwcheck.SlackBuild: missing hospes.c at %s\n' "$HOSPES" >&2; exit 1; }
+FASMG_INCLUDE="${FASMG_INCLUDE:-$EXSECUTOR_DIR/vendor/fasmg-x86}"
 
 rm -rf "${PKG:?}"
-mkdir -p "$TMP" "$PKG" "$OUTPUT"
-mkdir -p "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
+mkdir -p "$TMP" "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
 
-WORKDIR="$TMP/$PRGNAM-$VERSION"
-rm -rf "${WORKDIR:?}"
-mkdir -p "$WORKDIR"
+TOP="$CWD/.."
+make -C "$TOP" clean
 
-"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c "$SRC" -o "$WORKDIR/monarchy-fwcheck.c"
-# shellcheck disable=SC2086
-gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math \
-  "$WORKDIR/monarchy-fwcheck.c" "$HOSPES" \
-  -o "$PKG/usr/bin/monarchy-fwcheck"
+if [ "$ARCH" = "x86_64" ] && command -v "$EXSC" >/dev/null 2>&1 && command -v "$FASMG" >/dev/null 2>&1 && [ -d "$FASMG_INCLUDE" ]; then
+  echo "monarchy-fwcheck.SlackBuild: building freestanding x86-64 fasmg judge (zero libc)"
+  make -C "$TOP" EXSC="$EXSC" FASMG="$FASMG" EXSECUTOR_DIR="$EXSECUTOR_DIR" FASMG_INCLUDE="$FASMG_INCLUDE" ref
+  install -m 0755 "$TOP/build/$PRGNAM.ref" "$PKG/usr/bin/$PRGNAM"
+else
+  STATIC_FLAG=""
+  if printf 'int main(void){return 0;}\n' | gcc -x c -static - -o "$TMP/monarchy-static-probe.$$" >/dev/null 2>&1; then
+    STATIC_FLAG="-static"
+    rm -f "$TMP/monarchy-static-probe.$$"
+  fi
+  make -C "$TOP" CFLAGS="-std=c11 $SLKCFLAGS $STATIC_FLAG -Wall -Wextra -ffp-contract=off -fno-fast-math" build-from-c
+  install -m 0755 "$TOP/build/$PRGNAM" "$PKG/usr/bin/$PRGNAM"
+  strip --strip-unneeded "$PKG/usr/bin/$PRGNAM" 2>/dev/null || true
+fi
 
-install -Dm0644 "$CWD/../README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$TOP/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
 install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
 install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
-
-strip --strip-unneeded "$PKG/usr/bin/monarchy-fwcheck" 2>/dev/null || true
 
 cd "$PKG"
 /sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

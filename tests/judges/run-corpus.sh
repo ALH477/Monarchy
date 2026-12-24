@@ -114,6 +114,8 @@ shipped_checks=(
   "demod:etc/monarchy/demod.conf"
   "rtaudio:etc/monarchy/rtaudio.conf"
   "limits:etc/security/limits.d/99-monarchy-audio.conf"
+  "board:etc/monarchy/board.conf"
+  "sshd-firstboot:etc/ssh/sshd_config.d/50-monarchy-firstboot.conf"
 )
 for pair in "${shipped_checks[@]}"; do
   kind="${pair%%:*}"

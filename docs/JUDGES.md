@@ -1020,12 +1020,12 @@ monarchy-limitscheck: 1 error
 
 Input:
 ```text
-BOARD_DEFAULT_USER="root"
+DHCP_TIMEOUT="999"
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-boardcheck: line 1, column 21: BOARD_DEFAULT_USER must be a valid non-root username
+monarchy-boardcheck: line 1, column 15: DHCP_TIMEOUT must be in 1..120
 monarchy-boardcheck: 1 error
 ```
 
@@ -1033,12 +1033,12 @@ monarchy-boardcheck: 1 error
 
 Input:
 ```text
-BOARD_ARCH="sparc64"
+USB_GADGET_IP="999.0.0.1"
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-boardcheck: line 1, column 13: BOARD_ARCH must be riscv64 or x86_64
+monarchy-boardcheck: line 1, column 16: invalid IPv4 address in USB_GADGET_IP
 monarchy-boardcheck: 1 error
 ```
 
@@ -1046,12 +1046,12 @@ monarchy-boardcheck: 1 error
 
 Input:
 ```text
-BOARD_DTB="../../etc/shadow"
+USB_GADGET_ETHER="maybe"
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-boardcheck: line 1, column 12: invalid BOARD_DTB path
+monarchy-boardcheck: line 1, column 19: USB_GADGET_ETHER must be yes or no
 monarchy-boardcheck: 1 error
 ```
 
@@ -1059,12 +1059,12 @@ monarchy-boardcheck: 1 error
 
 Input:
 ```text
-BOARD_NAME="$(reboot)"
+DHCP_INTERFACES="eth0;reboot"
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-boardcheck: line 1, column 13: shell metacharacter not allowed
+monarchy-boardcheck: line 1, column 22: shell metacharacter not allowed
 monarchy-boardcheck: 1 error
 ```
 

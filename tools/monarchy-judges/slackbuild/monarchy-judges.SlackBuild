@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Slackware build script for monarchy-judges
-# Builds all 9 Monarchy security config judges from committed C11 (or fresh exsc).
+# Builds all 9 Monarchy security config judges:
+#   - On x86_64 with exsc + fasmg available: freestanding zero-libc binaries
+#     (3 syscalls only: read, write, exit_group; immune to glibc mismatch).
+#   - Otherwise: static C11 binaries from committed gen/*.gen.c (falling back
+#     to dynamic C11 only if static libc is absent on the build host).
 # SPDX-License-Identifier: BSD-2-Clause
 
 set -euo pipefail
@@ -32,17 +36,38 @@ TMP="${TMP:-/tmp/SBo}"
 PKG="$TMP/package-$PRGNAM"
 OUTPUT="${OUTPUT:-/tmp}"
 
-rm -rf "$PKG"
+EXSC="${EXSC:-exsc}"
+FASMG="${FASMG:-fasmg}"
+EXSECUTOR_DIR="${EXSECUTOR_DIR:-/usr/local/src/exsecutor}"
+FASMG_INCLUDE="${FASMG_INCLUDE:-$EXSECUTOR_DIR/vendor/fasmg-x86}"
+
+rm -rf "${PKG:?}"
 mkdir -p "$TMP" "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
 
 TOP="$CWD/.."
 make -C "$TOP" clean
-make -C "$TOP" CFLAGS="-std=c11 $SLKCFLAGS -Wall -Wextra -ffp-contract=off -fno-fast-math" build-from-c
 
-for bin in "$TOP"/build/monarchy-*; do
-  [ -x "$bin" ] || continue
-  install -m 0755 "$bin" "$PKG/usr/bin/$(basename "$bin")"
-done
+if [ "$ARCH" = "x86_64" ] && command -v "$EXSC" >/dev/null 2>&1 && command -v "$FASMG" >/dev/null 2>&1 && [ -d "$FASMG_INCLUDE" ]; then
+  echo "monarchy-judges.SlackBuild: building freestanding x86-64 fasmg judges (zero libc)"
+  make -C "$TOP" EXSC="$EXSC" FASMG="$FASMG" EXSECUTOR_DIR="$EXSECUTOR_DIR" FASMG_INCLUDE="$FASMG_INCLUDE" ref
+  for bin in "$TOP"/build/monarchy-*.ref; do
+    [ -x "$bin" ] || continue
+    name="$(basename "$bin" .ref)"
+    install -m 0755 "$bin" "$PKG/usr/bin/$name"
+  done
+else
+  STATIC_FLAG=""
+  if printf 'int main(void){return 0;}\n' | gcc -x c -static - -o "$TMP/monarchy-static-probe.$$" >/dev/null 2>&1; then
+    STATIC_FLAG="-static"
+    rm -f "$TMP/monarchy-static-probe.$$"
+  fi
+  make -C "$TOP" CFLAGS="-std=c11 $SLKCFLAGS $STATIC_FLAG -Wall -Wextra -ffp-contract=off -fno-fast-math" build-from-c
+  for bin in "$TOP"/build/monarchy-*; do
+    [ -x "$bin" ] || continue
+    case "$bin" in *.ref|*.asm) continue ;; esac
+    install -m 0755 "$bin" "$PKG/usr/bin/$(basename "$bin")"
+  done
+fi
 
 install -m 0644 "$TOP/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/"
 install -m 0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/"

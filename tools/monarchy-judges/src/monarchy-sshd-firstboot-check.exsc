@@ -479,7 +479,7 @@ functio fb_check_line(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, 
     firma vlen: mensura = v1 - v0;
 
     si kid eq 0 { si fb_valid_yesno(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PasswordAuthentication must be yes or no"); redde 1; } redde 0; }
-    si kid eq 1 { si fb_eq_no(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "KbdInteractiveAuthentication must be no"); redde 1; } redde 0; }
+    si kid eq 1 { si fb_valid_yesno(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "KbdInteractiveAuthentication must be yes or no"); redde 1; } redde 0; }
     si kid eq 2 { si fb_eq_no(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PermitRootLogin must be no in first-boot drop-in"); redde 1; } redde 0; }
     si kid eq 3 { si fb_eq_no(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "PermitEmptyPasswords must be no"); redde 1; } redde 0; }
     si kid eq 4 { si fb_valid_yesno(buf, v0, vlen) eq 0 { firma w = fb_error(s, line, v0 - bol + 1, "UsePAM must be yes or no"); redde 1; } redde 0; }
