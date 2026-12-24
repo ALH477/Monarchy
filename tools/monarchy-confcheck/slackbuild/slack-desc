@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+                  |-----handy-ruler------------------------------------------------------|
+monarchy-confcheck: monarchy-confcheck (strict /etc/monarchy config check)
+monarchy-confcheck:
+monarchy-confcheck: A small, pure-Exsecutor (ALH477/exsecutor) filter that
+monarchy-confcheck: reads one Monarchy KEY="value" config from standard input
+monarchy-confcheck: and reports syntax errors with exact line and column
+monarchy-confcheck: numbers: bad key names, unquoted or unclosed values,
+monarchy-confcheck: shell metacharacters, duplicate keys, CR and NUL bytes.
+monarchy-confcheck: Exit status 0 = valid, 1 = errors, 2 = input too large.
+monarchy-confcheck:
+monarchy-confcheck: The config is only read, never executed.
+monarchy-confcheck: Homepage: https://github.com/ALH477/Monarchy

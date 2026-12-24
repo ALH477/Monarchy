@@ -1,5 +1,6 @@
 # Build artifacts
 screensavers/build/
+tools/*/build/
 screensavers/previews/
 *.o
 *.a

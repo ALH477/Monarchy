@@ -34,11 +34,14 @@ etc/rc.d/rc.local.monarchy.example       rc.local snippet that starts both at bo
 etc/sysctl.d/99-monarchy-security.conf   Kernel and network hardening settings
 etc/ssh/sshd_config.d/99-monarchy.conf   Hardened OpenSSH server drop-in
 etc/doas.conf.example                    Minimal OpenDoas configuration
+installer/                               Tagfile generator, ISO overlay builder, post-install script
+kernel/                                  Kernel hardening Kconfig fragment and .config auditor
 packages/                                Curated Slackware package lists and audit usage
 screensavers/                            Exsecutor SOM1 screensavers (corona, imperium), launcher, SlackBuild, Makefile
 scripts/monarchy-harden.sh               Audit / dry-run / apply the baseline with backups
 scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature and script audit
 scripts/monarchy-pkg-audit.sh            Validate package lists and compare with installed packages
+tools/monarchy-confcheck/                Exsecutor validator for /etc/monarchy/*.conf files
 vm/                                      Plain QEMU/KVM Slackware test harness
 .github/workflows/ci.yml                 Shell syntax, ShellCheck, and smoke tests
 ```
@@ -102,13 +105,23 @@ scripts/monarchy-sb-verify.sh /usr/sbo/repo/system/foo
 - Package lists: [packages/README.md](packages/README.md) — audit with
   `scripts/monarchy-pkg-audit.sh`.
 - Slackware VM testing: [vm/README.md](vm/README.md) — `vm/monarchy-vm.sh help`.
+- Installer helpers: [installer/README.md](installer/README.md) — tagfiles for
+  Slackware setup, the /monarchy ISO overlay, and post-install.
+- Kernel hardening: [kernel/README.md](kernel/README.md) — merge
+  kernel/monarchy-hardening.config and audit with
+  kernel/monarchy-kernel-audit.sh.
+- Config validator: [tools/monarchy-confcheck/README.md](tools/monarchy-confcheck/README.md) —
+  monarchy-confcheck < /etc/monarchy/firewall.conf.
 - Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
 Foundation stage. The repository holds the security baseline, Exsecutor
-screensavers, curated package lists, boot templates, and a QEMU/KVM test
-harness. These have been verified locally on a non-Slackware host; live
+screensavers, curated package lists, boot templates, a QEMU/KVM test
+harness, installer helpers, a kernel hardening baseline, and the Exsecutor
+config validator. These have been verified locally on a non-Slackware host; live
 Slackware testing is next (see [docs/ROADMAP.md](docs/ROADMAP.md)). A full
-installable ISO and installer are not part of it yet.
+installable ISO has not been built from a real Slackware ISO yet; the
+installer helpers prepare tagfiles and an overlay on top of a stock
+Slackware ISO.

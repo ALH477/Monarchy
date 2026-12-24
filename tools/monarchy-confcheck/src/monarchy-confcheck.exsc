@@ -1,0 +1,424 @@
+// tools/monarchy-confcheck/src/monarchy-confcheck.exsc
+// monarchy-confcheck -- strict validator for Monarchy /etc/monarchy/*.conf files.
+//
+// Reads one config from standard input and writes its report to standard
+// output. Exit status:
+//   0  valid
+//   1  at least one error (each reported with its line number)
+//   2  input larger than the 1 MiB buffer; nothing was validated
+//
+// Accepted grammar, one statement per line:
+//
+//   line    = blank | comment | assignment
+//   blank   = *WSP
+//   comment = *WSP "#" *ANY
+//   assign  = *WSP KEY *WSP "=" *WSP '"' VALUE '"' *WSP [ "#" *ANY ]
+//   KEY     = (ALPHA / "_") *( ALPHA / DIGIT / "_" )
+//   VALUE   = *VCHAR
+//   WSP     = SP / TAB
+//   VCHAR   = printable ASCII (0x20..0x7E), except '"' and the shell
+//             metacharacters  $ ` \ ; | & < > ( ) { } '
+//
+// A final line without a trailing newline is accepted. A key may be set only
+// once; a later assignment to the same key is an error. The input is only
+// read, never executed.
+//
+// The program derives only `ambitus` (stdin/stdout) from `Mundus`, so the
+// freestanding fasmg build needs only read, write and exit_group.
+//
+// Storage: input 1 MiB; up to 1024 distinct keys of at most 64 bytes.
+
+// Key table shared between the validator and the assignment checker. Kept in
+// one struct so that no function needs more than six arguments: the
+// freestanding fasmg backend supports at most six arguments per function.
+structura McTabula {
+    keys: acies<u8, 65536>
+    kl: acies<u8, 1024>
+    kline: acies<u32, 1024>
+    nkeys: mensura
+}
+
+functio mc_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio mc_key_start(c: u8) -> u8 {
+    si c ge 65 {
+        si c le 90 { redde 1; }
+    }
+    si c ge 97 {
+        si c le 122 { redde 1; }
+    }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio mc_key_char(c: u8) -> u8 {
+    si mc_key_start(c) eq 1 { redde 1; }
+    si c ge 48 {
+        si c le 57 { redde 1; }
+    }
+    redde 0;
+}
+
+// Shell metacharacters rejected inside values.
+functio mc_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio mc_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+// Decimal number, most significant digit first.
+functio mc_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + mc_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+// "monarchy-confcheck: line L[, column C]: message"
+// A column of 0 means the diagnostic has no column.
+functio mc_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = mc_puts(s, "monarchy-confcheck: line ");
+    w = w + mc_putnum(s, line);
+    si col gt 0 {
+        w = w + mc_puts(s, ", column ");
+        w = w + mc_putnum(s, col);
+    }
+    w = w + mc_puts(s, ": ");
+    w = w + mc_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio mc_key_eq(buf: acies<u8, 1048576>, a: mensura, n: mensura, t: &mutabilis McTabula, k: mensura) -> u8 {
+    si (((*t).kl[k]) sicut mensura) ne n { redde 0; }
+    per i in 0..n {
+        si buf[a + i] ne (*t).keys[k * 64 + i] { redde 0; }
+    }
+    redde 1;
+}
+
+// Find the index of the newline that ends the line starting at `from`,
+// or `len` if the line runs to the end of input.
+functio mc_line_end(buf: acies<u8, 1048576>, from: mensura, len: mensura) -> mensura {
+    mutabilis e: mensura = from;
+    mutabilis scanning: u8 = 1;
+    dum scanning eq 1 terminus 1048577 {
+        si e ge len {
+            scanning = 0;
+        } aliter {
+            si buf[e] eq 10 {
+                scanning = 0;
+            } aliter {
+                e = e + 1;
+            }
+        }
+    }
+    redde e;
+}
+
+// Validate one assignment line buf[bol..eol). The first non-blank byte is at
+// `start`. Reports at most one error per line. Returns 0 or 1.
+functio mc_assign(s: Scriptor, buf: acies<u8, 1048576>, b: acies<mensura, 4>, t: &mutabilis McTabula) -> mensura {
+    firma bol: mensura = b[0];
+    firma start: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+    mutabilis p: mensura = start;
+
+    // --- key ---
+    si mc_key_start(buf[p]) eq 0 {
+        firma w = mc_error(s, line, p - bol + 1, "invalid key name (a key starts with a letter or '_')");
+        redde 1;
+    }
+    firma kstart: mensura = p;
+    mutabilis scanning: u8 = 1;
+    dum scanning eq 1 terminus 1048577 {
+        si p ge eol {
+            scanning = 0;
+        } aliter {
+            si mc_key_char(buf[p]) eq 0 {
+                scanning = 0;
+            } aliter {
+                p = p + 1;
+            }
+        }
+    }
+    firma klen: mensura = p - kstart;
+    si klen gt 64 {
+        firma w = mc_error(s, line, kstart - bol + 1, "key longer than 64 bytes");
+        redde 1;
+    }
+
+    // --- optional blanks, then '=' ---
+    scanning = 1;
+    dum scanning eq 1 terminus 1048577 {
+        si p ge eol {
+            scanning = 0;
+        } aliter {
+            si mc_wsp(buf[p]) eq 0 {
+                scanning = 0;
+            } aliter {
+                p = p + 1;
+            }
+        }
+    }
+    si p ge eol {
+        firma w = mc_error(s, line, p - bol + 1, "expected '=' after key");
+        redde 1;
+    }
+    si buf[p] ne 61 {
+        firma w = mc_error(s, line, p - bol + 1, "expected '=' after key");
+        redde 1;
+    }
+    p = p + 1;
+
+    // --- optional blanks, then opening quote ---
+    scanning = 1;
+    dum scanning eq 1 terminus 1048577 {
+        si p ge eol {
+            scanning = 0;
+        } aliter {
+            si mc_wsp(buf[p]) eq 0 {
+                scanning = 0;
+            } aliter {
+                p = p + 1;
+            }
+        }
+    }
+    si p ge eol {
+        firma w = mc_error(s, line, p - bol + 1, "missing value (expected a quoted value like KEY=VALUE in double quotes)");
+        redde 1;
+    }
+    si buf[p] ne 34 {
+        firma w = mc_error(s, line, p - bol + 1, "unquoted value (values must be in double quotes)");
+        redde 1;
+    }
+    p = p + 1;
+
+    // --- value, up to the closing quote ---
+    mutabilis closed: u8 = 0;
+    dum scanning eq 0 terminus 1048577 {
+        si p ge eol {
+            scanning = 1;
+        } aliter {
+            si buf[p] eq 34 {
+                closed = 1;
+                scanning = 1;
+            } aliter {
+                firma c: u8 = buf[p];
+                si c lt 32 {
+                    firma w = mc_error(s, line, p - bol + 1, "control character in value");
+                    redde 1;
+                }
+                si c ge 127 {
+                    firma w = mc_error(s, line, p - bol + 1, "non-ASCII or DEL byte in value");
+                    redde 1;
+                }
+                si mc_meta(c) eq 1 {
+                    firma w = mc_error(s, line, p - bol + 1, "shell metacharacter in value ($ ` backslash ; | & < > ( ) { } ')");
+                    redde 1;
+                }
+                p = p + 1;
+            }
+        }
+    }
+    si closed eq 0 {
+        firma w = mc_error(s, line, eol - bol + 1, "unclosed quote");
+        redde 1;
+    }
+    p = p + 1;
+
+    // --- optional blanks, optional comment, end of line ---
+    scanning = 1;
+    dum scanning eq 1 terminus 1048577 {
+        si p ge eol {
+            scanning = 0;
+        } aliter {
+            si mc_wsp(buf[p]) eq 0 {
+                scanning = 0;
+            } aliter {
+                p = p + 1;
+            }
+        }
+    }
+    si p lt eol {
+        si buf[p] ne 35 {
+            firma w = mc_error(s, line, p - bol + 1, "unexpected text after closing quote");
+            redde 1;
+        }
+    }
+
+    // --- duplicate key check, then remember the key ---
+    per k in 0..((*t).nkeys) {
+        si mc_key_eq(buf, kstart, klen, t, k) eq 1 {
+            mutabilis w: mensura = mc_puts(s, "monarchy-confcheck: line ");
+            w = w + mc_putnum(s, line);
+            w = w + mc_puts(s, ": duplicate key (first set on line ");
+            w = w + mc_putnum(s, (*t).kline[k] sicut mensura);
+            w = w + s.scribe_octeto(41);
+            w = w + s.scribe_octeto(10);
+            redde 1;
+        }
+    }
+    si (*t).nkeys ge 1024 {
+        firma w = mc_error(s, line, 0, "more than 1024 distinct keys");
+        redde 1;
+    }
+    per i in 0..klen {
+        (*t).keys[(*t).nkeys * 64 + i] = buf[kstart + i];
+    }
+    (*t).kl[(*t).nkeys] = klen sicut u8;
+    (*t).kline[(*t).nkeys] = line sicut u32;
+    (*t).nkeys = (*t).nkeys + 1;
+    redde 0;
+}
+
+// Validate buf[0..len). Returns (errors, assignments, comment lines, blank lines)
+// packed as errors * 2^48 + ...; simpler: returns errors and writes the
+// summary itself.
+functio mc_validate(s: Scriptor, buf: acies<u8, 1048576>, len: mensura) -> mensura {
+    mutabilis t: McTabula = McTabula { keys: [0; 65536], kl: [0; 1024], kline: [0; 1024], nkeys: 0 };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis assigns: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+
+    dum pos lt len terminus 1048577 {
+        firma eol: mensura = mc_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+
+        // First non-blank byte of the line.
+        mutabilis p: mensura = bol;
+        mutabilis scanning: u8 = 1;
+        dum scanning eq 1 terminus 1048577 {
+            si p ge eol {
+                scanning = 0;
+            } aliter {
+                si mc_wsp(buf[p]) eq 0 {
+                    scanning = 0;
+                } aliter {
+                    p = p + 1;
+                }
+            }
+        }
+
+        // A NUL or CR anywhere on the line is an error before anything else.
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 {
+                    bad = 1;
+                    badcol = q - bol + 1;
+                }
+                si buf[q] eq 13 {
+                    bad = 2;
+                    badcol = q - bol + 1;
+                }
+            }
+        }
+
+        si bad eq 1 {
+            firma w = mc_error(s, line, badcol, "NUL byte");
+            errors = errors + 1;
+        } aliter {
+            si bad eq 2 {
+                firma w = mc_error(s, line, badcol, "carriage return (CRLF line endings are not allowed)");
+                errors = errors + 1;
+            } aliter {
+                si p ge eol {
+                    // blank line
+                    assigns = assigns + 0;
+                } aliter {
+                    si buf[p] eq 35 {
+                        // comment line
+                        assigns = assigns + 0;
+                    } aliter {
+                        b[0] = bol;
+                        b[1] = p;
+                        b[2] = eol;
+                        b[3] = line;
+                        firma e = mc_assign(s, buf, b, t);
+                        errors = errors + e;
+                        si e eq 0 {
+                            assigns = assigns + 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        si eol lt len {
+            pos = eol + 1;
+        } aliter {
+            pos = len;
+        }
+        line = line + 1;
+    }
+
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = mc_puts(s, "monarchy-confcheck: OK (");
+        w = w + mc_putnum(s, assigns);
+        w = w + mc_puts(s, " assignments)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = mc_puts(s, "monarchy-confcheck: ");
+        w = w + mc_putnum(s, errors);
+        si errors eq 1 {
+            w = w + mc_puts(s, " error");
+        } aliter {
+            w = w + mc_puts(s, " errors");
+        }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+
+    mutabilis buf: acies<u8, 1048576> = [0; 1048576];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 1048578 {
+        si len ge 1048576 {
+            firma w = s.scribe("monarchy-confcheck: input larger than 1048576 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+
+    si mc_validate(s, buf, len) gt 0 {
+        redde 1;
+    }
+    redde 0;
+}

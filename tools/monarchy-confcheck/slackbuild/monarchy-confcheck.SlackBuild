@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Slackware build script for monarchy-confcheck
+#
+# Written for MonarchyOS (ALH477/Monarchy).
+# Compiles the pure-Exsecutor validator for /etc/monarchy/*.conf with exsc's
+# C11 backend, linked with exsecutor's hospes.c host (stdin/stdout), and
+# installs it as /usr/bin/monarchy-confcheck.
+#
+# Required at build time:
+#   - exsc in PATH (or EXSC=/path/to/exsc)
+#   - hospes.c from ALH477/exsecutor (HOSPES=/path/to/hospes.c, default: ./hospes.c)
+#
+# To install the freestanding fasmg build instead, build it yourself with
+#   make -C tools/monarchy-confcheck ref
+# and install build/monarchy-confcheck.ref by hand.
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+CWD="$(pwd)"
+
+PRGNAM="monarchy-confcheck"
+VERSION="${VERSION:-0.1.0}"
+BUILD="${BUILD:-1}"
+TAG="${TAG:-_monarchy}"
+PKGTYPE="${PKGTYPE:-txz}"
+
+if [[ -z "${ARCH:-}" ]]; then
+  case "$(uname -m)" in
+    i?86)   ARCH="i586" ;;
+    arm*)   ARCH="arm" ;;
+    *)      ARCH="$(uname -m)" ;;
+  esac
+fi
+
+case "$ARCH" in
+  x86_64)  HOSPES_TRIPLE="x86_64-linux" ;;
+  *)
+    printf 'Unsupported ARCH for exsc: %s (x86_64 only)\n' "$ARCH" >&2
+    exit 1
+    ;;
+esac
+
+TMP="${TMP:-/tmp/SBo}"
+PKG="$TMP/package-$PRGNAM"
+OUTPUT="${OUTPUT:-/tmp}"
+EXSC="${EXSC:-exsc}"
+CC="${CC:-gcc}"
+HOSPES="${HOSPES:-$CWD/hospes.c}"
+SRCROOT="${SRCROOT:-$CWD/..}"
+
+command -v "$EXSC" >/dev/null 2>&1 || {
+  printf 'monarchy-confcheck.SlackBuild: exsc compiler not found (set EXSC=/path/to/exsc)\n' >&2
+  exit 1
+}
+[[ -r "$HOSPES" ]] || {
+  printf 'monarchy-confcheck.SlackBuild: hospes.c not found at %s (set HOSPES=/path/to/examples/somnium/hospes.c)\n' "$HOSPES" >&2
+  exit 1
+}
+
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/bin" \
+         "$PKG/usr/doc/$PRGNAM-$VERSION" \
+         "$PKG/install"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR"
+
+"$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c \
+  "$SRCROOT/src/$PRGNAM.exsc" \
+  -o "$WORKDIR/$PRGNAM.c"
+"$CC" -std=c11 -O2 -fPIC \
+  "$WORKDIR/$PRGNAM.c" "$HOSPES" \
+  -o "$PKG/usr/bin/$PRGNAM"
+strip --strip-unneeded "$PKG/usr/bin/$PRGNAM" 2>/dev/null || true
+
+install -Dm0644 "$SRCROOT/src/$PRGNAM.exsc" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.exsc"
+install -Dm0644 "$SRCROOT/README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

@@ -22,6 +22,26 @@ Honest status. "Locally verified" means tested on the development box
   over SSH against a local non-Slackware sshd.
 - **Boot templates**: `etc/monarchy/monarchy.conf`,
   `etc/rc.d/rc.local.monarchy.example`.
+- **Installer helpers** (`installer/`): `monarchy-gen-tagfiles.sh` writes
+  Slackware `pkg:ADD`/`pkg:SKP` tagfiles from `packages/*.list`; every
+  generated series lists exactly the package names of the stock Slackware
+  15.0 tagfiles. `monarchy-postinstall.sh` was tested with `--dry-run`,
+  `--apply` on a temporary root, and a second run (no changes, no duplicate
+  rc.local block, backups on overwrite). `monarchy-iso-build.sh` passed
+  `--dry-run` and input-validation tests, and a real repack of a small
+  synthetic El Torito ISO made with xorriso (overlay present, boot entry and
+  system area unchanged). No real Slackware ISO was used.
+- **Kernel hardening** (`kernel/`): the fragment's symbols were compared
+  with Slackware 15.0 `config-generic-5.15.19.x64`. The auditor handles
+  plain and gzip configs, `=y`, `=m` and "is not set", and returns 0 for a
+  compliant mock config and 1 for a non-compliant one. Stock Slackware
+  config-generic fails 7 of the 28 checks, as expected before merging.
+  `merge_config.sh` was not run; no kernel was built.
+- **Exsecutor config validator** (`tools/monarchy-confcheck/`): builds on
+  the C11 and freestanding fasmg backends. 31 tests pass, including the
+  repository's `firewall.conf` and `monarchy.conf`, with identical stdout,
+  stderr and exit status on both backends. The fasmg build passed
+  exsecutor's syscall audit (read, write, exit_group only).
 
 ## Ready for live Slackware VM testing (NixOS laptop)
 
@@ -34,12 +54,18 @@ Follow [vm/README.md](../vm/README.md):
 4. Confirm key-only SSH still works after the SSH drop-in is active.
 5. Build `monarchy-screensavers` with its SlackBuild and play it under X11.
 6. Boot both BIOS and UEFI installs.
+7. Generate tagfiles and install with setup's **tagpath** mode; run
+   `installer/monarchy-postinstall.sh --apply` on the guest.
+8. Build the overlay ISO from a real Slackware ISO with
+   `installer/monarchy-iso-build.sh`, and boot it in BIOS and UEFI.
+9. Merge `kernel/monarchy-hardening.config`, build the kernel, boot it and
+   audit the running kernel.
+10. Build `monarchy-confcheck` with its SlackBuild.
 
 ## Next
 
-- Slackware ISO / installer automation (repeatable install, still plain
-  scripts).
-- Custom kernel configuration trimmed for a single-user machine.
-- Exsecutor system utilities.
+- Test the installer helpers, overlay ISO and kernel fragment on real
+  Slackware (see above).
+- More Exsecutor system utilities.
 - A Monarchy SlackBuild repository with checksums and signatures.
 - Package-list driven install helper, if it stays explicit and inspectable.

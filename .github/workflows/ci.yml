@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild vm/*.sh"
+          scripts="scripts/*.sh etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild tools/monarchy-confcheck/tests/*.sh"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -34,7 +34,9 @@ jobs:
         run: |
           shellcheck --version
           shellcheck scripts/*.sh etc/rc.d/* screensavers/bin/* \
-            screensavers/slackbuild/*.SlackBuild vm/*.sh
+            screensavers/slackbuild/*.SlackBuild vm/*.sh installer/*.sh \
+            kernel/*.sh tools/monarchy-confcheck/slackbuild/*.SlackBuild \
+            tools/monarchy-confcheck/tests/*.sh
 
       - name: Harden smoke test (apply + check)
         run: |
@@ -100,3 +102,81 @@ jobs:
           if vm/monarchy-vm.sh install; then exit 1; fi
           if MONARCHY_VM_SSH_PORT=abc vm/monarchy-vm.sh status; then exit 1; fi
           if vm/monarchy-vm.sh create-disk --size '20G;id'; then exit 1; fi
+
+      - name: Tagfile generator smoke test
+        run: |
+          set -e
+          out=/tmp/monarchy-ci-tagfiles
+          rm -rf "$out"
+          installer/monarchy-gen-tagfiles.sh --sets base,security,x11-minimal,dev-exsecutor --output-dir "$out"
+          for s in a ap d l n x xap; do test -f "$out/$s/tagfile"; done
+          grep -qx 'bash:ADD' "$out/a/tagfile"
+          grep -qx 'openssh:ADD' "$out/n/tagfile"
+          grep -qx 'fluxbox:ADD' "$out/xap/tagfile"
+          grep -qx 'aaa_terminfo:SKP' "$out/a/tagfile"
+          # Every line is pkg:ADD or pkg:SKP.
+          if cat "$out"/*/tagfile | grep -Ev '^[A-Za-z0-9][A-Za-z0-9._+-]*:(ADD|SKP)$'; then
+            echo "unexpected tagfile line"
+            exit 1
+          fi
+          # Default sets do not select X packages.
+          rm -rf "$out"
+          installer/monarchy-gen-tagfiles.sh --output-dir "$out"
+          grep -qx 'fluxbox:SKP' "$out/xap/tagfile"
+          grep -qx 'bash:ADD' "$out/a/tagfile"
+          installer/monarchy-gen-tagfiles.sh --stdout > /dev/null
+          if installer/monarchy-gen-tagfiles.sh --sets nosuchset --stdout; then exit 1; fi
+          if installer/monarchy-gen-tagfiles.sh --frob; then exit 1; fi
+
+      - name: Post-install smoke test (dry-run, apply, idempotent re-run)
+        run: |
+          set -e
+          root=/tmp/monarchy-postinstall-ci
+          rm -rf "$root"
+          installer/monarchy-postinstall.sh --dry-run --root "$root"
+          test ! -e "$root"
+          installer/monarchy-postinstall.sh --apply --root "$root"
+          test -f "$root/etc/monarchy/monarchy.conf"
+          test -x "$root/etc/rc.d/rc.firewall"
+          test -x "$root/etc/rc.d/rc.local"
+          test "$(cat "$root/etc/HOSTNAME")" = monarchy
+          installer/monarchy-postinstall.sh --apply --root "$root"
+          test "$(grep -c -x '# BEGIN MONARCHY' "$root/etc/rc.d/rc.local")" = 1
+          test "$(grep -c -x '# END MONARCHY' "$root/etc/rc.d/rc.local")" = 1
+          test ! -e "$root/var/backups/monarchy"
+          sh -n "$root/etc/rc.d/rc.local"
+
+      - name: ISO overlay builder dry-run and input validation
+        run: |
+          set -e
+          iso=/tmp/monarchy-ci-fake.iso
+          dd if=/dev/zero of="$iso" bs=1k count=64 2>/dev/null
+          printf 'CD001' | dd of="$iso" bs=1 seek=32769 conv=notrunc 2>/dev/null
+          out=/tmp/monarchy-ci-iso
+          rm -rf "$out"
+          mkdir -p "$out"
+          installer/monarchy-iso-build.sh --slackware-iso "$iso" --output "$out/out.iso" --work-dir "$out/work" --dry-run
+          test ! -e "$out/out.iso"
+          test ! -e "$out/work"
+          if installer/monarchy-iso-build.sh --output "$out/out.iso" --dry-run; then exit 1; fi
+          if installer/monarchy-iso-build.sh --slackware-iso /nonexistent.iso --output "$out/out.iso" --dry-run; then exit 1; fi
+          if installer/monarchy-iso-build.sh --slackware-iso README.md --output "$out/out.iso" --dry-run; then exit 1; fi
+          touch "$out/exists.iso"
+          if installer/monarchy-iso-build.sh --slackware-iso "$iso" --output "$out/exists.iso" --dry-run; then exit 1; fi
+
+      - name: Kernel config auditor smoke test
+        run: |
+          set -e
+          k=/tmp/monarchy-ci-kernel
+          rm -rf "$k"
+          mkdir -p "$k"
+          grep -E '^(CONFIG_|# CONFIG_)' kernel/monarchy-hardening.config > "$k/good.config"
+          kernel/monarchy-kernel-audit.sh --config "$k/good.config"
+          gzip -c "$k/good.config" > "$k/good.config.gz"
+          kernel/monarchy-kernel-audit.sh --config "$k/good.config.gz"
+          sed -e 's/^CONFIG_SECURITY_YAMA=y/# CONFIG_SECURITY_YAMA is not set/'               -e '/^CONFIG_SECCOMP_FILTER=/d' "$k/good.config" > "$k/bad.config"
+          if kernel/monarchy-kernel-audit.sh --config "$k/bad.config"; then
+            echo "expected non-compliant config to fail"
+            exit 1
+          fi
+          if kernel/monarchy-kernel-audit.sh --config /nonexistent.config; then exit 1; fi
