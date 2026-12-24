@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: bash -n
+        run: |
+          set -e
+          for f in scripts/*.sh etc/rc.d/*; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck scripts/*.sh etc/rc.d/*
+
+      - name: Harden smoke test (apply + check)
+        run: |
+          set -e
+          rm -rf /tmp/monarchy-ci-test
+          scripts/monarchy-harden.sh --apply --root /tmp/monarchy-ci-test
+          scripts/monarchy-harden.sh --check --root /tmp/monarchy-ci-test
+          scripts/monarchy-harden.sh --apply --root /tmp/monarchy-ci-test
+          test ! -e /tmp/monarchy-ci-test/var/backups/monarchy
+          test "$(stat -c '%a' /tmp/monarchy-ci-test/etc/doas.conf.example)" = 600
+          test "$(stat -c '%a' /tmp/monarchy-ci-test/etc/rc.d/rc.firewall)" = 755
+          test "$(stat -c '%a' /tmp/monarchy-ci-test/etc/monarchy/firewall.conf)" = 644

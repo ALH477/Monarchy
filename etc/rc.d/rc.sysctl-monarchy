@@ -1,0 +1,73 @@
+#!/bin/sh
+# /etc/rc.d/rc.sysctl-monarchy — apply Monarchy kernel hardening sysctls
+#
+# Usage: /etc/rc.d/rc.sysctl-monarchy {start|restart|status|stop}
+#
+# Start at boot from /etc/rc.d/rc.local:
+#   [ -x /etc/rc.d/rc.sysctl-monarchy ] && /etc/rc.d/rc.sysctl-monarchy start
+
+CONF="/etc/sysctl.d/99-monarchy-security.conf"
+
+die() {
+    echo "rc.sysctl-monarchy: $*" >&2
+    exit 1
+}
+
+find_sysctl() {
+    if command -v sysctl >/dev/null 2>&1; then
+        command -v sysctl
+    elif [ -x /sbin/sysctl ]; then
+        echo /sbin/sysctl
+    else
+        die "sysctl not found (procps-ng)"
+    fi
+}
+
+sysctl_start() {
+    SYSCTL=$(find_sysctl)
+    [ -r "$CONF" ] || die "cannot read $CONF"
+    # -e ignores keys unknown to this kernel (e.g. yama built as a module
+    # that is not loaded) so boot never stops on a missing knob.
+    "$SYSCTL" -e -p "$CONF"
+    echo "rc.sysctl-monarchy: applied $CONF"
+}
+
+# Compare each configured key with the running value.
+sysctl_status() {
+    rc=0
+    [ -r "$CONF" ] || die "cannot read $CONF"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        key=${line%%=*}
+        want=${line#*=}
+        key=$(printf '%s' "$key" | tr -d '[:space:]')
+        want=$(printf '%s' "$want" | tr -d '[:space:]')
+        path="/proc/sys/$(printf '%s' "$key" | tr '.' '/')"
+        if [ ! -r "$path" ]; then
+            printf '  %-52s unavailable on this kernel\n' "$key"
+            continue
+        fi
+        have=$(tr -s '[:space:]' ' ' < "$path" | sed 's/^ //; s/ $//')
+        if [ "$have" = "$want" ]; then
+            printf '  ok    %-52s %s\n' "$key" "$have"
+        else
+            printf '  DIFF  %-52s %s (want %s)\n' "$key" "$have" "$want"
+            rc=1
+        fi
+    done < "$CONF"
+    return $rc
+}
+
+case "${1:-}" in
+    start|restart) sysctl_start ;;
+    status)        sysctl_status ;;
+    stop)
+        echo "rc.sysctl-monarchy: sysctl values persist until changed or reboot; nothing to stop."
+        ;;
+    *)
+        echo "Usage: $0 {start|restart|status|stop}" >&2
+        exit 1
+        ;;
+esac

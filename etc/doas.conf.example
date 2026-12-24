@@ -1,0 +1,16 @@
+# /etc/doas.conf — Monarchy privilege escalation (OpenDoas)
+#
+# Install:  install -o root -g root -m 0600 /etc/doas.conf.example /etc/doas.conf
+# Check:    doas -C /etc/doas.conf
+#
+# Members of the wheel group may run commands as root after entering THEIR OWN
+# password. "persist" remembers the authentication for a few minutes in the
+# same terminal, so repeated doas calls are frictionless.
+#
+# Add a user to wheel:  usermod -aG wheel alice   (log out and back in)
+
+permit persist :wheel
+
+# Optional: let wheel run a few harmless commands without a password.
+# permit nopass :wheel as root cmd /sbin/reboot
+# permit nopass :wheel as root cmd /sbin/poweroff
