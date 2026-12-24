@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+                     |-----handy-ruler------------------------------------------------------|
+monarchy-screensavers: monarchy-screensavers (Exsecutor screensavers for MonarchyOS)
+monarchy-screensavers:
+monarchy-screensavers: Original deterministic 160x100 rgb24 screensavers written in pure
+monarchy-screensavers: Exsecutor (ALH477/exsecutor) for MonarchyOS, speaking the 17-byte
+monarchy-screensavers: SOM1 stdin protocol:
+monarchy-screensavers:   - corona   (id 1): The Sovereign Crown heraldic banner
+monarchy-screensavers:   - imperium (id 2): Phosphor Sovereign amber CRT interference field
+monarchy-screensavers:
+monarchy-screensavers: Includes the Slackware-native monarchy-screensaver launcher for
+monarchy-screensavers: fullscreen mpv playback, ffmpeg rendering, and X11 idle hooks.
+monarchy-screensavers:

@@ -1,0 +1,22 @@
+# Build artifacts
+screensavers/build/
+screensavers/previews/
+*.o
+*.a
+*.c.tmp
+
+# Slackware packages
+*.txz
+*.tgz
+*.tbz
+*.tlz
+
+# VM test harness state
+vm/images/
+*.qcow2
+*.iso
+
+# Editor and OS noise
+*~
+*.swp
+.DS_Store

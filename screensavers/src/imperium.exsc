@@ -1,0 +1,415 @@
+// src/imperium.exsc
+// MonarchyOS Screensaver — Effect 2: IMPERIUM (Phosphor Sovereign)
+// SPDX-License-Identifier: BSD-3-Clause
+// ---------------------------------------------------------------------------
+// Minimalist UNIX/Slackware-inspired dark amber/gold CRT phosphor field with
+// three layered golden/amber sine-wave interference ribbons, authentic CRT
+// scanlines & phosphor sweep, and a rotating/pulsing sovereign diamond crest.
+//
+// Speaks the SOM1 17-byte binary stdin protocol (effect id 2) and writes raw
+// 160x100 rgb24 frames (48,000 bytes/frame) to stdout. Pure integer arithmetic
+// so C backend and freestanding fasmg agree byte-for-byte.
+// ---------------------------------------------------------------------------
+
+functio im_sinus() -> acies<u8, 256> {
+    redde [
+        128, 131, 134, 137, 140, 144, 147, 150, 153, 156, 159, 162, 165, 168, 171, 174,
+        177, 179, 182, 185, 188, 191, 193, 196, 199, 201, 204, 206, 209, 211, 213, 216,
+        218, 220, 222, 224, 226, 228, 230, 232, 234, 235, 237, 239, 240, 241, 243, 244,
+        245, 246, 248, 249, 250, 250, 251, 252, 253, 253, 254, 254, 254, 255, 255, 255,
+        255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 251, 250, 250, 249, 248, 246,
+        245, 244, 243, 241, 240, 239, 237, 235, 234, 232, 230, 228, 226, 224, 222, 220,
+        218, 216, 213, 211, 209, 206, 204, 201, 199, 196, 193, 191, 188, 185, 182, 179,
+        177, 174, 171, 168, 165, 162, 159, 156, 153, 150, 147, 144, 140, 137, 134, 131,
+        128, 125, 122, 119, 116, 112, 109, 106, 103, 100, 97, 94, 91, 88, 85, 82,
+        79, 77, 74, 71, 68, 65, 63, 60, 57, 55, 52, 50, 47, 45, 43, 40,
+        38, 36, 34, 32, 30, 28, 26, 24, 22, 21, 19, 17, 16, 15, 13, 12,
+        11, 10, 8, 7, 6, 6, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1,
+        1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5, 6, 6, 7, 8, 10,
+        11, 12, 13, 15, 16, 17, 19, 21, 22, 24, 26, 28, 30, 32, 34, 36,
+        38, 40, 43, 45, 47, 50, 52, 55, 57, 60, 63, 65, 68, 71, 74, 77,
+        79, 82, 85, 88, 91, 94, 97, 100, 103, 106, 109, 112, 116, 119, 122, 125
+    ];
+}
+
+// 13 crisp 5x7 glyphs: space, M, O, N, A, R, C, H, Y, I, P, E, U
+// Index: 0=' ', 1=M, 2=O, 3=N, 4=A, 5=R, 6=C, 7=H, 8=Y, 9=I, 10=P, 11=E, 12=U
+functio im_formae() -> acies<u8, 91> {
+    redde [
+        0, 0, 0, 0, 0, 0, 0,          // 0: space
+        17, 27, 21, 21, 17, 17, 17,   // 1: M
+        14, 17, 17, 17, 17, 17, 14,   // 2: O
+        17, 25, 21, 19, 17, 17, 17,   // 3: N
+        14, 17, 17, 31, 17, 17, 17,   // 4: A
+        30, 17, 17, 30, 20, 18, 17,   // 5: R
+        14, 17, 16, 16, 16, 17, 14,   // 6: C
+        17, 17, 17, 31, 17, 17, 17,   // 7: H
+        17, 17, 10, 4, 4, 4, 4,       // 8: Y
+        14, 4, 4, 4, 4, 4, 14,        // 9: I
+        30, 17, 17, 30, 16, 16, 16,   // 10: P
+        31, 16, 16, 30, 16, 16, 31,   // 11: E
+        17, 17, 17, 17, 17, 17, 14    // 12: U
+    ];
+}
+
+functio im_octo(v: mensura) -> mensura {
+    firma b: u8 = v sicut u8;
+    redde b sicut mensura;
+}
+
+functio im_dist(a: mensura, b: mensura) -> mensura {
+    si a ge b { redde a - b; }
+    redde b - a;
+}
+
+functio im_clamp(v: mensura) -> u8 {
+    si v gt 255 { redde 255; }
+    redde v sicut u8;
+}
+
+functio im_verbum(r: acies<u8, 17>, p: mensura) -> u32 {
+    redde r[p] sicut u32 + (r[p + 1] sicut u32 sursum 8) + (r[p + 2] sicut u32 sursum 16)
+        + (r[p + 3] sicut u32 sursum 24);
+}
+
+functio im_bit_set(row: u8, bit: mensura) -> u8 {
+    firma shift: u8 = (4 - bit) sicut u8;
+    firma v: u8 = ((row deorsum shift) sursum 7) deorsum 7;
+    redde v;
+}
+
+functio im_mod16(v: mensura) -> mensura {
+    firma b: u8 = ((v sicut u8) sursum 4) deorsum 4;
+    redde b sicut mensura;
+}
+
+functio im_mod10(v: mensura) -> mensura {
+    mutabilis r: mensura = v;
+    per i in 0..10 {
+        si r ge 10 {
+            r = r - 10;
+        }
+    }
+    redde r;
+}
+
+functio im_odd(v: mensura) -> u8 {
+    redde ((v sicut u8) sursum 7) deorsum 7;
+}
+
+// Compute |a*b + c*d| or |a*b - c*d| safely in unsigned mensura
+functio im_signed_comb(t1: mensura, s1: u8, t2: mensura, s2: u8) -> mensura {
+    si s1 eq s2 {
+        redde t1 + t2;
+    }
+    redde im_dist(t1, t2);
+}
+
+functio im_draw_str(
+    fb: &mutabilis acies<u8, 48000>,
+    font: acies<u8, 91>,
+    chars: acies<u8, 8>,
+    x0: mensura,
+    y0: mensura
+) -> u8 {
+    per ci in 0..8 {
+        firma gi: mensura = chars[ci] sicut mensura;
+        firma gx: mensura = x0 + ci * 6;
+        per gy in 0..7 {
+            firma bits: u8 = font[gi * 7 + gy];
+            per bx in 0..5 {
+                si im_bit_set(bits, bx) eq 1 {
+                    firma px: mensura = gx + bx;
+                    firma py: mensura = y0 + gy;
+                    si px lt 160 {
+                        si py lt 100 {
+                            firma k: mensura = (py * 160 + px) * 3;
+                            (*fb)[k] = im_clamp((*fb)[k] sicut mensura + 224);
+                            (*fb)[k + 1] = im_clamp((*fb)[k + 1] sicut mensura + 168);
+                            (*fb)[k + 2] = im_clamp((*fb)[k + 2] sicut mensura + 44);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    redde 0;
+}
+
+functio im_pinge(
+    fb: &mutabilis acies<u8, 48000>,
+    t: mensura,
+    ph1: mensura,
+    ph2: mensura,
+    ph3: mensura
+) -> u8 {
+    firma s: acies<u8, 256> = im_sinus();
+    firma font: acies<u8, 91> = im_formae();
+
+    // Precompute the 3 sine-wave ribbon Y positions (in quarter-pixel units: 0..399)
+    mutabilis w1: acies<u16, 160> = [0; 160];
+    mutabilis w2: acies<u16, 160> = [0; 160];
+    mutabilis w3: acies<u16, 160> = [0; 160];
+    per x in 0..160 {
+        // Ribbon 1: primary bright golden-amber wave
+        firma a1: mensura = s[im_octo(x * 2 + t * 3 + ph1)] sicut mensura;
+        firma b1: mensura = s[im_octo(x * 5 + 256 - im_octo(t * 2) + ph2)] sicut mensura;
+        w1[x] = (64 + ((a1 * 3 + b1) deorsum 2)) sicut u16;
+
+        // Ribbon 2: counter-propagating copper-amber harmonic
+        firma a2: mensura = s[im_octo(x * 3 + 256 - im_octo(t * 4) + ph2)] sicut mensura;
+        firma b2: mensura = s[im_octo(x + t * 2 + ph3)] sicut mensura;
+        w2[x] = (72 + ((a2 * 2 + b2 * 2) deorsum 2)) sicut u16;
+
+        // Ribbon 3: high-frequency fine oscilloscope harmonic
+        firma a3: mensura = s[im_octo(x * 4 + t * 5 + ph3)] sicut mensura;
+        firma b3: mensura = s[im_octo(x * 2 + 256 - im_octo(t * 3) + ph1)] sicut mensura;
+        w3[x] = (80 + ((a3 + b3 * 2) deorsum 2)) sicut u16;
+    }
+
+    // Rotation parameters for the inner sovereign diamond crest
+    firma theta: mensura = im_octo(t * 2 + ph1);
+    firma sin_raw: mensura = s[theta] sicut mensura;
+    firma cos_raw: mensura = s[im_octo(theta + 64)] sicut mensura;
+    firma sin_mag: mensura = im_dist(sin_raw, 128);
+    firma cos_mag: mensura = im_dist(cos_raw, 128);
+    mutabilis sin_neg: u8 = 0;
+    si sin_raw lt 128 { sin_neg = 1; }
+    mutabilis cos_neg: u8 = 0;
+    si cos_raw lt 128 { cos_neg = 1; }
+
+    // Breathing pulse for outer & inner diamond radii
+    firma pulse: mensura = (s[im_octo(t * 3 + ph2)] sicut mensura) deorsum 5; // 0..7
+    firma outer_r: mensura = 26 + (pulse deorsum 1); // 26..29
+    firma inner_r: mensura = 13 + (pulse deorsum 2); // 13..14
+
+    // Slow CRT vertical phosphor refresh bar
+    mutabilis sweep_y: mensura = im_octo(t * 2);
+    si sweep_y ge 100 { sweep_y = sweep_y - 100; }
+    si sweep_y ge 100 { sweep_y = sweep_y - 100; }
+
+    per y in 0..100 {
+        firma row: mensura = y * 160;
+        firma yq: mensura = y * 4;
+        firma dy: mensura = im_dist(y, 50);
+        mutabilis y_neg: u8 = 0;
+        si y lt 50 { y_neg = 1; }
+        firma odd_line: u8 = im_odd(y);
+        firma sw_d: mensura = im_dist(y, sweep_y);
+        mutabilis sweep_glow: mensura = 0;
+        si sw_d lt 6 {
+            sweep_glow = (6 - sw_d) * 3;
+        }
+        firma graticule_y: mensura = im_mod10(y);
+
+        per x in 0..160 {
+            firma dx: mensura = im_dist(x, 80);
+            mutabilis x_neg: u8 = 0;
+            si x lt 80 { x_neg = 1; }
+
+            // 1. Dark CRT phosphor backdrop + subtle radial vignette + oscilloscope graticule
+            firma r2: mensura = dx * dx + dy * dy * 2;
+            mutabilis bg: mensura = 4;
+            si r2 lt 7200 {
+                bg = 4 + ((7200 - r2) deorsum 10);
+            }
+            mutabilis r: mensura = bg * 2 + (sweep_glow deorsum 1);
+            mutabilis g: mensura = bg + (sweep_glow deorsum 2);
+            mutabilis b: mensura = (bg deorsum 1);
+
+            si graticule_y eq 0 {
+                si im_mod16(x) eq 0 {
+                    r = r + 26;
+                    g = g + 18;
+                    b = b + 4;
+                }
+            }
+
+            // 2. Layered golden / amber sine-wave interference ribbons
+            firma d1: mensura = im_dist(yq, w1[x] sicut mensura);
+            si d1 lt 26 {
+                firma e1: mensura = ((26 - d1) * (26 - d1)) deorsum 2;
+                r = r + e1 + (e1 deorsum 2);
+                g = g + (e1 * 3 deorsum 2) - (e1 deorsum 1);
+                b = b + (e1 deorsum 3);
+                si d1 lt 5 {
+                    r = r + 64;
+                    g = g + 48;
+                    b = b + 16;
+                }
+            }
+
+            firma d2: mensura = im_dist(yq, w2[x] sicut mensura);
+            si d2 lt 22 {
+                firma e2: mensura = ((22 - d2) * (22 - d2)) deorsum 2;
+                r = r + e2 + (e2 deorsum 3);
+                g = g + (e2 deorsum 1) + (e2 deorsum 3);
+                b = b + (e2 deorsum 4);
+                si d2 lt 4 {
+                    r = r + 48;
+                    g = g + 28;
+                    b = b + 6;
+                }
+            }
+
+            firma d3: mensura = im_dist(yq, w3[x] sicut mensura);
+            si d3 lt 14 {
+                firma e3: mensura = ((14 - d3) * (14 - d3)) deorsum 1;
+                r = r + e3;
+                g = g + (e3 * 3 deorsum 2) - (e3 deorsum 2);
+                b = b + (e3 deorsum 2);
+            }
+
+            // 3. Centerpiece: Rotating & Pulsing Sovereign Diamond Crest at (80, 50)
+            firma manh: mensura = dx + dy;
+            si manh le outer_r + 3 {
+                // Darken interior shield slightly so the crest reads with crisp contrast
+                si manh lt outer_r {
+                    r = (r deorsum 2) + 8;
+                    g = (g deorsum 2) + 5;
+                    b = (b deorsum 2) + 2;
+                }
+                // Outer pulsing sovereign diamond ring (double bevel)
+                firma od: mensura = im_dist(manh, outer_r);
+                si od eq 0 {
+                    r = 255; g = 214; b = 78;
+                }
+                si od eq 1 {
+                    r = r + 150; g = g + 104; b = b + 24;
+                }
+                si od eq 2 {
+                    r = r + 48; g = g + 30; b = b + 6;
+                }
+                // Cardinal crosshair ticks inside outer shield
+                si dx eq 0 {
+                    si dy ge inner_r + 3 {
+                        si dy lt outer_r - 1 {
+                            r = r + 120; g = g + 84; b = b + 18;
+                        }
+                    }
+                }
+                si dy eq 0 {
+                    si dx ge inner_r + 3 {
+                        si dx lt outer_r - 1 {
+                            r = r + 120; g = g + 84; b = b + 18;
+                        }
+                    }
+                }
+
+                // Inner rotating diamond: u = |dx*cos + dy*sin|/128, v = |dy*cos - dx*sin|/128
+                firma s_xc: u8 = x_neg aut cos_neg;
+                firma s_ys: u8 = y_neg aut sin_neg;
+                firma u: mensura = im_signed_comb(dx * cos_mag, s_xc, dy * sin_mag, s_ys) deorsum 7;
+
+                firma s_yc: u8 = y_neg aut cos_neg;
+                firma s_xs: u8 = (x_neg aut sin_neg) aut 1;
+                firma v: mensura = im_signed_comb(dy * cos_mag, s_yc, dx * sin_mag, s_xs) deorsum 7;
+
+                firma rot_m: mensura = u + v;
+                firma id: mensura = im_dist(rot_m, inner_r);
+                si id eq 0 {
+                    r = 255; g = 232; b = 126;
+                }
+                si id eq 1 {
+                    r = r + 148; g = g + 102; b = b + 26;
+                }
+
+                // Inner incandescent sovereign star core
+                si manh le 4 {
+                    firma core_i: mensura = (5 - manh) * (28 + pulse * 3);
+                    r = r + core_i + 80;
+                    g = g + core_i + 48;
+                    b = b + (core_i deorsum 1) + 20;
+                }
+            }
+
+            // 4. Authentic CRT scanlines (dim odd scanlines by ~22%)
+            si odd_line eq 1 {
+                r = (r * 3) deorsum 2;
+                r = r deorsum 1;
+                g = (g * 3) deorsum 2;
+                g = g deorsum 1;
+                b = (b * 3) deorsum 2;
+                b = b deorsum 1;
+            }
+
+            firma k: mensura = (row + x) * 3;
+            (*fb)[k] = im_clamp(r);
+            (*fb)[k + 1] = im_clamp(g);
+            (*fb)[k + 2] = im_clamp(b);
+        }
+    }
+
+    // 5. Crisp minimalist CRT corner brackets & phosphor typography
+    per i in 0..7 {
+        // Top-left & top-right
+        firma k1: mensura = (2 * 160 + 2 + i) * 3;
+        (*fb)[k1] = 210; (*fb)[k1 + 1] = 148; (*fb)[k1 + 2] = 32;
+        firma k2: mensura = ((2 + i) * 160 + 2) * 3;
+        (*fb)[k2] = 210; (*fb)[k2 + 1] = 148; (*fb)[k2 + 2] = 32;
+        firma k3: mensura = (2 * 160 + 157 - i) * 3;
+        (*fb)[k3] = 210; (*fb)[k3 + 1] = 148; (*fb)[k3 + 2] = 32;
+        firma k4: mensura = ((2 + i) * 160 + 157) * 3;
+        (*fb)[k4] = 210; (*fb)[k4 + 1] = 148; (*fb)[k4 + 2] = 32;
+        // Bottom-left & bottom-right
+        firma k5: mensura = (97 * 160 + 2 + i) * 3;
+        (*fb)[k5] = 210; (*fb)[k5 + 1] = 148; (*fb)[k5 + 2] = 32;
+        firma k6: mensura = ((97 - i) * 160 + 2) * 3;
+        (*fb)[k6] = 210; (*fb)[k6 + 1] = 148; (*fb)[k6 + 2] = 32;
+        firma k7: mensura = (97 * 160 + 157 - i) * 3;
+        (*fb)[k7] = 210; (*fb)[k7 + 1] = 148; (*fb)[k7 + 2] = 32;
+        firma k8: mensura = ((97 - i) * 160 + 157) * 3;
+        (*fb)[k8] = 210; (*fb)[k8 + 1] = 148; (*fb)[k8 + 2] = 32;
+    }
+
+    // Top-left: "MONARCHY" [1, 2, 3, 4, 5, 6, 7, 8]
+    firma s_mon: acies<u8, 8> = [1, 2, 3, 4, 5, 6, 7, 8];
+    firma d_mon: u8 = im_draw_str(fb, font, s_mon, 6, 6);
+
+    // Bottom-right: "IMPERIUM" [9, 1, 10, 11, 5, 9, 12, 1]
+    firma s_imp: acies<u8, 8> = [9, 1, 10, 11, 5, 9, 12, 1];
+    firma d_imp: u8 = im_draw_str(fb, font, s_imp, 107, 88);
+
+    redde 0;
+}
+
+functio im_machina(l: Lector, s: Scriptor) -> u8 {
+    mutabilis r: acies<u8, 17> = [0; 17];
+    si l.lege_octetos(r, 17) ne 17 { redde 1; }
+    si r[0] ne 0x53 { redde 1; }
+    si r[1] ne 0x4F { redde 1; }
+    si r[2] ne 0x4D { redde 1; }
+    si r[3] ne 0x31 { redde 1; }
+    si r[4] ne 2 { redde 1; }
+    firma finis: u16 = l.lege_octeto();
+    si finis ne 256 { redde 1; }
+
+    firma praetermitte: mensura = im_verbum(r, 5) sicut mensura;
+    firma tabulae: mensura = im_verbum(r, 9) sicut mensura;
+    mutabilis semen: u32 = im_verbum(r, 13);
+    si semen eq 0 {
+        semen = 0x9E3779B9;
+    }
+    firma ph1: mensura = im_octo((semen sicut mensura) * 19);
+    firma ph2: mensura = im_octo((semen sicut mensura) * 43 + 71);
+    firma ph3: mensura = im_octo((semen sicut mensura) * 89 + 157);
+
+    mutabilis fb: acies<u8, 48000> = [0; 48000];
+    per f in 0..(praetermitte + tabulae) {
+        si f ge praetermitte {
+            firma st: u8 = im_pinge(fb, f, ph1, ph2, ph3);
+            si s.scribe_octetos(fb, 48000) ne 48000 {
+                redde 2;
+            }
+        }
+    }
+    redde 0;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    redde im_machina(l, s);
+}

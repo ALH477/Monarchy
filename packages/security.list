@@ -1,0 +1,44 @@
+# packages/security.list -- security and hardening tools for Monarchy.
+#
+# One package name per line; '#' starts a comment.
+# Used by the Monarchy security baseline in docs/SECURITY.md:
+#   nftables    -> /etc/rc.d/rc.firewall
+#   openssh     -> /etc/ssh/sshd_config.d/99-monarchy.conf
+#   gnupg2      -> SlackBuild signature checks (scripts/monarchy-sb-verify.sh)
+#   cryptsetup  -> LUKS2 full-disk encryption
+#
+# "slackware" = present in Slackware 15.0; "slackbuild" = build from
+# SlackBuilds.org (no automatic dependency resolution; read its REQUIRES).
+
+# --- Firewall ---
+nftables            # slackware (n): nft, used by rc.firewall
+libnftnl            # slackware: nftables library
+libmnl              # slackware: nftables library
+
+# --- Remote access ---
+openssh             # slackware (n): ssh client and sshd
+
+# --- Privilege escalation ---
+# opendoas is NOT in Slackware 15.0; build it from SlackBuilds.org
+# (system/opendoas). sudo is shipped by Slackware if you prefer it.
+opendoas            # slackbuild: doas, pairs with etc/doas.conf.example
+# sudo              # slackware (a): optional alternative to opendoas
+
+# --- Cryptography and trust ---
+gnupg2              # slackware (n): signature verification
+pinentry            # slackware: gnupg2 dependency
+libgcrypt           # slackware
+libgpg-error        # slackware
+libassuan           # slackware
+libksba             # slackware
+npth                # slackware
+openssl             # slackware (n)
+ca-certificates     # slackware (n): TLS trust store
+
+# --- Disk encryption ---
+cryptsetup          # slackware (a): LUKS/LUKS2
+lvm2                # slackware (a): device-mapper, used with LUKS
+
+# --- Auditing (optional) ---
+# lynis             # slackbuild (system/lynis): host hardening audit
+# aide              # slackbuild (system/aide): file integrity database

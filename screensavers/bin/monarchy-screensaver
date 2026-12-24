@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# monarchy-screensaver -- Slackware-native launcher for MonarchyOS Exsecutor screensavers
+# Speaks the 17-byte SOM1 binary protocol using pure Bash printf (zero runtime deps beyond mpv/ffmpeg).
+set -euo pipefail
+
+EFFECT="corona"
+SEED="0"
+SKIP=""
+FRAMES=""
+FPS="20"
+RENDER_OUT=""
+BIN_DIR=""
+
+usage() {
+  cat <<'EOF'
+Usage: monarchy-screensaver [OPTIONS]
+
+Play or render MonarchyOS Exsecutor screensavers (160x100 rgb24, SOM1 protocol).
+
+Options:
+  --list                  List available screensaver effects and exit
+  --effect <name>         Effect to run: corona (default) or imperium
+  --seed <n>              Unsigned 32-bit PRNG seed (decimal or 0x hex; default: 0 -> 0x9E3779B9)
+  --skip <n>              Number of initial frames to skip (default: 0, or 30 for PNG render)
+  --frames <n>            Number of frames to render (default: 120000 live, 120 MP4, 1 PNG)
+  --fps <n>               Framerate for mpv/ffmpeg playback or MP4 render (default: 20)
+  --render <out.mp4|png>  Render nearest-neighbor 640x400 output via ffmpeg instead of playing in mpv
+  --bin-dir <dir>         Directory containing compiled corona/imperium binaries
+  -h, --help              Show this help message and exit
+EOF
+}
+
+list_effects() {
+  cat <<'EOF'
+Available MonarchyOS screensavers:
+  corona    (id 1)  The Sovereign Crown -- royal-gold & crimson-velvet heraldic banner with embers
+  imperium  (id 2)  Phosphor Sovereign  -- dark amber CRT phosphor field with sine ribbons & diamond crest
+EOF
+}
+
+die() {
+  printf 'monarchy-screensaver: %s\n' "$*" >&2
+  exit 1
+}
+
+parse_u32() {
+  local raw="$1"
+  local val
+  if [[ "$raw" =~ ^0[xX][0-9a-fA-F]+$ ]]; then
+    val=$(( raw ))
+  elif [[ "$raw" =~ ^[0-9]+$ ]]; then
+    val=$(( 10#$raw ))
+  else
+    die "invalid unsigned 32-bit integer: $raw"
+  fi
+  if (( val < 0 || val > 4294967295 )); then
+    die "value out of u32 range (0..4294967295): $raw"
+  fi
+  printf '%u' "$val"
+}
+
+emit_u8() {
+  local v="$1"
+  # shellcheck disable=SC2059
+  printf "\\$(printf '%03o' "$(( v & 255 ))")"
+}
+
+emit_u32_le() {
+  local v="$1"
+  emit_u8 "$(( v & 255 ))"
+  emit_u8 "$(( (v >> 8) & 255 ))"
+  emit_u8 "$(( (v >> 16) & 255 ))"
+  emit_u8 "$(( (v >> 24) & 255 ))"
+}
+
+emit_som1_request() {
+  local effect_id="$1"
+  local skip="$2"
+  local frames="$3"
+  local seed="$4"
+  printf 'SOM1'
+  emit_u8 "$effect_id"
+  emit_u32_le "$skip"
+  emit_u32_le "$frames"
+  emit_u32_le "$seed"
+}
+
+resolve_binary() {
+  local name="$1"
+  local script_dir
+  script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+  if [[ -n "$BIN_DIR" ]]; then
+    if [[ -x "$BIN_DIR/$name" ]]; then
+      printf '%s\n' "$BIN_DIR/$name"
+      return 0
+    fi
+    die "screensaver binary not found or not executable: $BIN_DIR/$name"
+  fi
+
+  local candidate
+  for candidate in \
+    "/usr/libexec/monarchy-screensavers/$name" \
+    "$script_dir/../build/$name" \
+    "$script_dir/$name"
+  do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  if command -v "$name" >/dev/null 2>&1; then
+    command -v "$name"
+    return 0
+  fi
+
+  die "could not locate compiled '$name' binary (checked /usr/libexec/monarchy-screensavers, ../build, and PATH)"
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --list)
+      list_effects
+      exit 0
+      ;;
+    --effect)
+      (( $# >= 2 )) || die "--effect requires an argument"
+      EFFECT="$2"
+      shift 2
+      ;;
+    --seed)
+      (( $# >= 2 )) || die "--seed requires an argument"
+      SEED="$2"
+      shift 2
+      ;;
+    --skip)
+      (( $# >= 2 )) || die "--skip requires an argument"
+      SKIP="$2"
+      shift 2
+      ;;
+    --frames)
+      (( $# >= 2 )) || die "--frames requires an argument"
+      FRAMES="$2"
+      shift 2
+      ;;
+    --fps)
+      (( $# >= 2 )) || die "--fps requires an argument"
+      FPS="$2"
+      shift 2
+      ;;
+    --render)
+      (( $# >= 2 )) || die "--render requires an output path (.mp4 or .png)"
+      RENDER_OUT="$2"
+      shift 2
+      ;;
+    --bin-dir)
+      (( $# >= 2 )) || die "--bin-dir requires a directory path"
+      BIN_DIR="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      die "unknown option: $1 (try --help)"
+      ;;
+  esac
+done
+
+case "$EFFECT" in
+  corona)   EFFECT_ID=1 ;;
+  imperium) EFFECT_ID=2 ;;
+  *)        die "unknown effect '$EFFECT' (use --list)" ;;
+esac
+
+SEED_U32="$(parse_u32 "$SEED")"
+FPS_U32="$(parse_u32 "$FPS")"
+(( FPS_U32 >= 1 && FPS_U32 <= 240 )) || die "--fps must be between 1 and 240"
+
+if [[ -n "$RENDER_OUT" ]]; then
+  case "$RENDER_OUT" in
+    *.png|*.PNG)
+      SKIP_U32="$(parse_u32 "${SKIP:-30}")"
+      FRAMES_U32="$(parse_u32 "${FRAMES:-1}")"
+      ;;
+    *.mp4|*.MP4)
+      SKIP_U32="$(parse_u32 "${SKIP:-0}")"
+      FRAMES_U32="$(parse_u32 "${FRAMES:-120}")"
+      ;;
+    *)
+      die "--render output must end in .png or .mp4: $RENDER_OUT"
+      ;;
+  esac
+else
+  SKIP_U32="$(parse_u32 "${SKIP:-0}")"
+  FRAMES_U32="$(parse_u32 "${FRAMES:-120000}")"
+fi
+
+BIN_PATH="$(resolve_binary "$EFFECT")"
+
+if [[ -n "$RENDER_OUT" ]]; then
+  command -v ffmpeg >/dev/null 2>&1 || die "ffmpeg is required for --render"
+  case "$RENDER_OUT" in
+    *.png|*.PNG)
+      emit_som1_request "$EFFECT_ID" "$SKIP_U32" "$FRAMES_U32" "$SEED_U32" \
+        | "$BIN_PATH" \
+        | ffmpeg -y -v error -f rawvideo -pixel_format rgb24 -video_size 160x100 \
+            -i - -frames:v 1 -vf "scale=640:400:flags=neighbor" "$RENDER_OUT"
+      ;;
+    *.mp4|*.MP4)
+      emit_som1_request "$EFFECT_ID" "$SKIP_U32" "$FRAMES_U32" "$SEED_U32" \
+        | "$BIN_PATH" \
+        | ffmpeg -y -v error -f rawvideo -pixel_format rgb24 -video_size 160x100 \
+            -framerate "$FPS_U32" -i - \
+            -vf "scale=640:400:flags=neighbor" -c:v libx264 -pix_fmt yuv420p \
+            -movflags +faststart "$RENDER_OUT"
+      ;;
+  esac
+else
+  command -v mpv >/dev/null 2>&1 || die "mpv is required for live playback (or use --render)"
+  emit_som1_request "$EFFECT_ID" "$SKIP_U32" "$FRAMES_U32" "$SEED_U32" \
+    | "$BIN_PATH" \
+    | mpv --demuxer=rawvideo \
+          --demuxer-rawvideo-w=160 \
+          --demuxer-rawvideo-h=100 \
+          --demuxer-rawvideo-mp-format=rgb24 \
+          --demuxer-rawvideo-fps="$FPS_U32" \
+          --scale=nearest \
+          --fs -
+fi

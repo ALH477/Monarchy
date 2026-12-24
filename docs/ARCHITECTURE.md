@@ -1,0 +1,98 @@
+# Monarchy architecture
+
+Monarchy is a Slackware-based system for one administrator and one machine.
+Every layer is a plain file or a plain script that can be read top to
+bottom. This document describes how the pieces in this repository fit
+together.
+
+## Layers
+
+```
++--------------------------------------------------------------+
+| User session: traditional X11, lightweight window manager,    |
+| xautolock -> monarchy-screensaver -> Exsecutor effect -> mpv  |
++--------------------------------------------------------------+
+| Native language: Exsecutor (ALH477/exsecutor)                 |
+|   .exsc -> exsc -> C11 (+ hospes.c) or freestanding fasmg     |
++--------------------------------------------------------------+
+| Security baseline: nftables rc.firewall, sysctl rc script,    |
+|   OpenSSH drop-in, OpenDoas example, monarchy-harden.sh       |
++--------------------------------------------------------------+
+| Packages: Slackware pkgtools + hand-vetted SlackBuilds,       |
+|   curated lists in packages/, audited by monarchy-sb-verify  |
++--------------------------------------------------------------+
+| Base: Slackware, BSD-style SysV init in /etc/rc.d, no systemd |
++--------------------------------------------------------------+
+```
+
+## Base system and init
+
+- Slackware 15.0 / x86_64 is the reference base.
+- Init is Slackware's BSD-style rc system: `/etc/inittab` runs
+  `/etc/rc.d/rc.S`, then `rc.M`, then `rc.local`.
+- Monarchy services are ordinary rc scripts with
+  `start|stop|restart|status`, started from `rc.local`. See
+  [`etc/rc.d/rc.local.monarchy.example`](../etc/rc.d/rc.local.monarchy.example).
+- No systemd units, no generated configuration, no background supervisors.
+
+## Configuration
+
+All configuration is plain text under `/etc`:
+
+| File | Purpose |
+|---|---|
+| `/etc/monarchy/monarchy.conf` | Central settings: hostname, timezone, keymap, screensaver defaults, Exsecutor source path. Parsed, never executed. |
+| `/etc/monarchy/firewall.conf` | Firewall policy for `rc.firewall`. Parsed line by line, never executed. |
+| `/etc/sysctl.d/99-monarchy-security.conf` | Kernel and network hardening. |
+| `/etc/ssh/sshd_config.d/99-monarchy.conf` | OpenSSH server hardening drop-in. |
+| `/etc/doas.conf.example` | Minimal OpenDoas policy. |
+
+## Security layers
+
+Detailed in [SECURITY.md](SECURITY.md).
+
+1. **Boot and disk:** LUKS2 full-disk encryption, bootloader guidance.
+2. **Kernel:** sysctls applied by `rc.sysctl-monarchy`, with a `status` view.
+3. **Network:** `rc.firewall` manages only its own `inet monarchy` nftables
+   table, default-deny inbound, validates with `nft -c` before replacing
+   rules.
+4. **Access:** key-only SSH without root login; `doas` for privilege.
+5. **Supply chain:** `monarchy-sb-verify.sh` checks SlackBuild checksums and
+   signatures and flags risky build-script patterns.
+6. **Application:** `monarchy-harden.sh` installs the baseline idempotently
+   with timestamped backups, and can audit with `--check`.
+
+## Packages
+
+- Slackware `pkgtools` (`installpkg`, `upgradepkg`, `removepkg`, `makepkg`).
+- No automatic dependency resolution. Dependencies are listed by hand in
+  SlackBuild `.info` files and READMEs.
+- [`packages/`](../packages/README.md) holds curated lists; `monarchy-pkg-audit.sh`
+  checks their syntax and compares them with `/var/log/packages`.
+
+## Exsecutor as the primary native language
+
+Exsecutor (`github:ALH477/exsecutor`) is the main language of Monarchy, as it
+is of Oligarchy. It compiles to C11 or to freestanding x86_64 assembly
+(assembled by fasmg, no libc). Monarchy uses it for native utilities and
+for the screensavers. The Exsecutor compiler's own build closure is just
+fasmg plus its vendored x86 includes, which fits Monarchy's small-toolchain
+rule.
+
+## X11 and SOM1 screensavers
+
+- Traditional X11 with a lightweight window manager (fluxbox, twm, or
+  similar). No compositor stack by default.
+- Each screensaver is an Exsecutor program that reads a 17-byte `SOM1`
+  request on stdin and writes deterministic 160x100 `rgb24` frames to
+  stdout.
+- `monarchy-screensaver` builds the request in Bash and pipes frames into
+  `mpv` fullscreen (`--scale=nearest`), or renders PNG/MP4 with `ffmpeg`.
+- Idle detection uses `xautolock` or `xss-lock` from `~/.xinitrc`.
+- See [`screensavers/README.md`](../screensavers/README.md).
+
+## Testing
+
+- CI runs syntax checks, ShellCheck and smoke tests on every push.
+- [`vm/`](../vm/README.md) runs a Slackware guest under plain QEMU/KVM for
+  live verification.

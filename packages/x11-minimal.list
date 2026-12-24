@@ -1,0 +1,43 @@
+# packages/x11-minimal.list -- traditional X11 plus a lean window manager
+# and the runtime for the Monarchy Exsecutor screensavers.
+#
+# One package name per line; '#' starts a comment.
+# X11 libraries that the listed packages pull in are installed by the normal
+# Slackware "X" series; this list names the packages you actually choose.
+
+# --- X server and session start ---
+xorg-server
+xinit               # startx / xinit, reads ~/.xinitrc
+xauth
+xset                # DPMS and screen-saver timeout control
+xsetroot
+xrandr
+xkbcomp
+xkeyboard-config
+libxkbfile
+
+# --- Fonts ---
+fontconfig
+freetype
+dejavu-fonts-ttf
+
+# --- Terminal ---
+xterm
+
+# --- Window manager: pick ONE ---
+fluxbox             # slackware (xap): light, configurable, tabbed
+# twm               # slackware (x): the classic, smallest option
+# fvwm              # slackware (xap)
+# dwm               # slackbuild (desktop/dwm): suckless tiling
+
+# --- Screensaver runtime ---
+# monarchy-screensaver pipes raw 160x100 rgb24 frames into mpv.
+# mpv is NOT in Slackware 15.0; build it from SlackBuilds.org
+# (multimedia/mpv) and read its REQUIRES first.
+mpv                 # slackbuild
+ffmpeg              # slackware (l), also used by --render
+xautolock           # slackbuild (desktop/xautolock): idle -> start screensaver
+# xss-lock          # slackbuild (system/xss-lock): alternative idle hook
+# xscreensaver      # slackware (xap): alternative, can launch custom programs
+
+# dbus is not required for this minimal X11 setup.

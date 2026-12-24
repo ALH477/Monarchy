@@ -1,0 +1,42 @@
+# packages/dev-exsecutor.list -- toolchain for building Exsecutor programs,
+# C11 code, SlackBuilds, and for running the Monarchy audit scripts.
+#
+# One package name per line; '#' starts a comment.
+
+# --- C toolchain ---
+gcc
+binutils            # as, ld, strip, objdump
+glibc               # headers and static libraries for development
+kernel-headers
+make
+pkg-config
+
+# --- Exsecutor build closure ---
+# Exsecutor (ALH477/exsecutor) is written in fasmg assembly; its only build
+# tool is fasmg plus the vendored x86-64 includes in vendor/fasmg-x86.
+# fasm is on SlackBuilds.org (development/fasm); fasmg may need to be built
+# from upstream or taken from the exsecutor flake.
+# fasmg
+
+# --- Source management and fetching ---
+git
+curl
+wget
+rsync               # also used by vm/monarchy-vm.sh sync-repo
+
+# --- Building SlackBuilds ---
+patch
+autoconf
+automake
+libtool
+m4
+perl
+gettext
+slacktrack          # slackware (d): trace installs to build packages
+
+# --- Script auditing ---
+# shellcheck is on SlackBuilds.org (development/shellcheck).
+shellcheck          # slackbuild
+
+# --- Debugging (optional) ---
+# gdb

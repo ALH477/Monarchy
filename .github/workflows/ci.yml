@@ -17,18 +17,24 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
-      - name: bash -n
+      - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          for f in scripts/*.sh etc/rc.d/*; do
+          scripts="scripts/*.sh etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild vm/*.sh"
+          for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
+            if head -n 1 "$f" | grep -q '^#! */bin/sh'; then
+              echo "sh -n $f"
+              sh -n "$f"
+            fi
           done
 
       - name: shellcheck
         run: |
           shellcheck --version
-          shellcheck scripts/*.sh etc/rc.d/*
+          shellcheck scripts/*.sh etc/rc.d/* screensavers/bin/* \
+            screensavers/slackbuild/*.SlackBuild vm/*.sh
 
       - name: Harden smoke test (apply + check)
         run: |
@@ -41,3 +47,56 @@ jobs:
           test "$(stat -c '%a' /tmp/monarchy-ci-test/etc/doas.conf.example)" = 600
           test "$(stat -c '%a' /tmp/monarchy-ci-test/etc/rc.d/rc.firewall)" = 755
           test "$(stat -c '%a' /tmp/monarchy-ci-test/etc/monarchy/firewall.conf)" = 644
+
+      - name: SlackBuild verifier smoke test
+        run: |
+          set -e
+          sb=/tmp/monarchy-ci-sb
+          rm -rf "$sb"
+          cp -r screensavers/slackbuild "$sb"
+          scripts/monarchy-sb-verify.sh "$sb"
+          # A tampered archive must be reported as a failure.
+          # (Separate directory: the verifier reads the first *.info it finds.)
+          sb=/tmp/monarchy-ci-sb-tampered
+          rm -rf "$sb"
+          mkdir -p "$sb"
+          cp screensavers/slackbuild/monarchy-screensavers.SlackBuild "$sb/x.SlackBuild"
+          printf 'PRGNAM="x"\nVERSION="1"\nDOWNLOAD="https://example.invalid/x-1.tar.gz"\nMD5SUM="00000000000000000000000000000000"\n' > "$sb/x.info"
+          echo tampered > "$sb/x-1.tar.gz"
+          if scripts/monarchy-sb-verify.sh "$sb"; then
+            echo "expected checksum mismatch to fail"
+            exit 1
+          fi
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild
+
+      - name: Package list audit smoke test
+        run: |
+          set -e
+          scripts/monarchy-pkg-audit.sh --syntax-only
+          mock=/tmp/monarchy-ci-pkgs
+          rm -rf "$mock"
+          mkdir -p "$mock"
+          touch "$mock/bash-5.1.016-x86_64-1" "$mock/gnupg2-2.2.33-x86_64-1" \
+                "$mock/dejavu-fonts-ttf-2.37-noarch-6" "$mock/gnupg-1.4.23-x86_64-4"
+          printf 'bash\ngnupg2   # comment\ndejavu-fonts-ttf\n' > /tmp/monarchy-ci-ok.list
+          scripts/monarchy-pkg-audit.sh --pkg-dir "$mock" /tmp/monarchy-ci-ok.list
+          printf 'bash\nopenssh\n' > /tmp/monarchy-ci-missing.list
+          if scripts/monarchy-pkg-audit.sh --pkg-dir "$mock" /tmp/monarchy-ci-missing.list; then
+            echo "expected missing package to fail"
+            exit 1
+          fi
+          printf 'foo bar\n' > /tmp/monarchy-ci-bad.list
+          if scripts/monarchy-pkg-audit.sh --syntax-only /tmp/monarchy-ci-bad.list; then
+            echo "expected syntax error to fail"
+            exit 1
+          fi
+
+      - name: VM harness argument validation
+        run: |
+          set -e
+          vm/monarchy-vm.sh help > /dev/null
+          vm/monarchy-vm.sh status
+          if vm/monarchy-vm.sh frobnicate; then exit 1; fi
+          if vm/monarchy-vm.sh install; then exit 1; fi
+          if MONARCHY_VM_SSH_PORT=abc vm/monarchy-vm.sh status; then exit 1; fi
+          if vm/monarchy-vm.sh create-disk --size '20G;id'; then exit 1; fi

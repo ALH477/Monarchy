@@ -23,17 +23,27 @@ machine, and an administrator who can read every moving part.
 ## Repository layout
 
 ```
+docs/ARCHITECTURE.md                     System architecture overview
+docs/ROADMAP.md                          What is built, what awaits Slackware VM testing, what is next
 docs/SECURITY.md                         Security architecture and guidance
+etc/monarchy/monarchy.conf               Central plain-text Monarchy settings
 etc/monarchy/firewall.conf               Plain-text firewall configuration
 etc/rc.d/rc.firewall                     nftables stateful firewall (start|stop|restart|status)
 etc/rc.d/rc.sysctl-monarchy              Applies the kernel hardening sysctls
+etc/rc.d/rc.local.monarchy.example       rc.local snippet that starts both at boot
 etc/sysctl.d/99-monarchy-security.conf   Kernel and network hardening settings
 etc/ssh/sshd_config.d/99-monarchy.conf   Hardened OpenSSH server drop-in
 etc/doas.conf.example                    Minimal OpenDoas configuration
+packages/                                Curated Slackware package lists and audit usage
+screensavers/                            Exsecutor SOM1 screensavers (corona, imperium), launcher, SlackBuild, Makefile
 scripts/monarchy-harden.sh               Audit / dry-run / apply the baseline with backups
 scripts/monarchy-sb-verify.sh            SlackBuild checksum, signature and script audit
-.github/workflows/ci.yml                 ShellCheck, bash -n, and harden smoke test
+scripts/monarchy-pkg-audit.sh            Validate package lists and compare with installed packages
+vm/                                      Plain QEMU/KVM Slackware test harness
+.github/workflows/ci.yml                 Shell syntax, ShellCheck, and smoke tests
 ```
+
+Exsecutor (`github:ALH477/exsecutor`) is the main language of Monarchy.
 
 ## Quickstart
 
@@ -84,7 +94,21 @@ Audit a SlackBuild directory before building it:
 scripts/monarchy-sb-verify.sh /usr/sbo/repo/system/foo
 ```
 
+## More
+
+- Screensavers: [screensavers/README.md](screensavers/README.md) — build with
+  `make -C screensavers EXSECUTOR_DIR=/path/to/exsecutor`, verify with
+  `make -C screensavers check`.
+- Package lists: [packages/README.md](packages/README.md) — audit with
+  `scripts/monarchy-pkg-audit.sh`.
+- Slackware VM testing: [vm/README.md](vm/README.md) — `vm/monarchy-vm.sh help`.
+- Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+  [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Status
 
-Early baseline. This repository currently holds the security baseline and
-its tooling. A full installable ISO and installer are not part of it yet.
+Foundation stage. The repository holds the security baseline, Exsecutor
+screensavers, curated package lists, boot templates, and a QEMU/KVM test
+harness. These have been verified locally on a non-Slackware host; live
+Slackware testing is next (see [docs/ROADMAP.md](docs/ROADMAP.md)). A full
+installable ISO and installer are not part of it yet.

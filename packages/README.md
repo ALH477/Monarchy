@@ -1,0 +1,69 @@
+# Monarchy package lists
+
+Plain-text, curated lists of Slackware packages for a Monarchy system.
+There is no dependency resolver: these lists say what the administrator
+chose to install, and why. Install packages explicitly with `installpkg`.
+
+## Format
+
+- One Slackware package **name** per line, without version, architecture or
+  build suffix (`bash`, not `bash-5.1.016-x86_64-1`).
+- `#` starts a comment, on its own line or after a package name.
+- Blank lines are ignored.
+- A commented-out package name (`# twm`) is an alternative or optional
+  choice, not part of the list.
+
+## Lists
+
+| File | Purpose |
+|---|---|
+| `base.list` | Minimal Slackware base system: SysV init, core userland, pkgtools, boot, logging, basic networking. |
+| `security.list` | nftables, OpenSSH, GnuPG, cryptsetup, CA certificates, and OpenDoas (SlackBuilds.org). |
+| `x11-minimal.list` | Traditional X11, xterm, one lightweight window manager, and the screensaver runtime (mpv, xautolock). |
+| `dev-exsecutor.list` | gcc/binutils/make toolchain, git, SlackBuild build tools, rsync, ShellCheck. |
+
+Names were checked against the Slackware 15.0 x86_64 package index and the
+SlackBuilds.org 15.0 repository. Packages marked `slackbuild` are not part
+of Slackware itself and must be built from SlackBuilds.org; read each
+SlackBuild's `REQUIRES` and audit it first with
+`scripts/monarchy-sb-verify.sh`.
+
+## Auditing
+
+`scripts/monarchy-pkg-audit.sh` validates list syntax and, when an
+installed-package database is available, reports which listed packages are
+installed or missing:
+
+```sh
+# Syntax check only
+scripts/monarchy-pkg-audit.sh --syntax-only
+
+# On Slackware: compares against /var/log/packages
+scripts/monarchy-pkg-audit.sh
+
+# Against any package-record directory (e.g. a mounted install or a mock)
+scripts/monarchy-pkg-audit.sh --pkg-dir /mnt/var/log/packages
+
+# Specific lists
+scripts/monarchy-pkg-audit.sh packages/base.list packages/security.list
+```
+
+It matches installed records by stripping the trailing
+`-<version>-<arch>-<build>` from each file name in the package directory,
+so `gnupg` and `gnupg2` are told apart. Exit status is 0 when everything
+listed is installed (or syntax is valid in syntax-only mode), 1 on syntax
+errors or missing packages, and 2 on usage errors. It never installs or
+removes anything.
+
+## Installing from a list
+
+Slackware's `installpkg` takes package files. To install the listed
+packages from a Slackware tree, resolve each name to its file yourself,
+for example:
+
+```sh
+# Show the package file for each name in base.list (does not install)
+grep -v '^[[:space:]]*#' packages/base.list | awk 'NF {print $1}' | while read -r name; do
+    ls /mnt/slackware64/*/"$name"-[0-9]*.txz 2>/dev/null || echo "not found: $name"
+done
+```

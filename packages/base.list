@@ -1,0 +1,67 @@
+# packages/base.list -- minimal Slackware base system for Monarchy.
+#
+# One Slackware package name per line (no version, arch or build suffix).
+# Lines starting with '#' and blank lines are ignored.
+#
+# Target: Slackware 15.0 / x86_64. Every name below was checked against the
+# Slackware 15.0 package index (slackware64-15.0/slackware64/{a,ap,n}).
+# The stock Slackware installer with the "A" and "AP" series covers these;
+# this list is the curated minimum, not a full install.
+
+# --- Core system identity and libraries ---
+aaa_base            # base filesystem layout, /etc defaults
+aaa_glibc-solibs    # glibc shared libraries
+aaa_libraries       # essential shared libraries (ncurses, readline, ...)
+etc                 # /etc skeleton (inittab, fstab templates, rc scripts)
+devs                # static /dev fallback entries
+
+# --- Init: classic BSD-style SysV rc scripts, no systemd ---
+sysvinit
+sysvinit-scripts
+
+# --- Shell and core userland ---
+bash
+coreutils
+util-linux
+findutils
+grep
+gawk
+sed
+diffutils
+tar
+gzip
+bzip2
+xz
+cpio
+less
+elvis               # vi-compatible editor
+which
+file
+shadow              # login, passwd, su, user management
+
+# --- Devices, filesystems, boot ---
+eudev
+e2fsprogs
+kmod
+kernel-huge         # installer/first-boot kernel; switch to kernel-generic + initrd later
+kernel-modules
+mkinitrd
+lilo                # BIOS bootloader; use elilo or grub on UEFI systems
+dosfstools
+
+# --- Logging, scheduling, housekeeping ---
+sysklogd
+logrotate
+dcron
+procps-ng
+kbd                 # console keymap and fonts
+dialog              # used by Slackware setup and pkgtools helpers
+
+# --- Package management (explicit, no dependency resolver) ---
+pkgtools            # installpkg / upgradepkg / removepkg / makepkg
+
+# --- Networking basics ---
+iproute2
+net-tools
+dhcpcd
+network-scripts

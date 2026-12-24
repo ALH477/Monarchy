@@ -1,0 +1,522 @@
+// src/corona.exsc
+// MonarchyOS Screensaver — Effect 1: CORONA (The Sovereign Crown)
+// SPDX-License-Identifier: BSD-3-Clause
+// ---------------------------------------------------------------------------
+// Regal royal-gold & crimson-velvet heraldic crown centered over a deep
+// obsidian/crimson damask banner with deterministic golden torchlight embers,
+// sweeping metallic sheen, and crisp 5x7 "MONARCHY" / "ONE CROWN" glyphs.
+//
+// Speaks the SOM1 17-byte binary stdin protocol (effect id 1) and writes raw
+// 160x100 rgb24 frames (48,000 bytes/frame) to stdout. Pure integer arithmetic
+// with zero clock/entropy so C backend and freestanding fasmg agree byte-for-byte.
+// ---------------------------------------------------------------------------
+
+functio co_sinus() -> acies<u8, 256> {
+    redde [
+        128, 131, 134, 137, 140, 144, 147, 150, 153, 156, 159, 162, 165, 168, 171, 174,
+        177, 179, 182, 185, 188, 191, 193, 196, 199, 201, 204, 206, 209, 211, 213, 216,
+        218, 220, 222, 224, 226, 228, 230, 232, 234, 235, 237, 239, 240, 241, 243, 244,
+        245, 246, 248, 249, 250, 250, 251, 252, 253, 253, 254, 254, 254, 255, 255, 255,
+        255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 251, 250, 250, 249, 248, 246,
+        245, 244, 243, 241, 240, 239, 237, 235, 234, 232, 230, 228, 226, 224, 222, 220,
+        218, 216, 213, 211, 209, 206, 204, 201, 199, 196, 193, 191, 188, 185, 182, 179,
+        177, 174, 171, 168, 165, 162, 159, 156, 153, 150, 147, 144, 140, 137, 134, 131,
+        128, 125, 122, 119, 116, 112, 109, 106, 103, 100, 97, 94, 91, 88, 85, 82,
+        79, 77, 74, 71, 68, 65, 63, 60, 57, 55, 52, 50, 47, 45, 43, 40,
+        38, 36, 34, 32, 30, 28, 26, 24, 22, 21, 19, 17, 16, 15, 13, 12,
+        11, 10, 8, 7, 6, 6, 5, 4, 3, 3, 2, 2, 2, 1, 1, 1,
+        1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5, 6, 6, 7, 8, 10,
+        11, 12, 13, 15, 16, 17, 19, 21, 22, 24, 26, 28, 30, 32, 34, 36,
+        38, 40, 43, 45, 47, 50, 52, 55, 57, 60, 63, 65, 68, 71, 74, 77,
+        79, 82, 85, 88, 91, 94, 97, 100, 103, 106, 109, 112, 116, 119, 122, 125
+    ];
+}
+
+// 56x34 heraldic sovereign crown sprite split into two 476-byte halves (17 rows each)
+// Materials: 0=none, 1=antique bronze, 2=burnished gold, 3=royal gold,
+//            4=champagne highlight, 5=deep crimson velvet, 6=bright velvet,
+//            7=ruby jewel, 8=ivory pearl
+functio co_corona_top() -> acies<u8, 476> {
+    redde [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 49, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 20, 68, 68, 65, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 3, 51, 51, 48, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 4, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 129, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 1, 65, 0, 0, 0, 0, 136, 136, 0, 0, 0, 0, 20,
+        16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4,
+        132, 0, 0, 0, 0, 24, 129, 0, 0, 0, 0, 72, 64, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 65, 16, 0, 0,
+        0, 20, 33, 0, 0, 0, 0, 20, 17, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 65, 0, 0, 0, 0, 1, 66, 16, 0, 0, 1, 67, 50, 16,
+        0, 0, 1, 66, 16, 0, 0, 0, 0, 20, 16, 0, 0, 4, 132, 0,
+        0, 0, 0, 1, 66, 16, 0, 0, 1, 67, 50, 16, 0, 0, 1, 66,
+        16, 0, 0, 0, 0, 72, 64, 0, 0, 1, 65, 16, 0, 0, 0, 1,
+        66, 16, 0, 0, 1, 67, 50, 16, 0, 0, 1, 66, 16, 0, 0, 0,
+        1, 20, 16, 0, 0, 1, 67, 33, 0, 0, 0, 1, 66, 21, 102, 102,
+        97, 67, 50, 22, 102, 102, 81, 66, 16, 0, 0, 0, 20, 50, 16, 0,
+        0, 1, 67, 33, 0, 0, 0, 81, 67, 33, 102, 102, 97, 67, 50, 22,
+        102, 102, 20, 50, 21, 0, 0, 0, 20, 50, 16, 0, 0, 0, 20, 50,
+        16, 0, 5, 81, 67, 33, 102, 102, 97, 67, 50, 22, 102, 102, 20, 50,
+        21, 80, 0, 1, 67, 33, 0, 0, 0, 0, 20, 50, 16, 5, 85, 81,
+        67, 33, 102, 102, 97, 67, 50, 22, 102, 102, 20, 50, 21, 85, 80, 1,
+        67, 33, 0, 0, 0, 0, 20, 51, 33, 85, 86, 20, 51, 50, 22, 102,
+        20, 51, 51, 33, 102, 97, 67, 51, 33, 101, 85, 20, 51, 33, 0, 0,
+        0, 0, 20, 51, 33, 85, 102, 20, 51, 50, 22, 102, 20, 51, 51, 33,
+        102, 97, 67, 51, 33, 102, 85, 20, 51, 33, 0, 0
+    ];
+}
+
+functio co_corona_bot() -> acies<u8, 476> {
+    redde [
+        0, 0, 20, 51, 50, 22, 102, 20, 51, 50, 22, 102, 20, 51, 51, 33,
+        102, 97, 67, 51, 33, 102, 97, 67, 51, 33, 0, 0, 0, 0, 20, 51,
+        50, 22, 102, 20, 51, 50, 22, 102, 20, 51, 51, 33, 102, 97, 67, 51,
+        33, 102, 97, 67, 51, 33, 0, 0, 0, 0, 20, 51, 51, 33, 85, 20,
+        51, 51, 33, 85, 20, 51, 51, 33, 85, 20, 51, 51, 33, 85, 20, 51,
+        51, 33, 0, 0, 0, 0, 81, 67, 51, 33, 85, 20, 51, 51, 33, 81,
+        67, 51, 51, 50, 21, 20, 51, 51, 33, 85, 20, 51, 50, 21, 0, 0,
+        0, 0, 81, 67, 51, 50, 21, 20, 51, 51, 33, 81, 67, 51, 51, 50,
+        21, 20, 51, 51, 33, 81, 67, 51, 50, 21, 0, 0, 0, 0, 81, 67,
+        51, 51, 33, 20, 51, 51, 50, 17, 67, 51, 51, 50, 17, 67, 51, 51,
+        33, 20, 51, 51, 50, 21, 0, 0, 0, 0, 81, 67, 51, 51, 33, 20,
+        51, 51, 50, 17, 67, 51, 51, 50, 17, 67, 51, 51, 33, 20, 51, 51,
+        50, 21, 0, 0, 0, 0, 1, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+        68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 16, 0, 0,
+        0, 0, 1, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
+        34, 34, 34, 34, 34, 34, 34, 34, 34, 16, 0, 0, 0, 0, 0, 18,
+        35, 67, 51, 24, 19, 51, 52, 51, 51, 24, 113, 51, 51, 67, 51, 49,
+        129, 51, 52, 50, 33, 0, 0, 0, 0, 0, 0, 18, 35, 131, 51, 119,
+        115, 51, 56, 51, 51, 119, 119, 51, 51, 131, 51, 55, 119, 51, 56, 50,
+        33, 0, 0, 0, 0, 0, 0, 18, 35, 35, 51, 23, 19, 51, 50, 51,
+        51, 23, 113, 51, 51, 35, 51, 49, 113, 51, 50, 50, 33, 0, 0, 0,
+        0, 0, 0, 18, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34,
+        34, 34, 34, 34, 34, 34, 34, 34, 33, 0, 0, 0, 0, 0, 0, 1,
+        68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,
+        68, 68, 68, 68, 16, 0, 0, 0, 0, 0, 0, 1, 17, 17, 17, 17,
+        17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+        16, 0, 0, 0, 0, 0, 0, 0, 17, 17, 17, 17, 17, 17, 17, 17,
+        17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ];
+}
+
+// 11 bold 5x7 glyphs: space, M, O, N, A, R, C, H, Y, E, W (bit 4 = leftmost col)
+// Index: 0=' ', 1=M, 2=O, 3=N, 4=A, 5=R, 6=C, 7=H, 8=Y, 9=E, 10=W
+functio co_formae() -> acies<u8, 77> {
+    redde [
+        0, 0, 0, 0, 0, 0, 0,          // 0: space
+        17, 27, 21, 21, 17, 17, 17,   // 1: M
+        14, 17, 17, 17, 17, 17, 14,   // 2: O
+        17, 25, 21, 19, 17, 17, 17,   // 3: N
+        14, 17, 17, 31, 17, 17, 17,   // 4: A
+        30, 17, 17, 30, 20, 18, 17,   // 5: R
+        14, 17, 16, 16, 16, 17, 14,   // 6: C
+        17, 17, 17, 31, 17, 17, 17,   // 7: H
+        17, 17, 10, 4, 4, 4, 4,       // 8: Y
+        31, 16, 16, 30, 16, 16, 31,   // 9: E
+        17, 17, 17, 21, 21, 27, 17    // 10: W
+    ];
+}
+
+functio co_octo(v: mensura) -> mensura {
+    firma b: u8 = v sicut u8;
+    redde b sicut mensura;
+}
+
+functio co_mod8(v: mensura) -> mensura {
+    firma b: u8 = ((v sicut u8) sursum 5) deorsum 5;
+    redde b sicut mensura;
+}
+
+functio co_dist(a: mensura, b: mensura) -> mensura {
+    si a ge b {
+        redde a - b;
+    }
+    redde b - a;
+}
+
+functio co_clamp(v: mensura) -> u8 {
+    si v gt 255 {
+        redde 255;
+    }
+    redde v sicut u8;
+}
+
+functio co_alea(x: u32) -> u32 {
+    firma a: u32 = x aut (x sursum 13);
+    firma b: u32 = a aut (a deorsum 17);
+    redde b aut (b sursum 5);
+}
+
+functio co_verbum(r: acies<u8, 17>, p: mensura) -> u32 {
+    redde r[p] sicut u32 + (r[p + 1] sicut u32 sursum 8) + (r[p + 2] sicut u32 sursum 16)
+        + (r[p + 3] sicut u32 sursum 24);
+}
+
+functio co_sheen(s: acies<u8, 256>, x: mensura, y: mensura, t: mensura) -> mensura {
+    firma ph: mensura = co_octo(x * 2 + y + 256 - co_octo(t * 4));
+    firma sv: mensura = s[ph] sicut mensura;
+    si sv gt 176 {
+        redde (sv - 176) deorsum 1;
+    }
+    redde 0;
+}
+
+functio co_add_rgb(
+    fb: &mutabilis acies<u8, 48000>,
+    x: mensura,
+    y: mensura,
+    dr: mensura,
+    dg: mensura,
+    db: mensura
+) -> u8 {
+    si x ge 160 { redde 0; }
+    si y ge 100 { redde 0; }
+    firma k: mensura = (y * 160 + x) * 3;
+    (*fb)[k] = co_clamp((*fb)[k] sicut mensura + dr);
+    (*fb)[k + 1] = co_clamp((*fb)[k + 1] sicut mensura + dg);
+    (*fb)[k + 2] = co_clamp((*fb)[k + 2] sicut mensura + db);
+    redde 0;
+}
+
+functio co_put_mat(
+    fb: &mutabilis acies<u8, 48000>,
+    x: mensura,
+    y: mensura,
+    mat: u8,
+    sheen: mensura,
+    pulse: mensura
+) -> u8 {
+    si x ge 160 { redde 0; }
+    si y ge 100 { redde 0; }
+    firma k: mensura = (y * 160 + x) * 3;
+    mutabilis r: mensura = 0;
+    mutabilis g: mensura = 0;
+    mutabilis b: mensura = 0;
+    si mat eq 1 {
+        // dark antique bronze outline
+        r = 68 + (sheen deorsum 2);
+        g = 42 + (sheen deorsum 3);
+        b = 16;
+    }
+    si mat eq 2 {
+        // burnished gold
+        r = 168 + sheen;
+        g = 116 + (sheen * 3 deorsum 2);
+        b = 34 + (sheen deorsum 2);
+    }
+    si mat eq 3 {
+        // royal gold
+        r = 216 + sheen + (pulse deorsum 2);
+        g = 164 + sheen + (pulse deorsum 2);
+        b = 48 + (sheen deorsum 1);
+    }
+    si mat eq 4 {
+        // champagne gold highlight
+        r = 248 + sheen;
+        g = 218 + sheen;
+        b = 118 + sheen;
+    }
+    si mat eq 5 {
+        // deep crimson velvet
+        r = 96 + (pulse deorsum 1);
+        g = 10;
+        b = 20;
+    }
+    si mat eq 6 {
+        // bright crimson velvet
+        r = 148 + (pulse deorsum 1);
+        g = 18;
+        b = 32;
+    }
+    si mat eq 7 {
+        // ruby jewel with pulsing fire
+        r = 206 + pulse * 2 + (sheen deorsum 1);
+        g = 22 + (pulse deorsum 1) + (sheen deorsum 2);
+        b = 48 + (pulse deorsum 1);
+    }
+    si mat eq 8 {
+        // ivory pearl / diamond stud
+        r = 242 + (sheen deorsum 1);
+        g = 236 + (sheen deorsum 1);
+        b = 222 + (sheen deorsum 1);
+    }
+    (*fb)[k] = co_clamp(r);
+    (*fb)[k + 1] = co_clamp(g);
+    (*fb)[k + 2] = co_clamp(b);
+    redde 1;
+}
+
+functio co_bit_set(row: u8, bit: mensura) -> u8 {
+    firma shift: u8 = (4 - bit) sicut u8;
+    firma v: u8 = ((row deorsum shift) sursum 7) deorsum 7;
+    redde v;
+}
+
+functio co_pinge(
+    fb: &mutabilis acies<u8, 48000>,
+    t: mensura,
+    ex: acies<u8, 32>,
+    ey: acies<u8, 32>,
+    eph: acies<u8, 32>
+) -> u8 {
+    firma s: acies<u8, 256> = co_sinus();
+    firma crown_top: acies<u8, 476> = co_corona_top();
+    firma crown_bot: acies<u8, 476> = co_corona_bot();
+    firma font: acies<u8, 77> = co_formae();
+    firma breath: mensura = (s[co_octo(t * 2)] sicut mensura) deorsum 4;
+    firma pulse: mensura = (s[co_octo(t * 4 + 32)] sicut mensura) deorsum 4;
+    firma flicker: mensura = (s[co_octo(t * 7 + 19)] sicut mensura) deorsum 6;
+
+    // 1. Deep obsidian-to-crimson velvet damask backdrop + royal torchlight halo
+    per y in 0..100 {
+        firma row: mensura = y * 160;
+        firma dy: mensura = co_dist(y, 34);
+        firma dy2: mensura = dy * dy * 2;
+        per x in 0..160 {
+            firma dx: mensura = co_dist(x, 80);
+            firma d2: mensura = dx * dx + dy2;
+            mutabilis vig: mensura = 0;
+            si d2 lt 9200 {
+                vig = (9200 - d2) deorsum 7;
+            }
+            mutabilis halo: mensura = 0;
+            si d2 lt 2200 {
+                halo = ((2200 - d2) * (12 + breath)) deorsum 10;
+            }
+            mutabilis damask: mensura = 0;
+            si co_mod8(x + y) eq 0 { damask = 4; }
+            si co_mod8(x + 128 - y) eq 0 { damask = 4; }
+            firma k: mensura = (row + x) * 3;
+            (*fb)[k] = co_clamp(10 + vig + damask + (breath deorsum 1) + flicker + halo);
+            (*fb)[k + 1] = co_clamp(3 + (vig deorsum 3) + (halo deorsum 1));
+            (*fb)[k + 2] = co_clamp(6 + (vig deorsum 3) + (halo deorsum 3));
+        }
+    }
+
+    // 2. Ornate double royal-gold heraldic border with sweeping sheen
+    per x in 2..158 {
+        firma sh_top: mensura = co_sheen(s, x, 2, t);
+        firma sh_bot: mensura = co_sheen(s, x, 97, t);
+        firma d1: u8 = co_put_mat(fb, x, 2, 3, sh_top, pulse);
+        firma d2: u8 = co_put_mat(fb, x, 97, 3, sh_bot, pulse);
+        si x ge 5 {
+            si x le 154 {
+                firma d3: u8 = co_put_mat(fb, x, 4, 2, sh_top, pulse);
+                firma d4: u8 = co_put_mat(fb, x, 95, 2, sh_bot, pulse);
+            }
+        }
+    }
+    per y in 2..98 {
+        firma sh_l: mensura = co_sheen(s, 2, y, t);
+        firma sh_r: mensura = co_sheen(s, 157, y, t);
+        firma d1: u8 = co_put_mat(fb, 2, y, 3, sh_l, pulse);
+        firma d2: u8 = co_put_mat(fb, 157, y, 3, sh_r, pulse);
+        si y ge 5 {
+            si y le 94 {
+                firma d3: u8 = co_put_mat(fb, 4, y, 2, sh_l, pulse);
+                firma d4: u8 = co_put_mat(fb, 155, y, 2, sh_r, pulse);
+            }
+        }
+    }
+    // Corner pearl studs
+    firma c1: u8 = co_put_mat(fb, 3, 3, 8, 12, pulse);
+    firma c2: u8 = co_put_mat(fb, 156, 3, 8, 12, pulse);
+    firma c3: u8 = co_put_mat(fb, 3, 96, 8, 12, pulse);
+    firma c4: u8 = co_put_mat(fb, 156, 96, 8, 12, pulse);
+
+    // 3. Deterministic golden torchlight embers drifting upward
+    per i in 0..32 {
+        firma ph: mensura = eph[i] sicut mensura;
+        firma sw: mensura = (s[co_octo(t * 2 + ph)] sicut mensura) deorsum 6;
+        mutabilis px: mensura = (ex[i] sicut mensura) + sw;
+        si px ge 2 { px = px - 2; }
+        si px lt 5 { px = 5; }
+        si px gt 154 { px = 154; }
+        firma py: mensura = ey[i] sicut mensura;
+        si py ge 5 {
+            si py le 94 {
+                firma tw: mensura = (s[co_octo(t * 5 + ph * 3)] sicut mensura) deorsum 2;
+                firma e0: u8 = co_add_rgb(fb, px, py, 108 + tw, 64 + (tw deorsum 1), 16 + (tw deorsum 2));
+                firma e1: u8 = co_add_rgb(fb, px - 1, py, 28, 14, 3);
+                firma e2: u8 = co_add_rgb(fb, px + 1, py, 28, 14, 3);
+                firma e3: u8 = co_add_rgb(fb, px, py - 1, 28, 14, 3);
+                firma e4: u8 = co_add_rgb(fb, px, py + 1, 28, 14, 3);
+            }
+        }
+    }
+
+    // 4. Centerpiece: Sovereign Crown (56x34) at (52, 14) with gentle regal hover
+    mutabilis hover: mensura = 0;
+    si s[co_octo(t * 2)] gt 188 {
+        hover = 1;
+    }
+    per dy in 0..34 {
+        per dx in 0..56 {
+            firma idx: mensura = dy * 56 + dx;
+            mutabilis byte: u8 = 0;
+            si dy lt 17 {
+                byte = crown_top[idx deorsum 1];
+            }
+            si dy ge 17 {
+                byte = crown_bot[(idx - 952) deorsum 1];
+            }
+            mutabilis mat: u8 = byte deorsum 4;
+            si (((idx sicut u8) sursum 7) deorsum 7) eq 1 {
+                mat = (byte sursum 4) deorsum 4;
+            }
+            si mat ne 0 {
+                firma px: mensura = 52 + dx;
+                firma py: mensura = 15 + dy - hover;
+                firma sh: mensura = co_sheen(s, px, py, t);
+                firma pm: u8 = co_put_mat(fb, px, py, mat, sh, pulse);
+            }
+        }
+    }
+
+    // 5. Crisp 2x 5x7 "MONARCHY" title at x=33, y=56 (width 94px, height 14px)
+    // "MONARCHY" -> [1, 2, 3, 4, 5, 6, 7, 8]
+    firma title: acies<u8, 8> = [1, 2, 3, 4, 5, 6, 7, 8];
+    per ci in 0..8 {
+        firma gi: mensura = title[ci] sicut mensura;
+        firma gx: mensura = 33 + ci * 12;
+        per gy in 0..7 {
+            firma bits: u8 = font[gi * 7 + gy];
+            per bx in 0..5 {
+                si co_bit_set(bits, bx) eq 1 {
+                    firma px: mensura = gx + bx * 2;
+                    firma py: mensura = 56 + gy * 2;
+                    // Obsidian drop shadow (+1,+2)
+                    firma sk1: mensura = ((py + 2) * 160 + px + 1) * 3;
+                    (*fb)[sk1] = 8; (*fb)[sk1 + 1] = 2; (*fb)[sk1 + 2] = 4;
+                    firma sk2: mensura = ((py + 2) * 160 + px + 2) * 3;
+                    (*fb)[sk2] = 8; (*fb)[sk2 + 1] = 2; (*fb)[sk2 + 2] = 4;
+                    // Royal gold 2x2 glyph pixel with metallic sheen & vertical gradient
+                    firma sh: mensura = co_sheen(s, px, py, t);
+                    firma r_top: mensura = 246 - gy * 6 + (sh deorsum 1);
+                    firma g_top: mensura = 198 - gy * 10 + (sh deorsum 1);
+                    firma b_top: mensura = 68 - gy * 4 + (sh deorsum 2);
+                    per sy in 0..2 {
+                        per sx in 0..2 {
+                            firma k: mensura = ((py + sy) * 160 + px + sx) * 3;
+                            (*fb)[k] = co_clamp(r_top);
+                            (*fb)[k + 1] = co_clamp(g_top);
+                            (*fb)[k + 2] = co_clamp(b_top);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 6. Ornamental gold divider rule at y=75 with central diamond
+    per x in 36..124 {
+        firma d: mensura = co_dist(x, 80);
+        si d gt 3 {
+            firma sh: mensura = co_sheen(s, x, 75, t);
+            firma pm: u8 = co_put_mat(fb, x, 75, 2, sh, pulse);
+        }
+    }
+    firma dm0: u8 = co_put_mat(fb, 80, 74, 4, 16, pulse);
+    firma dm1: u8 = co_put_mat(fb, 79, 75, 4, 16, pulse);
+    firma dm2: u8 = co_put_mat(fb, 80, 75, 8, 16, pulse);
+    firma dm3: u8 = co_put_mat(fb, 81, 75, 4, 16, pulse);
+    firma dm4: u8 = co_put_mat(fb, 80, 76, 4, 16, pulse);
+
+    // 7. Subtitle: 1x 5x7 "ONE CROWN" at x=53, y=81 (9 chars * 6 - 1 = 53px)
+    // O=2, N=3, E=9, ' '=0, C=6, R=5, O=2, W=10, N=3
+    firma subtitulus: acies<u8, 9> = [2, 3, 9, 0, 6, 5, 2, 10, 3];
+    per ci in 0..9 {
+        firma gi: mensura = subtitulus[ci] sicut mensura;
+        firma gx: mensura = 53 + ci * 6;
+        per gy in 0..7 {
+            firma bits: u8 = font[gi * 7 + gy];
+            per bx in 0..5 {
+                si co_bit_set(bits, bx) eq 1 {
+                    firma px: mensura = gx + bx;
+                    firma py: mensura = 81 + gy;
+                    firma sh: mensura = co_sheen(s, px, py, t);
+                    firma k: mensura = (py * 160 + px) * 3;
+                    (*fb)[k] = co_clamp(212 + (sh deorsum 2));
+                    (*fb)[k + 1] = co_clamp(182 + (sh deorsum 2));
+                    (*fb)[k + 2] = co_clamp(124 + (sh deorsum 3));
+                }
+            }
+        }
+    }
+
+    redde 0;
+}
+
+functio co_machina(l: Lector, s: Scriptor) -> u8 {
+    mutabilis r: acies<u8, 17> = [0; 17];
+    si l.lege_octetos(r, 17) ne 17 { redde 1; }
+    si r[0] ne 0x53 { redde 1; }
+    si r[1] ne 0x4F { redde 1; }
+    si r[2] ne 0x4D { redde 1; }
+    si r[3] ne 0x31 { redde 1; }
+    si r[4] ne 1 { redde 1; }
+    firma finis: u16 = l.lege_octeto();
+    si finis ne 256 { redde 1; }
+
+    firma praetermitte: mensura = co_verbum(r, 5) sicut mensura;
+    firma tabulae: mensura = co_verbum(r, 9) sicut mensura;
+    mutabilis semen: u32 = co_verbum(r, 13);
+    si semen eq 0 {
+        semen = 0x9E3779B9;
+    }
+
+    mutabilis fb: acies<u8, 48000> = [0; 48000];
+    mutabilis ex: acies<u8, 32> = [0; 32];
+    mutabilis ey: acies<u8, 32> = [0; 32];
+    mutabilis eph: acies<u8, 32> = [0; 32];
+
+    mutabilis rng: u32 = semen;
+    per i in 0..32 {
+        rng = co_alea(rng);
+        mutabilis rx: mensura = (rng sicut u8) sicut mensura;
+        si rx ge 150 { rx = rx - 150; }
+        ex[i] = (rx + 5) sicut u8;
+        rng = co_alea(rng);
+        mutabilis ry: mensura = (rng sicut u8) sicut mensura;
+        si ry ge 90 { ry = ry - 90; }
+        si ry ge 90 { ry = ry - 90; }
+        ey[i] = (ry + 5) sicut u8;
+        rng = co_alea(rng);
+        eph[i] = rng sicut u8;
+    }
+
+    per f in 0..(praetermitte + tabulae) {
+        si f ge praetermitte {
+            firma st: u8 = co_pinge(fb, f, ex, ey, eph);
+            si s.scribe_octetos(fb, 48000) ne 48000 {
+                redde 2;
+            }
+        }
+        per i in 0..32 {
+            firma step_mask: u8 = (((f + (eph[i] sicut mensura)) sicut u8) sursum 6) deorsum 6;
+            si step_mask eq 0 {
+                mutabilis ny: u8 = 94;
+                si ey[i] gt 5 {
+                    ny = ey[i] - 1;
+                }
+                ey[i] = ny;
+            }
+        }
+    }
+    redde 0;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    redde co_machina(l, s);
+}

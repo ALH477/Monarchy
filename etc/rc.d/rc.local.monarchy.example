@@ -1,0 +1,25 @@
+#!/bin/sh
+# /etc/rc.d/rc.local.monarchy.example -- Monarchy boot-time startup snippet.
+#
+# Slackware runs /etc/rc.d/rc.local at the end of multi-user boot, if the
+# file exists and is executable. Append the lines below to
+# /etc/rc.d/rc.local, then make sure it is executable:
+#
+#   chmod 755 /etc/rc.d/rc.local
+#
+# Install the baseline first:
+#   scripts/monarchy-harden.sh --apply
+#
+# Order matters: kernel settings first, then the firewall.
+
+# Apply Monarchy kernel and network hardening sysctls.
+if [ -x /etc/rc.d/rc.sysctl-monarchy ]; then
+    /etc/rc.d/rc.sysctl-monarchy start
+fi
+
+# Start the Monarchy nftables firewall (owns only table "inet monarchy").
+if [ -x /etc/rc.d/rc.firewall ]; then
+    /etc/rc.d/rc.firewall start
+fi
+
+exit 0
