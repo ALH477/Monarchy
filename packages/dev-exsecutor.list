@@ -22,6 +22,7 @@ exsecutor           # slackbuild (slackbuilds/exsecutor)
 exsecutor-arca      # slackbuild (slackbuilds/exsecutor-arca, tar security judge)
 exsecutor-potestas  # slackbuild (slackbuilds/exsecutor-potestas, capability/path/W^X policy judge)
 monarchy-fwcheck    # slackbuild (tools/monarchy-fwcheck/slackbuild, firewall.conf semantic judge)
+monarchy-handbook   # slackbuild (tools/monarchy-handbook/slackbuild, Exsecutor handbook reader)
 # exsecutor-somnium # slackbuild (optional: 13 upstream SOM1 screensavers)
 # exsecutor-for-linux # slackbuild (optional: Phase K2/K3 kernel module prep)
 

@@ -85,7 +85,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop
 
       - name: Package list audit smoke test
         run: |

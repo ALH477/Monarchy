@@ -92,7 +92,13 @@ Commands: monarchy power [suspend|reboot|poweroff]\nPress Enter to close..."; re
         fi
       done
       if [[ -n "$guide" ]]; then
-        run_in_term "Monarchy Welcome Guide" less "$guide"
+        if command -v monarchy-handbook >/dev/null 2>&1; then
+          run_in_term "Monarchy Welcome Guide" monarchy-handbook "$guide"
+        elif [[ -x "$here/../../tools/monarchy-handbook/build/monarchy-handbook" ]]; then
+          run_in_term "Monarchy Welcome Guide" "$here/../../tools/monarchy-handbook/build/monarchy-handbook" "$guide"
+        else
+          run_in_term "Monarchy Welcome Guide" less "$guide"
+        fi
       else
         run_in_term "Monarchy Welcome Guide" sh -c 'printf "The Monarchy handbook is not installed (expected /usr/share/monarchy/docs/HANDBOOK.md).\nPress Enter to close..."; read -r _'
       fi

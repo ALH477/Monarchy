@@ -18,6 +18,7 @@ Monarchy's own Exsecutor packages also ship SlackBuilds next to their sources:
 - `screensavers/slackbuild/` — `monarchy-screensavers` (`corona`, `imperium`, and `monarchy-screensaver`)
 - `tools/monarchy-confcheck/slackbuild/` — `monarchy-confcheck` (strict `/etc/monarchy/*.conf` validator)
 - `tools/monarchy-fwcheck/slackbuild/` — `monarchy-fwcheck` (pure-Exsecutor semantic judge for `/etc/monarchy/firewall.conf`)
+- `tools/monarchy-handbook/slackbuild/` — `monarchy-handbook` (Exsecutor-based terminal handbook reader with 24-bit heraldic UI)
 
 ## Build order
 

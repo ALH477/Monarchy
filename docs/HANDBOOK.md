@@ -19,10 +19,15 @@ On an installed system this guide lives at
 (**Super+Space**, then **Welcome Guide**) or read it in a terminal:
 
 ```sh
-less /usr/share/monarchy/docs/HANDBOOK.md
+monarchy handbook
 ```
 
-In `less`, use the arrow keys or Space to scroll and press `q` to quit.
+This opens the built-in Exsecutor handbook reader (`monarchy-handbook`)
+with a Table of Contents sidebar (`Tab` / `t`), search (`/`), section
+jumps (`n` / `N`), and keybinding help (`?`). Press `q` to quit. If
+`monarchy-handbook` is not installed yet, it falls back to `less`. You
+can also pipe plain text with `monarchy-handbook --plain` or list
+headings with `monarchy-handbook --toc`.
 
 ## Contents
 

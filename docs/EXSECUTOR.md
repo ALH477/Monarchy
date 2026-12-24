@@ -40,6 +40,12 @@ output (when C11 is built with `-ffp-contract=off -fno-fast-math`):
   metacharacters, duplicate keys, and control/non-ASCII/CR/NUL bytes with
   exact line/column diagnostics. Verified on both C11 and freestanding
   `fasmg` builds.
+- **`tools/monarchy-handbook/`** — Exsecutor-based terminal reader for
+  `docs/HANDBOOK.md` in the Monarchy heraldic palette (24-bit ANSI
+  manuscript borders, TOC sidebar, rubricated initials, search, `--plain`,
+  `--toc`, `--render`). The freestanding `fasmg` core uses only `read`,
+  `write`, and `exit_group`; the emitted C11 backend output is portable
+  (`exsc` runs on x86-64 hosts) and pairs with a minimal POSIX C11 host.
 - **`tools/monarchy-fwcheck/`** — Pure-Exsecutor semantic judge for
   `/etc/monarchy/firewall.conf` enforcing strict `KEY="value"` syntax, the
   closed 7-key allowlist, `yes`/`no` booleans, and `1..65535` port/range

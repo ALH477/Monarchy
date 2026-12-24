@@ -52,6 +52,7 @@ tests/install-path-test.sh               Regression test: setup choices survive 
 LICENSE                                  BSD-2-Clause (third-party components keep their own licenses)
 tools/monarchy-confcheck/                Exsecutor syntax validator for /etc/monarchy/*.conf files
 tools/monarchy-fwcheck/                  Exsecutor semantic judge for /etc/monarchy/firewall.conf
+tools/monarchy-handbook/                 Exsecutor-based handbook reader with 24-bit heraldic TUI
 vm/                                      Plain QEMU/KVM Slackware test harness
 .github/workflows/ci.yml                 Shell syntax, ShellCheck, and smoke tests
 ```

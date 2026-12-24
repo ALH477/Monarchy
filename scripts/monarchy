@@ -127,6 +127,7 @@ Commands:
   app [add <file.AppImage|https://URL>|remove <name>|list|run <name>]
                                             Manage AppImages in ~/Applications
   flatpak [enable|status|disable] [--yes]   Optional Flatpak support (opt-in)
+  handbook [--plain|--toc|--render] [file]  Open the Monarchy Handbook reader
   setup [args...]                           Run first-boot setup wizard
   help                                      Show this help
 EOF
@@ -775,13 +776,14 @@ cmd_exsecutor() {
 
   case "$sub" in
     status)
-      local exsc_bin fasmg_bin arca_bin potestas_bin confcheck_bin fwcheck_bin somnium_bin kmod_path
+      local exsc_bin fasmg_bin arca_bin potestas_bin confcheck_bin fwcheck_bin handbook_bin somnium_bin kmod_path
       exsc_bin="$(command -v exsc 2>/dev/null || printf 'not installed')"
       fasmg_bin="$(command -v fasmg 2>/dev/null || printf 'not installed')"
       arca_bin="$(command -v exsecutor-arca 2>/dev/null || printf 'not installed')"
       potestas_bin="$(command -v exsecutor-potestas-check 2>/dev/null || printf 'not installed')"
       confcheck_bin="$(command -v monarchy-confcheck 2>/dev/null || printf 'not installed')"
       fwcheck_bin="$(command -v monarchy-fwcheck 2>/dev/null || printf 'not installed')"
+      handbook_bin="$(command -v monarchy-handbook 2>/dev/null || printf 'not installed')"
       if [[ -x /usr/libexec/exsecutor-somnium/somnium ]]; then
         somnium_bin="/usr/libexec/exsecutor-somnium/somnium"
       else
@@ -798,6 +800,7 @@ cmd_exsecutor() {
       printf '  Source checkout:      %s (%s)\n' "$exsec_dir" "$( [[ -d "$exsec_dir/compiler/x86_64" ]] && printf 'present' || printf 'not cloned' )"
       printf '  monarchy-confcheck:   %s\n' "$confcheck_bin"
       printf '  monarchy-fwcheck:     %s\n' "$fwcheck_bin"
+      printf '  monarchy-handbook:    %s\n' "$handbook_bin"
       printf '  exsecutor-arca:       %s\n' "$arca_bin"
       printf '  exsecutor-potestas:   %s\n' "$potestas_bin"
       printf '  exsecutor-somnium:    %s\n' "$somnium_bin"
@@ -1343,6 +1346,40 @@ EOF
   esac
 }
 
+cmd_handbook() {
+  local reader="" guide="" cand
+  if command -v monarchy-handbook >/dev/null 2>&1; then
+    reader="$(command -v monarchy-handbook)"
+  elif [[ -x "$REPO_ROOT/tools/monarchy-handbook/build/monarchy-handbook" ]]; then
+    reader="$REPO_ROOT/tools/monarchy-handbook/build/monarchy-handbook"
+  fi
+
+  if [[ -n "$reader" ]]; then
+    if [[ "$#" -gt 0 ]]; then
+      exec "$reader" "$@"
+    fi
+    for cand in /usr/share/monarchy/docs/HANDBOOK.md "$REPO_ROOT/docs/HANDBOOK.md"; do
+      if [[ -r "$cand" ]]; then
+        exec "$reader" "$cand"
+      fi
+    done
+    exec "$reader"
+  fi
+
+  for cand in /usr/share/monarchy/docs/HANDBOOK.md "$REPO_ROOT/docs/HANDBOOK.md"; do
+    if [[ -r "$cand" ]]; then
+      guide="$cand"
+      break
+    fi
+  done
+  [[ -n "$guide" ]] || die "handbook not found (expected /usr/share/monarchy/docs/HANDBOOK.md)"
+  if [[ "${1:-}" == "--plain" || ! -t 1 ]]; then
+    cat "$guide"
+  else
+    exec less "$guide"
+  fi
+}
+
 cmd_setup() {
   local setup="$SCRIPT_DIR/monarchy-setup.sh"
   # Installed by the monarchy-desktop package as /usr/sbin/monarchy-setup.
@@ -1404,6 +1441,7 @@ main() {
     exsecutor)   cmd_exsecutor "$@" ;;
     app)         cmd_app "$@" ;;
     flatpak)     cmd_flatpak "$@" ;;
+    handbook)    cmd_handbook "$@" ;;
     setup)       cmd_setup "$@" ;;
     help|-h|--help) usage ;;
     *)

@@ -86,6 +86,15 @@ Honest status. "Locally verified" means tested on the development box
   yet tried on Slackware: FUSE mounting of AppImages, rofi listing the
   entries, and building the Flatpak chain.
 
+- **Exsecutor handbook reader (`tools/monarchy-handbook/`, `monarchy handbook`):**
+  Markdown parser, TOC extractor, UTF-8 word-wrapping layout engine,
+  search, navigation state machine, and 24-bit ANSI heraldic renderer
+  written in Exsecutor, paired with a portable POSIX C11 host. Verified
+  byte-identical across C11 and freestanding `fasmg` builds (19/19 tests,
+  `syscall-audit.sh` PASS on `read`, `write`, `exit_group` only) and in a
+  live PTY. Wired into `monarchy handbook`, `monarchy-launcher`, and
+  Openbox `menu.xml` with fallback to `less`.
+
 ## Ready for live Slackware VM testing (NixOS laptop)
 
 Follow [vm/README.md](../vm/README.md):

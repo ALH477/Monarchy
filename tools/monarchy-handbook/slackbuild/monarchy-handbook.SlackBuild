@@ -1,0 +1,84 @@
+#!/bin/bash
+# SlackBuild for monarchy-handbook -- Exsecutor-based handbook reader for MonarchyOS.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Builds the portable C11 backend output emitted by exsc (`exsc --emitte c`)
+# linked with src/hospes_handbook.c. On non-x86-64 targets (such as riscv64),
+# pass PREEMITTED_C=/path/to/monarchy-handbook.gen.c to compile without exsc.
+
+cd "$(dirname "$0")" || exit 1
+CWD="$(pwd)"
+
+PRGNAM=monarchy-handbook
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+
+if [ -z "${ARCH:-}" ]; then
+  case "$(uname -m)" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *)    ARCH="$(uname -m)" ;;
+  esac
+fi
+
+if [ ! -d "${TMP:-/tmp/SBo}" ]; then
+  mkdir -p "${TMP:-/tmp/SBo}"
+fi
+
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+if [ "$ARCH" = "i586" ]; then
+  SLKCFLAGS="-O2 -march=i586 -mtune=i686"
+elif [ "$ARCH" = "x86_64" ]; then
+  SLKCFLAGS="-O2 -fPIC"
+else
+  SLKCFLAGS="-O2"
+fi
+
+set -euo pipefail
+
+EXSC="${EXSC:-exsc}"
+HOSPES_TRIPLE="${HOSPES_TRIPLE:-x86_64-linux}"
+PREEMITTED_C="${PREEMITTED_C:-}"
+SRC="$CWD/../src/monarchy-handbook.exsc"
+HOSPES="$CWD/../src/hospes_handbook.c"
+
+[[ -r "$HOSPES" ]] || { printf 'monarchy-handbook.SlackBuild: missing %s\n' "$HOSPES" >&2; exit 1; }
+
+rm -rf "${PKG:?}"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+mkdir -p "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
+
+WORKDIR="$TMP/$PRGNAM-$VERSION"
+rm -rf "${WORKDIR:?}"
+mkdir -p "$WORKDIR"
+
+if [[ -n "$PREEMITTED_C" ]]; then
+  [[ -r "$PREEMITTED_C" ]] || { printf 'monarchy-handbook.SlackBuild: missing PREEMITTED_C %s\n' "$PREEMITTED_C" >&2; exit 1; }
+  cp "$PREEMITTED_C" "$WORKDIR/monarchy-handbook.gen.c"
+else
+  command -v "$EXSC" >/dev/null 2>&1 || {
+    printf 'monarchy-handbook.SlackBuild: exsc not found (set EXSC=/path/to/exsc or PREEMITTED_C=...)\n' >&2
+    exit 1
+  }
+  [[ -r "$SRC" ]] || { printf 'monarchy-handbook.SlackBuild: missing %s\n' "$SRC" >&2; exit 1; }
+  "$EXSC" aedifica --hospes "$HOSPES_TRIPLE" --emitte c "$SRC" -o "$WORKDIR/monarchy-handbook.gen.c"
+fi
+
+# shellcheck disable=SC2086
+gcc -std=c11 $SLKCFLAGS -ffp-contract=off -fno-fast-math \
+  "$WORKDIR/monarchy-handbook.gen.c" "$HOSPES" \
+  -o "$PKG/usr/bin/monarchy-handbook"
+
+install -Dm0644 "$CWD/../README.md" "$PKG/usr/doc/$PRGNAM-$VERSION/README.md"
+install -Dm0644 "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+install -Dm0644 "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+strip --strip-unneeded "$PKG/usr/bin/monarchy-handbook" 2>/dev/null || true
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

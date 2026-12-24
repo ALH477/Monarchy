@@ -1,0 +1,1823 @@
+// tools/monarchy-handbook/src/monarchy-handbook.exsc
+// monarchy-handbook -- pure-Exsecutor handbook reader core for MonarchyOS.
+// SPDX-License-Identifier: BSD-2-Clause
+//
+// Derives only `ambitus` (stdin/stdout) from `Mundus`, so the freestanding
+// x86-64 fasmg build uses only read, write, and exit_group (zero libc).
+// The C11 backend output (`exsc --emitte c`) is portable across architectures
+// (x86-64, riscv64, mips64, etc.) and pairs with src/hospes_handbook.c.
+
+structura HbState {
+    doc: acies<u8, 65536>
+    doc_len: mensura
+    l_off: acies<u32, 2048>
+    l_len: acies<u16, 2048>
+    l_kind: acies<u8, 2048>
+    l_indent: acies<u8, 2048>
+    nlines: mensura
+    t_line: acies<u16, 128>
+    t_off: acies<u32, 128>
+    t_len: acies<u16, 128>
+    t_level: acies<u8, 128>
+    ntoc: mensura
+    cols: mensura
+    rows: mensura
+    body_w: mensura
+    toc_w: mensura
+    scroll: mensura
+    toc_open: u8
+    toc_focus: u8
+    toc_sel: mensura
+    toc_scroll: mensura
+    help_open: u8
+    search_mode: u8
+    search_active: u8
+    query: acies<u8, 64>
+    qlen: mensura
+    match_count: mensura
+    quit: u8
+}
+
+// ============================================================================
+// Low-level UTF-8 & 24-bit ANSI helpers
+// ============================================================================
+
+functio hb_utf8_3(s: Scriptor, b0: u8, b1: u8, b2: u8) -> mensura {
+    mutabilis w: mensura = s.scribe_octeto(b0);
+    w = w + s.scribe_octeto(b1);
+    w = w + s.scribe_octeto(b2);
+    redde w;
+}
+
+functio hb_utf8_2(s: Scriptor, b0: u8, b1: u8) -> mensura {
+    mutabilis w: mensura = s.scribe_octeto(b0);
+    w = w + s.scribe_octeto(b1);
+    redde w;
+}
+
+functio hb_put_cross(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 156, 160); }
+functio hb_put_dot(s: Scriptor) -> mensura { redde hb_utf8_2(s, 194, 183); }
+functio hb_put_sect(s: Scriptor) -> mensura { redde hb_utf8_2(s, 194, 167); }
+functio hb_put_dtl(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 148); }
+functio hb_put_dtr(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 151); }
+functio hb_put_dbl(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 154); }
+functio hb_put_dbr(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 157); }
+functio hb_put_dh(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 144); }
+functio hb_put_dv(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 145); }
+functio hb_put_dml(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 160); }
+functio hb_put_dmr(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 163); }
+functio hb_put_dt(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 164); }
+functio hb_put_db(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 149, 167); }
+functio hb_put_sv(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 148, 130); }
+functio hb_put_sh(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 148, 128); }
+functio hb_put_tri(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 150, 184); }
+functio hb_put_dia(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 151, 134); }
+functio hb_put_bar(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 150, 142); }
+functio hb_put_qbar(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 148, 131); }
+
+functio hb_csi(s: Scriptor, seq: textus) -> mensura {
+    mutabilis w: mensura = s.scribe_octeto(27);
+    w = w + s.scribe(seq);
+    redde w;
+}
+
+functio hb_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + hb_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio hb_num_digits(n: mensura) -> mensura {
+    si n lt 10 { redde 1; }
+    si n lt 100 { redde 2; }
+    si n lt 1000 { redde 3; }
+    si n lt 10000 { redde 4; }
+    redde 5;
+}
+
+functio hb_spaces(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    per i in 0..n {
+        w = w + s.scribe_octeto(32);
+    }
+    redde w;
+}
+
+functio hb_dh_rep(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    per i in 0..n {
+        w = w + hb_put_dh(s);
+    }
+    redde w;
+}
+
+functio hb_sh_rep(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    per i in 0..n {
+        w = w + hb_put_sh(s);
+    }
+    redde w;
+}
+
+functio hb_reset(s: Scriptor) -> mensura { redde hb_csi(s, "[0m"); }
+functio hb_bg_sable(s: Scriptor) -> mensura { redde hb_csi(s, "[48;2;18;17;16m"); }
+functio hb_bg_panel(s: Scriptor) -> mensura { redde hb_csi(s, "[48;2;24;22;20m"); }
+functio hb_bg_hi(s: Scriptor) -> mensura { redde hb_csi(s, "[48;2;33;30;27m"); }
+functio hb_bg_gules(s: Scriptor) -> mensura { redde hb_csi(s, "[48;2;142;36;36m"); }
+functio hb_bg_azure(s: Scriptor) -> mensura { redde hb_csi(s, "[48;2;44;74;112m"); }
+functio hb_fg_or(s: Scriptor) -> mensura { redde hb_csi(s, "[38;2;198;161;74m"); }
+functio hb_fg_or_hi(s: Scriptor) -> mensura { redde hb_csi(s, "[38;2;222;192;115m"); }
+functio hb_fg_gules(s: Scriptor) -> mensura { redde hb_csi(s, "[38;2;142;36;36m"); }
+functio hb_fg_argent(s: Scriptor) -> mensura { redde hb_csi(s, "[38;2;239;233;220m"); }
+functio hb_fg_muted(s: Scriptor) -> mensura { redde hb_csi(s, "[38;2;155;146;131m"); }
+functio hb_fg_azure(s: Scriptor) -> mensura { redde hb_csi(s, "[38;2;107;153;204m"); }
+functio hb_bold(s: Scriptor) -> mensura { redde hb_csi(s, "[1m"); }
+functio hb_italic(s: Scriptor) -> mensura { redde hb_csi(s, "[3m"); }
+functio hb_underline(s: Scriptor) -> mensura { redde hb_csi(s, "[4m"); }
+functio hb_nobold(s: Scriptor) -> mensura { redde hb_csi(s, "[22m"); }
+functio hb_noitalic(s: Scriptor) -> mensura { redde hb_csi(s, "[23m"); }
+functio hb_nounderline(s: Scriptor) -> mensura { redde hb_csi(s, "[24m"); }
+
+functio hb_goto(s: Scriptor, row: mensura, col: mensura) -> mensura {
+    mutabilis w: mensura = s.scribe_octeto(27);
+    w = w + s.scribe("[");
+    w = w + hb_putnum(s, row);
+    w = w + s.scribe(";");
+    w = w + hb_putnum(s, col);
+    w = w + s.scribe("H");
+    redde w;
+}
+
+// ============================================================================
+// Character, UTF-8 & Markdown inline helpers
+// ============================================================================
+
+functio hb_is_cont(c: u8) -> u8 {
+    si c ge 128 {
+        si c le 191 { redde 1; }
+    }
+    redde 0;
+}
+
+functio hb_is_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio hb_is_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio hb_tolower(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde c + 32; } }
+    redde c;
+}
+
+functio hb_emit_cp(s: Scriptor, st: &mutabilis HbState, p: mensura, end: mensura) -> mensura {
+    si p ge end { redde p; }
+    firma w0 = s.scribe_octeto((*st).doc[p]);
+    mutabilis q: mensura = p + 1;
+    dum q lt end terminus 8 {
+        si hb_is_cont((*st).doc[q]) eq 1 {
+            firma w1 = s.scribe_octeto((*st).doc[q]);
+            q = q + 1;
+        } aliter {
+            redde q;
+        }
+    }
+    redde q;
+}
+
+functio hb_next_cp(st: &mutabilis HbState, p: mensura, end: mensura) -> mensura {
+    si p ge end { redde p; }
+    mutabilis q: mensura = p + 1;
+    dum q lt end terminus 8 {
+        si hb_is_cont((*st).doc[q]) eq 1 { q = q + 1; }
+        aliter { redde q; }
+    }
+    redde q;
+}
+
+// Find "]" of [label](url) starting at p ("["). Returns index of "]" or 0.
+functio hb_find_link(st: &mutabilis HbState, p: mensura, end: mensura) -> mensura {
+    si p ge end { redde 0; }
+    si (*st).doc[p] ne 91 { redde 0; }
+    mutabilis q: mensura = p + 1;
+    mutabilis cb: mensura = 0;
+    dum q lt end terminus 512 {
+        si (*st).doc[q] eq 93 {
+            cb = q;
+            q = end;
+        } aliter {
+            q = q + 1;
+        }
+    }
+    si cb eq 0 { redde 0; }
+    si cb + 1 ge end { redde 0; }
+    si (*st).doc[cb + 1] ne 40 { redde 0; }
+    mutabilis r: mensura = cb + 2;
+    dum r lt end terminus 512 {
+        si (*st).doc[r] eq 41 { redde cb; }
+        r = r + 1;
+    }
+    redde 0;
+}
+
+functio hb_link_after(st: &mutabilis HbState, cb: mensura, end: mensura) -> mensura {
+    mutabilis r: mensura = cb + 2;
+    dum r lt end terminus 512 {
+        si (*st).doc[r] eq 41 { redde r + 1; }
+        r = r + 1;
+    }
+    redde end;
+}
+
+functio hb_vis_len(st: &mutabilis HbState, a: mensura, b: mensura, raw: u8) -> mensura {
+    mutabilis cols: mensura = 0;
+    mutabilis p: mensura = a;
+    mutabilis in_code: u8 = 0;
+    dum p lt b terminus 4096 {
+        firma c: u8 = (*st).doc[p];
+        si raw eq 1 {
+            si hb_is_cont(c) eq 0 { cols = cols + 1; }
+            p = p + 1;
+        } aliter {
+            si c eq 96 {
+                si in_code eq 0 { in_code = 1; } aliter { in_code = 0; }
+                p = p + 1;
+            } aliter {
+                si in_code eq 1 {
+                    si hb_is_cont(c) eq 0 { cols = cols + 1; }
+                    p = p + 1;
+                } aliter {
+                    mutabilis handled: u8 = 0;
+                    si c eq 42 {
+                        si p + 1 lt b {
+                            si (*st).doc[p + 1] eq 42 {
+                                p = p + 2;
+                                handled = 1;
+                            }
+                        }
+                        si handled eq 0 {
+                            p = p + 1;
+                            handled = 1;
+                        }
+                    }
+                    si handled eq 0 {
+                        si c eq 91 {
+                            firma cb: mensura = hb_find_link(st, p, b);
+                            si cb gt p {
+                                mutabilis k: mensura = p + 1;
+                                dum k lt cb terminus 512 {
+                                    si hb_is_cont((*st).doc[k]) eq 0 { cols = cols + 1; }
+                                    k = k + 1;
+                                }
+                                p = hb_link_after(st, cb, b);
+                                handled = 1;
+                            }
+                        }
+                    }
+                    si handled eq 0 {
+                        si hb_is_cont(c) eq 0 { cols = cols + 1; }
+                        p = p + 1;
+                    }
+                }
+            }
+        }
+    }
+    redde cols;
+}
+
+// ============================================================================
+// Search helpers (case-insensitive substring match against doc[a..b))
+// ============================================================================
+
+functio hb_match_at(st: &mutabilis HbState, p: mensura, end: mensura) -> u8 {
+    firma ql: mensura = (*st).qlen;
+    si ql eq 0 { redde 0; }
+    si p + ql gt end { redde 0; }
+    per i in 0..ql {
+        si hb_tolower((*st).doc[p + i]) ne hb_tolower((*st).query[i]) {
+            redde 0;
+        }
+    }
+    redde 1;
+}
+
+functio hb_line_has_match(st: &mutabilis HbState, idx: mensura) -> u8 {
+    si (*st).search_active eq 0 { redde 0; }
+    si (*st).qlen eq 0 { redde 0; }
+    firma a: mensura = (*st).l_off[idx] sicut mensura;
+    firma b: mensura = a + ((*st).l_len[idx] sicut mensura);
+    mutabilis p: mensura = a;
+    dum p lt b terminus 2048 {
+        si hb_match_at(st, p, b) eq 1 { redde 1; }
+        p = p + 1;
+    }
+    redde 0;
+}
+
+functio hb_recount_matches(st: &mutabilis HbState) -> mensura {
+    mutabilis cnt: mensura = 0;
+    si (*st).search_active eq 1 {
+        si (*st).qlen gt 0 {
+            firma n: mensura = (*st).nlines;
+            per i in 0..n {
+                si hb_line_has_match(st, i) eq 1 { cnt = cnt + 1; }
+            }
+        }
+    }
+    (*st).match_count = cnt;
+    redde cnt;
+}
+
+// Find next (dir=1) or previous (dir=0) matching line from `from`.
+// Returns nlines if no match exists.
+functio hb_find_match(st: &mutabilis HbState, from: mensura, dir: u8) -> mensura {
+    firma n: mensura = (*st).nlines;
+    si n eq 0 { redde 0; }
+    si (*st).qlen eq 0 { redde n; }
+    per step in 1..n + 1 {
+        mutabilis idx: mensura = 0;
+        si dir eq 1 {
+            idx = (from + step) residuum n;
+        } aliter {
+            idx = (from + n - (step residuum n)) residuum n;
+        }
+        si hb_line_has_match(st, idx) eq 1 { redde idx; }
+    }
+    redde n;
+}
+
+// ============================================================================
+// Markdown Parser & Word-Wrapping Layout Engine
+// ============================================================================
+
+functio hb_push_line(st: &mutabilis HbState, off: mensura, len: mensura, kind: u8, indent: u8) -> u8 {
+    si (*st).nlines ge 2048 { redde 0; }
+    firma idx: mensura = (*st).nlines;
+    (*st).l_off[idx] = off sicut u32;
+    (*st).l_len[idx] = len sicut u16;
+    (*st).l_kind[idx] = kind;
+    (*st).l_indent[idx] = indent;
+    (*st).nlines = idx + 1;
+    redde 1;
+}
+
+functio hb_push_toc(st: &mutabilis HbState, line_idx: mensura, off: mensura, len: mensura, level: u8) -> u8 {
+    si (*st).ntoc ge 128 { redde 0; }
+    firma idx: mensura = (*st).ntoc;
+    (*st).t_line[idx] = line_idx sicut u16;
+    (*st).t_off[idx] = off sicut u32;
+    (*st).t_len[idx] = len sicut u16;
+    (*st).t_level[idx] = level;
+    (*st).ntoc = idx + 1;
+    redde 1;
+}
+
+// Wrap doc[a..b) into visual lines. kinds = [first_kind, cont_kind, first_indent, cont_indent].
+functio hb_wrap_span(st: &mutabilis HbState, a: mensura, b: mensura, kinds: acies<u8, 4>, maxw: mensura) -> u8 {
+    mutabilis pos: mensura = a;
+    mutabilis first: u8 = 1;
+    mutabilis eff_max: mensura = maxw;
+    si eff_max lt 16 { eff_max = 16; }
+
+    dum pos lt b terminus 256 {
+        si first eq 0 {
+            mutabilis trimming: u8 = 1;
+            dum trimming eq 1 terminus 256 {
+                si pos ge b { trimming = 0; }
+                aliter {
+                    si (*st).doc[pos] eq 32 { pos = pos + 1; }
+                    aliter { trimming = 0; }
+                }
+            }
+        }
+        si pos ge b { redde 1; }
+
+        mutabilis ind: u8 = kinds[2];
+        mutabilis knd: u8 = kinds[0];
+        si first eq 0 {
+            ind = kinds[3];
+            knd = kinds[1];
+        }
+        mutabilis avail: mensura = eff_max;
+        si avail gt (ind sicut mensura) + 8 {
+            avail = eff_max - (ind sicut mensura);
+        }
+
+        si hb_vis_len(st, pos, b, 0) le avail {
+            redde hb_push_line(st, pos, b - pos, knd, ind);
+        }
+
+        mutabilis p: mensura = pos;
+        mutabilis last_sp: mensura = 0;
+        mutabilis hard_end: mensura = pos;
+        mutabilis vcols: mensura = 0;
+        mutabilis in_code: u8 = 0;
+        mutabilis scanning: u8 = 1;
+
+        dum scanning eq 1 terminus 4096 {
+            si p ge b {
+                scanning = 0;
+            } aliter {
+                firma c: u8 = (*st).doc[p];
+                mutabilis step_p: mensura = p + 1;
+                mutabilis step_v: mensura = 0;
+                mutabilis is_sp: u8 = 0;
+
+                si c eq 96 {
+                    si in_code eq 0 { in_code = 1; } aliter { in_code = 0; }
+                } aliter {
+                    si in_code eq 1 {
+                        si hb_is_cont(c) eq 0 { step_v = 1; }
+                        si c eq 32 { is_sp = 1; }
+                    } aliter {
+                        si c eq 42 {
+                            si p + 1 lt b {
+                                si (*st).doc[p + 1] eq 42 { step_p = p + 2; }
+                            }
+                        } aliter {
+                            si c eq 91 {
+                                firma cb: mensura = hb_find_link(st, p, b);
+                                si cb gt p {
+                                    mutabilis lk: mensura = p + 1;
+                                    dum lk lt cb terminus 512 {
+                                        si hb_is_cont((*st).doc[lk]) eq 0 { step_v = step_v + 1; }
+                                        lk = lk + 1;
+                                    }
+                                    step_p = hb_link_after(st, cb, b);
+                                } aliter {
+                                    step_v = 1;
+                                }
+                            } aliter {
+                                si hb_is_cont(c) eq 0 { step_v = 1; }
+                                si c eq 32 { is_sp = 1; }
+                            }
+                        }
+                    }
+                }
+
+                si vcols + step_v gt avail {
+                    scanning = 0;
+                } aliter {
+                    si is_sp eq 1 {
+                        si in_code eq 0 { last_sp = p; }
+                    }
+                    vcols = vcols + step_v;
+                    p = step_p;
+                    hard_end = p;
+                }
+            }
+        }
+
+        mutabilis cut: mensura = hard_end;
+        si last_sp gt pos { cut = last_sp; }
+        si cut le pos { cut = hb_next_cp(st, pos, b); }
+        firma ok = hb_push_line(st, pos, cut - pos, knd, ind);
+        si ok eq 0 { redde 0; }
+        pos = cut;
+        si pos lt b {
+            si (*st).doc[pos] eq 32 { pos = pos + 1; }
+        }
+        first = 0;
+    }
+    redde 1;
+}
+
+functio hb_is_table_sep(st: &mutabilis HbState, a: mensura, b: mensura) -> u8 {
+    mutabilis dashes: mensura = 0;
+    mutabilis p: mensura = a;
+    dum p lt b terminus 512 {
+        firma c: u8 = (*st).doc[p];
+        si c eq 45 { dashes = dashes + 1; }
+        aliter {
+            si c ne 124 {
+                si c ne 32 {
+                    si c ne 58 { redde 0; }
+                }
+            }
+        }
+        p = p + 1;
+    }
+    si dashes ge 3 { redde 1; }
+    redde 0;
+}
+
+functio hb_num_list(st: &mutabilis HbState, a: mensura, b: mensura) -> mensura {
+    mutabilis p: mensura = a;
+    mutabilis digits: mensura = 0;
+    dum p lt b terminus 8 {
+        si hb_is_digit((*st).doc[p]) eq 1 {
+            digits = digits + 1;
+            p = p + 1;
+        } aliter {
+            si digits gt 0 {
+                si (*st).doc[p] eq 46 {
+                    si p + 1 lt b {
+                        si (*st).doc[p + 1] eq 32 { redde p + 2; }
+                    }
+                }
+            }
+            redde 0;
+        }
+    }
+    redde 0;
+}
+
+functio hb_compute_pane_widths(st: &mutabilis HbState) -> u8 {
+    firma c: mensura = (*st).cols;
+    si (*st).toc_open eq 1 {
+        si c ge 72 {
+            mutabilis tw: mensura = 28;
+            si c lt 88 { tw = 24; }
+            (*st).toc_w = tw;
+            (*st).body_w = c - 3 - tw;
+        } aliter {
+            (*st).toc_w = c - 2;
+            (*st).body_w = c - 2;
+        }
+    } aliter {
+        (*st).toc_w = 0;
+        (*st).body_w = c - 2;
+    }
+    redde 1;
+}
+
+functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
+    (*st).nlines = 0;
+    (*st).ntoc = 0;
+
+    firma n: mensura = (*st).doc_len;
+    mutabilis pos: mensura = 0;
+    mutabilis in_fence: u8 = 0;
+    mutabilis want_rubric: u8 = 0;
+    mutabilis last_blank: u8 = 1;
+    mutabilis wrap_w: mensura = wrap_w_in;
+    si wrap_w lt 20 { wrap_w = 20; }
+    mutabilis kinds: acies<u8, 4> = [0; 4];
+
+    dum pos lt n terminus 4096 {
+        mutabilis eol: mensura = pos;
+        mutabilis f_nl: u8 = 1;
+        dum f_nl eq 1 terminus 4096 {
+            si eol ge n { f_nl = 0; }
+            aliter {
+                si (*st).doc[eol] eq 10 { f_nl = 0; }
+                aliter { eol = eol + 1; }
+            }
+        }
+        mutabilis lend: mensura = eol;
+        si lend gt pos {
+            si (*st).doc[lend - 1] eq 13 { lend = lend - 1; }
+        }
+        mutabilis next_pos: mensura = eol;
+        si eol lt n { next_pos = eol + 1; }
+
+        mutabilis is_fence: u8 = 0;
+        si lend - pos ge 3 {
+            si (*st).doc[pos] eq 96 {
+                si (*st).doc[pos + 1] eq 96 {
+                    si (*st).doc[pos + 2] eq 96 { is_fence = 1; }
+                }
+            }
+        }
+
+        si is_fence eq 1 {
+            si in_fence eq 0 { in_fence = 1; } aliter { in_fence = 0; }
+            last_blank = 0;
+            pos = next_pos;
+        } aliter {
+            si in_fence eq 1 {
+                firma ok = hb_push_line(st, pos, lend - pos, 9, 2);
+                last_blank = 0;
+                pos = next_pos;
+            } aliter {
+                mutabilis p: mensura = pos;
+                mutabilis lead: mensura = 0;
+                mutabilis skip_sp: u8 = 1;
+                dum skip_sp eq 1 terminus 64 {
+                    si p ge lend { skip_sp = 0; }
+                    aliter {
+                        si (*st).doc[p] eq 32 {
+                            p = p + 1;
+                            lead = lead + 1;
+                        } aliter {
+                            skip_sp = 0;
+                        }
+                    }
+                }
+
+                si p ge lend {
+                    si last_blank eq 0 {
+                        firma ok = hb_push_line(st, pos, 0, 0, 0);
+                        last_blank = 1;
+                    }
+                } aliter {
+                    last_blank = 0;
+                    firma c0: u8 = (*st).doc[p];
+                    mutabilis handled: u8 = 0;
+
+                    // Headings: #, ##, ###
+                    si c0 eq 35 {
+                        mutabilis lvl: u8 = 0;
+                        mutabilis hp: mensura = p;
+                        dum hp lt lend terminus 6 {
+                            si (*st).doc[hp] eq 35 {
+                                lvl = lvl + 1;
+                                hp = hp + 1;
+                            } aliter {
+                                hp = lend;
+                            }
+                        }
+                        si lvl ge 1 {
+                            si lvl le 3 {
+                                mutabilis tstart: mensura = p + (lvl sicut mensura);
+                                si tstart lt lend {
+                                    si (*st).doc[tstart] eq 32 {
+                                        tstart = tstart + 1;
+                                        firma hline: mensura = (*st).nlines;
+                                        firma ok1 = hb_push_toc(st, hline, tstart, lend - tstart, lvl);
+                                        kinds[0] = lvl;
+                                        kinds[1] = lvl;
+                                        kinds[2] = 0;
+                                        kinds[3] = 2;
+                                        firma ok2 = hb_wrap_span(st, tstart, lend, kinds, wrap_w);
+                                        si lvl le 2 { want_rubric = 1; }
+                                        aliter { want_rubric = 0; }
+                                        handled = 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Table separator / horizontal rule
+                    si handled eq 0 {
+                        si hb_is_table_sep(st, p, lend) eq 1 {
+                            firma ok = hb_push_line(st, p, lend - p, 12, 0);
+                            handled = 1;
+                        }
+                    }
+
+                    // Pipe table row
+                    si handled eq 0 {
+                        si c0 eq 124 {
+                            firma ok = hb_push_line(st, p, lend - p, 11, 0);
+                            handled = 1;
+                        }
+                    }
+
+                    // Blockquote (> ...)
+                    si handled eq 0 {
+                        si c0 eq 62 {
+                            mutabilis qstart: mensura = p + 1;
+                            si qstart lt lend {
+                                si (*st).doc[qstart] eq 32 { qstart = qstart + 1; }
+                            }
+                            kinds[0] = 10;
+                            kinds[1] = 10;
+                            kinds[2] = 2;
+                            kinds[3] = 2;
+                            firma ok = hb_wrap_span(st, qstart, lend, kinds, wrap_w);
+                            want_rubric = 0;
+                            handled = 1;
+                        }
+                    }
+
+                    // Bullet list (- or * followed by space)
+                    si handled eq 0 {
+                        mutabilis is_bul: u8 = 0;
+                        si c0 eq 45 { is_bul = 1; }
+                        si c0 eq 42 { is_bul = 1; }
+                        si is_bul eq 1 {
+                            si p + 1 lt lend {
+                                si (*st).doc[p + 1] eq 32 {
+                                    mutabilis bi: u8 = 2;
+                                    si lead ge 2 { bi = 4; }
+                                    kinds[0] = 6;
+                                    kinds[1] = 7;
+                                    kinds[2] = bi;
+                                    kinds[3] = bi + 2;
+                                    firma ok = hb_wrap_span(st, p + 2, lend, kinds, wrap_w);
+                                    want_rubric = 0;
+                                    handled = 1;
+                                }
+                            }
+                        }
+                    }
+
+                    // Numbered list (1. ...)
+                    si handled eq 0 {
+                        firma nstart: mensura = hb_num_list(st, p, lend);
+                        si nstart gt p {
+                            kinds[0] = 8;
+                            kinds[1] = 7;
+                            kinds[2] = 2;
+                            kinds[3] = 5;
+                            firma ok = hb_wrap_span(st, p, lend, kinds, wrap_w);
+                            want_rubric = 0;
+                            handled = 1;
+                        }
+                    }
+
+                    // Regular paragraph (rubricated first line after H1/H2)
+                    si handled eq 0 {
+                        mutabilis pk: u8 = 4;
+                        si want_rubric eq 1 {
+                            si hb_is_alpha((*st).doc[p]) eq 1 {
+                                pk = 5;
+                            }
+                            want_rubric = 0;
+                        }
+                        kinds[0] = pk;
+                        kinds[1] = 4;
+                        kinds[2] = 0;
+                        kinds[3] = 0;
+                        firma ok = hb_wrap_span(st, p, lend, kinds, wrap_w);
+                    }
+                }
+                pos = next_pos;
+            }
+        }
+    }
+    firma mc = hb_recount_matches(st);
+    redde 1;
+}
+
+// ============================================================================
+// Plain-text & TOC renderers (--plain, --toc)
+// ============================================================================
+
+functio hb_emit_plain_inline(s: Scriptor, st: &mutabilis HbState, a: mensura, b: mensura, raw: u8) -> mensura {
+    mutabilis w: mensura = 0;
+    mutabilis p: mensura = a;
+    mutabilis in_code: u8 = 0;
+    dum p lt b terminus 4096 {
+        firma c: u8 = (*st).doc[p];
+        si raw eq 1 {
+            w = w + s.scribe_octeto(c);
+            p = p + 1;
+        } aliter {
+            si c eq 96 {
+                si in_code eq 0 { in_code = 1; } aliter { in_code = 0; }
+                p = p + 1;
+            } aliter {
+                si in_code eq 1 {
+                    w = w + s.scribe_octeto(c);
+                    p = p + 1;
+                } aliter {
+                    mutabilis handled: u8 = 0;
+                    si c eq 42 {
+                        si p + 1 lt b {
+                            si (*st).doc[p + 1] eq 42 {
+                                p = p + 2;
+                                handled = 1;
+                            }
+                        }
+                        si handled eq 0 {
+                            p = p + 1;
+                            handled = 1;
+                        }
+                    }
+                    si handled eq 0 {
+                        si c eq 91 {
+                            firma cb: mensura = hb_find_link(st, p, b);
+                            si cb gt p {
+                                mutabilis k: mensura = p + 1;
+                                dum k lt cb terminus 512 {
+                                    w = w + s.scribe_octeto((*st).doc[k]);
+                                    k = k + 1;
+                                }
+                                p = hb_link_after(st, cb, b);
+                                handled = 1;
+                            }
+                        }
+                    }
+                    si handled eq 0 {
+                        w = w + s.scribe_octeto(c);
+                        p = p + 1;
+                    }
+                }
+            }
+        }
+    }
+    redde w;
+}
+
+functio hb_render_plain(s: Scriptor, st: &mutabilis HbState) -> mensura {
+    mutabilis w: mensura = 0;
+    firma n: mensura = (*st).nlines;
+    per i in 0..n {
+        firma a: mensura = (*st).l_off[i] sicut mensura;
+        firma b: mensura = a + ((*st).l_len[i] sicut mensura);
+        firma k: u8 = (*st).l_kind[i];
+        firma ind: mensura = (*st).l_indent[i] sicut mensura;
+
+        si k eq 0 {
+            w = w + s.scribe_octeto(10);
+        } aliter {
+            si k eq 1 {
+                w = w + hb_emit_plain_inline(s, st, a, b, 0);
+                w = w + s.scribe_octeto(10);
+                firma vl: mensura = hb_vis_len(st, a, b, 0);
+                per j in 0..vl { w = w + s.scribe_octeto(61); }
+                w = w + s.scribe_octeto(10);
+            } aliter {
+                si k eq 2 {
+                    w = w + hb_emit_plain_inline(s, st, a, b, 0);
+                    w = w + s.scribe_octeto(10);
+                    firma vl: mensura = hb_vis_len(st, a, b, 0);
+                    per j in 0..vl { w = w + s.scribe_octeto(45); }
+                    w = w + s.scribe_octeto(10);
+                } aliter {
+                    si k eq 3 {
+                        w = w + s.scribe("### ");
+                        w = w + hb_emit_plain_inline(s, st, a, b, 0);
+                        w = w + s.scribe_octeto(10);
+                    } aliter {
+                        si k eq 6 {
+                            w = w + hb_spaces(s, ind);
+                            w = w + s.scribe("- ");
+                            w = w + hb_emit_plain_inline(s, st, a, b, 0);
+                            w = w + s.scribe_octeto(10);
+                        } aliter {
+                            si k eq 9 {
+                                w = w + s.scribe("    ");
+                                w = w + hb_emit_plain_inline(s, st, a, b, 1);
+                                w = w + s.scribe_octeto(10);
+                            } aliter {
+                                si k eq 10 {
+                                    w = w + s.scribe("  | ");
+                                    w = w + hb_emit_plain_inline(s, st, a, b, 0);
+                                    w = w + s.scribe_octeto(10);
+                                } aliter {
+                                    si k eq 12 {
+                                        per j in 0..40 { w = w + s.scribe_octeto(45); }
+                                        w = w + s.scribe_octeto(10);
+                                    } aliter {
+                                        w = w + hb_spaces(s, ind);
+                                        w = w + hb_emit_plain_inline(s, st, a, b, 0);
+                                        w = w + s.scribe_octeto(10);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    redde w;
+}
+
+functio hb_render_toc(s: Scriptor, st: &mutabilis HbState) -> mensura {
+    mutabilis w: mensura = 0;
+    firma n: mensura = (*st).ntoc;
+    per i in 0..n {
+        firma lvl: u8 = (*st).t_level[i];
+        firma a: mensura = (*st).t_off[i] sicut mensura;
+        firma b: mensura = a + ((*st).t_len[i] sicut mensura);
+        firma ln: mensura = ((*st).t_line[i] sicut mensura) + 1;
+        si lvl eq 2 { w = w + s.scribe("  "); }
+        si lvl eq 3 { w = w + s.scribe("    "); }
+        w = w + hb_emit_plain_inline(s, st, a, b, 0);
+        w = w + s.scribe("  (L");
+        w = w + hb_putnum(s, ln);
+        w = w + s.scribe(")");
+        w = w + s.scribe_octeto(10);
+    }
+    redde w;
+}
+
+// ============================================================================
+// 24-bit ANSI Heraldic TUI Renderer
+// ============================================================================
+
+// Find TOC index corresponding to current scroll position.
+functio hb_cur_section(st: &mutabilis HbState) -> mensura {
+    firma nt: mensura = (*st).ntoc;
+    si nt eq 0 { redde 0; }
+    mutabilis cur: mensura = 0;
+    per i in 0..nt {
+        si ((*st).t_line[i] sicut mensura) le (*st).scroll + 1 {
+            cur = i;
+        }
+    }
+    redde cur;
+}
+
+// Emit clipped plain text from doc[a..b) up to maxc visible columns.
+// Returns number of visible columns emitted.
+functio hb_emit_clipped(s: Scriptor, st: &mutabilis HbState, a: mensura, b: mensura, maxc: mensura) -> mensura {
+    mutabilis p: mensura = a;
+    mutabilis cols: mensura = 0;
+    dum p lt b terminus 512 {
+        si cols ge maxc { redde cols; }
+        firma c: u8 = (*st).doc[p];
+        si c eq 96 { p = p + 1; }
+        aliter {
+            si c eq 42 { p = p + 1; }
+            aliter {
+                p = hb_emit_cp(s, st, p, b);
+                cols = cols + 1;
+            }
+        }
+    }
+    redde cols;
+}
+
+// Emit styled Markdown inline text from doc[a..b), capped at maxc visible columns.
+// style_mode: 0=body, 1=heading(bold or_hi), 2=code(raw), 3=rubricated(first char gules), 4=quote(italic)
+// Returns visible columns emitted.
+functio hb_emit_styled(s: Scriptor, st: &mutabilis HbState, a: mensura, b: mensura, maxc: mensura, style_mode: u8) -> mensura {
+    mutabilis p: mensura = a;
+    mutabilis cols: mensura = 0;
+    mutabilis in_bold: u8 = 0;
+    mutabilis in_em: u8 = 0;
+    mutabilis in_code: u8 = 0;
+    mutabilis rubric_done: u8 = 0;
+    mutabilis match_rem: mensura = 0;
+
+    si style_mode eq 1 { firma _1 = hb_bold(s) + hb_fg_or_hi(s); }
+    si style_mode eq 2 { firma _2 = hb_fg_or_hi(s); }
+    si style_mode eq 4 { firma _4 = hb_italic(s) + hb_fg_argent(s); }
+
+    dum p lt b terminus 2048 {
+        si cols ge maxc { redde cols; }
+
+        // Check search match start
+        si match_rem eq 0 {
+            si (*st).search_active eq 1 {
+                si hb_match_at(st, p, b) eq 1 {
+                    match_rem = (*st).qlen;
+                    firma _m = hb_bg_gules(s) + hb_fg_argent(s) + hb_bold(s);
+                }
+            }
+        }
+
+        firma c: u8 = (*st).doc[p];
+
+        si style_mode eq 2 {
+            p = hb_emit_cp(s, st, p, b);
+            cols = cols + 1;
+            si match_rem gt 0 {
+                match_rem = match_rem - 1;
+                si match_rem eq 0 { firma _mr = hb_bg_panel(s) + hb_nobold(s) + hb_fg_or_hi(s); }
+            }
+        } aliter {
+            // Rubricated initial on very first character when style_mode == 3
+            mutabilis did_rubric: u8 = 0;
+            si style_mode eq 3 {
+                si rubric_done eq 0 {
+                    rubric_done = 1;
+                    firma _r1 = hb_bg_gules(s) + hb_fg_argent(s) + hb_bold(s);
+                    p = hb_emit_cp(s, st, p, b);
+                    firma _r2 = hb_bg_sable(s) + hb_nobold(s) + hb_fg_argent(s);
+                    cols = cols + 1;
+                    did_rubric = 1;
+                }
+            }
+
+            si did_rubric eq 0 {
+                si c eq 96 {
+                    si in_code eq 0 {
+                        in_code = 1;
+                        si match_rem eq 0 { firma _c1 = hb_bg_hi(s) + hb_fg_or_hi(s); }
+                    } aliter {
+                        in_code = 0;
+                        si match_rem eq 0 {
+                            firma _c2 = hb_bg_sable(s);
+                            si style_mode eq 1 { firma _c3 = hb_fg_or_hi(s); }
+                            aliter { firma _c4 = hb_fg_argent(s); }
+                        }
+                    }
+                    p = p + 1;
+                } aliter {
+                    si in_code eq 1 {
+                        p = hb_emit_cp(s, st, p, b);
+                        cols = cols + 1;
+                    } aliter {
+                        mutabilis handled: u8 = 0;
+                        si c eq 42 {
+                            si p + 1 lt b {
+                                si (*st).doc[p + 1] eq 42 {
+                                    si in_bold eq 0 {
+                                        in_bold = 1;
+                                        si match_rem eq 0 { firma _b1 = hb_bold(s) + hb_fg_or_hi(s); }
+                                    } aliter {
+                                        in_bold = 0;
+                                        si match_rem eq 0 {
+                                            si style_mode eq 1 { firma _b2 = hb_fg_or_hi(s); }
+                                            aliter { firma _b3 = hb_nobold(s) + hb_fg_argent(s); }
+                                        }
+                                    }
+                                    p = p + 2;
+                                    handled = 1;
+                                }
+                            }
+                            si handled eq 0 {
+                                si in_em eq 0 {
+                                    in_em = 1;
+                                    firma _e1 = hb_italic(s);
+                                } aliter {
+                                    in_em = 0;
+                                    firma _e2 = hb_noitalic(s);
+                                }
+                                p = p + 1;
+                                handled = 1;
+                            }
+                        }
+
+                        si handled eq 0 {
+                            si c eq 91 {
+                                firma cb: mensura = hb_find_link(st, p, b);
+                                si cb gt p {
+                                    si match_rem eq 0 { firma _l1 = hb_fg_azure(s) + hb_underline(s); }
+                                    mutabilis lk: mensura = p + 1;
+                                    dum lk lt cb terminus 512 {
+                                        si cols lt maxc {
+                                            lk = hb_emit_cp(s, st, lk, cb);
+                                            cols = cols + 1;
+                                        } aliter {
+                                            lk = cb;
+                                        }
+                                    }
+                                    si match_rem eq 0 {
+                                        firma _l2 = hb_nounderline(s);
+                                        si style_mode eq 1 { firma _l3 = hb_fg_or_hi(s); }
+                                        aliter { firma _l4 = hb_fg_argent(s); }
+                                    }
+                                    p = hb_link_after(st, cb, b);
+                                    handled = 1;
+                                }
+                            }
+                        }
+
+                        si handled eq 0 {
+                            p = hb_emit_cp(s, st, p, b);
+                            cols = cols + 1;
+                        }
+                    }
+                }
+                si match_rem gt 0 {
+                    match_rem = match_rem - 1;
+                    si match_rem eq 0 {
+                        firma _mr2 = hb_bg_sable(s) + hb_nobold(s);
+                        si style_mode eq 1 { firma _mr3 = hb_bold(s) + hb_fg_or_hi(s); }
+                        aliter {
+                            si in_bold eq 1 { firma _mr4 = hb_bold(s) + hb_fg_or_hi(s); }
+                            aliter { firma _mr5 = hb_fg_argent(s); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    firma _end = hb_nobold(s) + hb_noitalic(s) + hb_nounderline(s);
+    redde cols;
+}
+
+// Render one row of the TOC pane (width = toc_w). row_idx = 0 is header.
+functio hb_draw_toc_row(s: Scriptor, st: &mutabilis HbState, row_idx: mensura) -> mensura {
+    firma tw: mensura = (*st).toc_w;
+    si row_idx eq 0 {
+        firma _0 = hb_bg_panel(s);
+        mutabilis used: mensura = 0;
+        si (*st).toc_focus eq 1 {
+            firma _f = hb_fg_gules(s) + hb_bold(s);
+            firma _f2 = s.scribe(" ") + hb_put_dia(s) + s.scribe(" ") + hb_fg_or_hi(s) + s.scribe("CONTENTS");
+            used = 11;
+        } aliter {
+            firma _u = hb_fg_or_hi(s) + hb_bold(s);
+            firma _u2 = s.scribe(" ") + hb_put_cross(s) + s.scribe(" CONTENTS");
+            used = 11;
+        }
+        firma _nb = hb_nobold(s);
+        si tw gt used { firma _sp = hb_spaces(s, tw - used); }
+        redde 1;
+    }
+
+    firma tidx: mensura = (*st).toc_scroll + row_idx - 1;
+    si tidx ge (*st).ntoc {
+        firma _e = hb_bg_sable(s) + hb_spaces(s, tw);
+        redde 1;
+    }
+
+    firma cur_sec: mensura = hb_cur_section(st);
+    mutabilis is_hi: u8 = 0;
+    si (*st).toc_focus eq 1 {
+        si tidx eq (*st).toc_sel { is_hi = 1; }
+    } aliter {
+        si tidx eq cur_sec { is_hi = 1; }
+    }
+
+    si is_hi eq 1 {
+        firma _h = hb_bg_hi(s) + hb_fg_or_hi(s) + hb_bold(s);
+    } aliter {
+        firma _n = hb_bg_sable(s) + hb_fg_muted(s);
+    }
+
+    mutabilis used: mensura = 0;
+    si is_hi eq 1 {
+        firma _p = s.scribe(" ") + hb_put_tri(s) + s.scribe(" ");
+        used = 3;
+    } aliter {
+        firma _p = s.scribe("   ");
+        used = 3;
+    }
+
+    firma lvl: u8 = (*st).t_level[tidx];
+    si lvl eq 3 {
+        firma _i3 = s.scribe("  ");
+        used = used + 2;
+    }
+
+    mutabilis avail: mensura = 1;
+    si tw gt used + 1 { avail = tw - used - 1; }
+    firma a: mensura = (*st).t_off[tidx] sicut mensura;
+    firma b: mensura = a + ((*st).t_len[tidx] sicut mensura);
+    firma emitted: mensura = hb_emit_clipped(s, st, a, b, avail);
+    used = used + emitted;
+    si tw gt used { firma _pad = hb_spaces(s, tw - used); }
+    firma _r = hb_nobold(s) + hb_bg_sable(s);
+    redde 1;
+}
+
+// Render one row of the main body pane (width = bw).
+functio hb_draw_body_row(s: Scriptor, st: &mutabilis HbState, lidx: mensura, bw: mensura) -> mensura {
+    si lidx ge (*st).nlines {
+        firma _e = hb_bg_sable(s) + hb_spaces(s, bw);
+        redde 1;
+    }
+
+    firma a: mensura = (*st).l_off[lidx] sicut mensura;
+    firma b: mensura = a + ((*st).l_len[lidx] sicut mensura);
+    firma k: u8 = (*st).l_kind[lidx];
+    firma ind: mensura = (*st).l_indent[lidx] sicut mensura;
+
+    mutabilis used: mensura = 0;
+    mutabilis inner: mensura = bw;
+    si inner gt 4 { inner = bw - 4; }
+
+    si k eq 0 {
+        firma _0 = hb_bg_sable(s) + hb_spaces(s, bw);
+        redde 1;
+    }
+
+    // Code block line: Panel bg with Azure/Or left bar
+    si k eq 9 {
+        firma _c0 = hb_bg_sable(s) + s.scribe("  ") + hb_bg_panel(s) + hb_fg_azure(s) + hb_put_bar(s) + s.scribe(" ");
+        used = 4;
+        mutabilis av: mensura = 1;
+        si bw gt 6 { av = bw - 6; }
+        firma em: mensura = hb_emit_styled(s, st, a, b, av, 2);
+        used = used + em;
+        si bw gt used + 2 { firma _cp = hb_spaces(s, bw - used - 2); }
+        firma _ce = hb_bg_sable(s) + s.scribe("  ");
+        redde 1;
+    }
+
+    firma _bs = hb_bg_sable(s) + s.scribe("  ");
+    used = 2;
+
+    si k eq 1 {
+        firma _h1 = hb_fg_or_hi(s) + hb_bold(s) + hb_put_cross(s) + s.scribe(" ");
+        used = used + 2;
+        firma em: mensura = hb_emit_styled(s, st, a, b, inner - 2, 1);
+        used = used + em;
+    } aliter {
+        si k eq 2 {
+            firma _h2 = hb_fg_gules(s) + hb_bold(s) + hb_put_sect(s) + s.scribe(" ");
+            used = used + 2;
+            firma em: mensura = hb_emit_styled(s, st, a, b, inner - 2, 1);
+            used = used + em;
+        } aliter {
+            si k eq 3 {
+                firma _h3 = hb_fg_or(s) + hb_bold(s) + hb_put_tri(s) + s.scribe(" ");
+                used = used + 2;
+                firma em: mensura = hb_emit_styled(s, st, a, b, inner - 2, 1);
+                used = used + em;
+            } aliter {
+                si k eq 6 {
+                    firma _b0 = hb_spaces(s, ind) + hb_fg_or(s) + hb_put_dia(s) + s.scribe(" ") + hb_fg_argent(s);
+                    used = used + ind + 2;
+                    mutabilis av: mensura = 1;
+                    si bw gt used + 2 { av = bw - used - 2; }
+                    firma em: mensura = hb_emit_styled(s, st, a, b, av, 0);
+                    used = used + em;
+                } aliter {
+                    si k eq 10 {
+                        firma _q0 = hb_fg_gules(s) + hb_put_qbar(s) + s.scribe(" ");
+                        used = used + 2;
+                        mutabilis av: mensura = 1;
+                        si bw gt used + 2 { av = bw - used - 2; }
+                        firma em: mensura = hb_emit_styled(s, st, a, b, av, 4);
+                        used = used + em;
+                    } aliter {
+                        si k eq 12 {
+                            firma _hr = hb_fg_or(s) + hb_sh_rep(s, inner);
+                            used = used + inner;
+                        } aliter {
+                            si k eq 11 {
+                                firma _tb = hb_fg_argent(s);
+                                firma em: mensura = hb_emit_styled(s, st, a, b, inner, 0);
+                                used = used + em;
+                            } aliter {
+                                firma _p0 = hb_spaces(s, ind) + hb_fg_argent(s);
+                                used = used + ind;
+                                mutabilis av: mensura = 1;
+                                si bw gt used + 2 { av = bw - used - 2; }
+                                mutabilis sm: u8 = 0;
+                                si k eq 5 { sm = 3; }
+                                firma em: mensura = hb_emit_styled(s, st, a, b, av, sm);
+                                used = used + em;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    si bw gt used { firma _pad = hb_spaces(s, bw - used); }
+    redde 1;
+}
+
+functio hb_draw_help_modal(s: Scriptor, st: &mutabilis HbState) -> mensura {
+    firma c: mensura = (*st).cols;
+    firma r: mensura = (*st).rows;
+    mutabilis mw: mensura = 54;
+    si c lt 60 { mw = c - 4; }
+    mutabilis mh: mensura = 15;
+    si r lt 19 { mh = r - 4; }
+    firma left: mensura = (c - mw) / 2 + 1;
+    firma top: mensura = (r - mh) / 2 + 1;
+    firma iw: mensura = mw - 2;
+
+    firma _t0 = hb_goto(s, top, left) + hb_bg_panel(s) + hb_fg_or(s) + hb_put_dtl(s) + hb_dh_rep(s, iw) + hb_put_dtr(s);
+    firma _t1 = hb_goto(s, top + 1, left) + hb_put_dv(s) + hb_fg_or_hi(s) + hb_bold(s) + s.scribe("  ") + hb_put_cross(s) + s.scribe(" MONARCHY HANDBOOK ");
+    firma _t1b = hb_put_dot(s) + s.scribe(" KEYBINDINGS") + hb_nobold(s) + hb_spaces(s, iw - 35) + hb_fg_or(s) + hb_put_dv(s);
+    firma _t2 = hb_goto(s, top + 2, left) + hb_put_dml(s) + hb_dh_rep(s, iw) + hb_put_dmr(s);
+
+    // Help rows (fixed short lines padded to iw)
+    firma _r0 = hb_help_line(s, top + 3, left, iw, "  j / k / Up / Down   Scroll line (or TOC item)");
+    firma _r1 = hb_help_line(s, top + 4, left, iw, "  Space / PgDn / PgUp Scroll one page");
+    firma _r2 = hb_help_line(s, top + 5, left, iw, "  g / G / Home / End  Jump to top / bottom");
+    firma _r3 = hb_help_line(s, top + 6, left, iw, "  Tab                 Focus / unfocus TOC sidebar");
+    firma _r4 = hb_help_line(s, top + 7, left, iw, "  t                   Show / hide TOC sidebar");
+    firma _r5 = hb_help_line(s, top + 8, left, iw, "  Enter               Jump to selected TOC section");
+    firma _r6 = hb_help_line(s, top + 9, left, iw, "  n / N               Next / prev match or section");
+    firma _r7 = hb_help_line(s, top + 10, left, iw, "  /                   Search text (Esc clears)");
+    firma _r8 = hb_help_line(s, top + 11, left, iw, "  ? / q               Toggle help / Quit");
+    firma _r9 = hb_help_line(s, top + 12, left, iw, "");
+    firma _r10 = hb_help_line(s, top + 13, left, iw, "  Press ? or Esc or Enter to return.");
+    firma _bot = hb_goto(s, top + 14, left) + hb_bg_panel(s) + hb_fg_or(s) + hb_put_dbl(s) + hb_dh_rep(s, iw) + hb_put_dbr(s);
+    redde 1;
+}
+
+functio hb_help_line(s: Scriptor, row: mensura, left: mensura, iw: mensura, txt: textus) -> mensura {
+    firma _g = hb_goto(s, row, left) + hb_bg_panel(s) + hb_fg_or(s) + hb_put_dv(s) + hb_fg_argent(s);
+    firma w: mensura = s.scribe(txt);
+    si iw gt w { firma _sp = hb_spaces(s, iw - w); }
+    firma _e = hb_fg_or(s) + hb_put_dv(s);
+    redde 1;
+}
+
+functio hb_render_tui(s: Scriptor, st: &mutabilis HbState) -> mensura {
+    firma c: mensura = (*st).cols;
+    firma r: mensura = (*st).rows;
+    firma tw: mensura = (*st).toc_w;
+    firma bw: mensura = (*st).body_w;
+    mutabilis split: u8 = 0;
+    si (*st).toc_open eq 1 {
+        si c ge 72 { split = 1; }
+    }
+
+    // Home cursor, set Sable base
+    firma _home = hb_goto(s, 1, 1) + hb_bg_sable(s) + hb_fg_or(s);
+
+    // Row 1: top double hairline border
+    firma _r1 = hb_put_dtl(s) + hb_dh_rep(s, c - 2) + hb_put_dtr(s);
+
+    // Row 2: Illuminated title bar
+    firma _r2a = hb_goto(s, 2, 1) + hb_bg_panel(s) + hb_fg_or(s) + hb_put_dv(s);
+    firma _r2b = hb_fg_or_hi(s) + hb_bold(s) + s.scribe("  ") + hb_put_cross(s) + s.scribe(" MONARCHY ") + hb_put_dot(s) + s.scribe(" HANDBOOK") + hb_nobold(s);
+    mutabilis t_used: mensura = 23;
+
+    // Percentage indicator on right
+    mutabilis pct: mensura = 100;
+    firma view_h: mensura = r - 6;
+    si (*st).nlines gt view_h {
+        firma max_sc: mensura = (*st).nlines - view_h;
+        pct = ((*st).scroll * 100) / max_sc;
+        si pct gt 100 { pct = 100; }
+    }
+    firma pct_w: mensura = hb_num_digits(pct) + 3;
+
+    // Current section title in center-right if room
+    firma sec: mensura = hb_cur_section(st);
+    mutabilis room: mensura = 0;
+    si c - 2 gt t_used + pct_w + 4 { room = c - 2 - t_used - pct_w - 4; }
+    si room gt 6 {
+        si (*st).ntoc gt 0 {
+            firma _sep = s.scribe("   ") + hb_fg_gules(s) + hb_put_sect(s) + s.scribe(" ") + hb_fg_muted(s);
+            t_used = t_used + 5;
+            firma sa: mensura = (*st).t_off[sec] sicut mensura;
+            firma sb: mensura = sa + ((*st).t_len[sec] sicut mensura);
+            firma em: mensura = hb_emit_clipped(s, st, sa, sb, room - 2);
+            t_used = t_used + em;
+        }
+    }
+    si c - 2 gt t_used + pct_w {
+        firma _sp = hb_spaces(s, c - 2 - t_used - pct_w);
+    }
+    firma _pct = hb_fg_or_hi(s) + hb_putnum(s, pct) + s.scribe("%  ") + hb_fg_or(s) + hb_put_dv(s);
+
+    // Row 3: divider below title bar
+    firma _r3 = hb_goto(s, 3, 1) + hb_bg_sable(s) + hb_fg_or(s) + hb_put_dml(s);
+    si split eq 1 {
+        firma _r3s = hb_dh_rep(s, tw) + hb_put_dt(s) + hb_dh_rep(s, bw) + hb_put_dmr(s);
+    } aliter {
+        firma _r3n = hb_dh_rep(s, c - 2) + hb_put_dmr(s);
+    }
+
+    // Content rows: 4 .. r-3 (view_h rows)
+    per ri in 0..view_h {
+        firma _g = hb_goto(s, 4 + ri, 1) + hb_bg_sable(s) + hb_fg_or(s) + hb_put_dv(s);
+        si split eq 1 {
+            firma _t = hb_draw_toc_row(s, st, ri);
+            si (*st).toc_focus eq 1 { firma _d1 = hb_bg_sable(s) + hb_fg_or_hi(s) + hb_put_sv(s); }
+            aliter { firma _d2 = hb_bg_sable(s) + hb_fg_or(s) + hb_put_sv(s); }
+            firma bidx: mensura = (*st).scroll + ri; firma _b = hb_draw_body_row(s, st, bidx, bw);
+        } aliter {
+            si (*st).toc_open eq 1 {
+                firma _to = hb_draw_toc_row(s, st, ri);
+            } aliter {
+                firma bidx: mensura = (*st).scroll + ri; firma _bo = hb_draw_body_row(s, st, bidx, bw);
+            }
+        }
+        firma _re = hb_bg_sable(s) + hb_fg_or(s) + hb_put_dv(s);
+    }
+
+    // Row r-2: divider above status bar
+    firma _rs1 = hb_goto(s, r - 2, 1) + hb_bg_sable(s) + hb_fg_or(s) + hb_put_dml(s);
+    si split eq 1 {
+        firma _rs1s = hb_dh_rep(s, tw) + hb_put_db(s) + hb_dh_rep(s, bw) + hb_put_dmr(s);
+    } aliter {
+        firma _rs1n = hb_dh_rep(s, c - 2) + hb_put_dmr(s);
+    }
+
+    // Row r-1: status bar (or search input prompt)
+    firma _rs2 = hb_goto(s, r - 1, 1) + hb_bg_panel(s) + hb_fg_or(s) + hb_put_dv(s);
+    mutabilis s_used: mensura = 0;
+    si (*st).search_mode eq 1 {
+        firma _sp1 = hb_fg_or_hi(s) + hb_bold(s) + s.scribe(" / ") + hb_nobold(s) + hb_fg_argent(s);
+        s_used = 3;
+        per qi in 0..(*st).qlen {
+            si s_used + 24 lt c - 2 {
+                firma _qc = s.scribe_octeto((*st).query[qi]);
+                s_used = s_used + 1;
+            }
+        }
+        firma _cur = hb_bg_gules(s) + s.scribe(" ") + hb_bg_panel(s) + hb_fg_muted(s) + s.scribe("  (Enter:find  Esc:cancel)");
+        s_used = s_used + 27;
+    } aliter {
+        // Line position + search badge + key hints
+        firma cur_l: mensura = (*st).scroll + 1;
+        firma tot_l: mensura = (*st).nlines;
+        firma _sl1 = hb_fg_or_hi(s) + s.scribe(" L ") + hb_putnum(s, cur_l) + s.scribe("/") + hb_putnum(s, tot_l);
+        s_used = 4 + hb_num_digits(cur_l) + hb_num_digits(tot_l);
+
+        si (*st).search_active eq 1 {
+            firma _sb = s.scribe("  ") + hb_bg_azure(s) + hb_fg_argent(s) + s.scribe(" /");
+            s_used = s_used + 4;
+            per qi in 0..(*st).qlen {
+                si qi lt 16 {
+                    firma _qc = s.scribe_octeto((*st).query[qi]);
+                    s_used = s_used + 1;
+                }
+            }
+            firma _sm = s.scribe(" (") + hb_putnum(s, (*st).match_count) + s.scribe(") ") + hb_bg_panel(s);
+            s_used = s_used + 4 + hb_num_digits((*st).match_count);
+        }
+
+        // Right-aligned key hints if space permits
+        firma hint_w: mensura = 48;
+        si c - 2 gt s_used + hint_w + 2 {
+            firma _hsp = hb_spaces(s, c - 2 - s_used - hint_w);
+            firma _hnt = hb_fg_muted(s) + s.scribe("j/k:Move  Tab/t:TOC  /:Find  n/N:Next  ?:Help  q ");
+            s_used = c - 2;
+        }
+    }
+    si c - 2 gt s_used { firma _spad = hb_spaces(s, c - 2 - s_used); }
+    firma _rs2e = hb_fg_or(s) + hb_put_dv(s);
+
+    // Row r: bottom double hairline border
+    firma _rb = hb_goto(s, r, 1) + hb_bg_sable(s) + hb_fg_or(s) + hb_put_dbl(s) + hb_dh_rep(s, c - 2) + hb_put_dbr(s);
+
+    si (*st).help_open eq 1 {
+        firma _hm = hb_draw_help_modal(s, st);
+    }
+
+    firma _fin = hb_reset(s);
+    redde 1;
+}
+
+// ============================================================================
+// Interactive State Machine (keys & resize)
+// ============================================================================
+
+functio hb_clamp_scroll(st: &mutabilis HbState) -> u8 {
+    firma view_h: mensura = (*st).rows - 6;
+    mutabilis max_sc: mensura = 0;
+    si (*st).nlines gt view_h { max_sc = (*st).nlines - view_h; }
+    si (*st).scroll gt max_sc { (*st).scroll = max_sc; }
+    si (*st).ntoc gt 0 {
+        si (*st).toc_sel ge (*st).ntoc { (*st).toc_sel = (*st).ntoc - 1; }
+        firma toc_vh: mensura = view_h - 1;
+        si (*st).toc_sel lt (*st).toc_scroll { (*st).toc_scroll = (*st).toc_sel; }
+        si toc_vh gt 0 {
+            si (*st).toc_sel ge (*st).toc_scroll + toc_vh {
+                (*st).toc_scroll = (*st).toc_sel - toc_vh + 1;
+            }
+        }
+    }
+    redde 1;
+}
+
+functio hb_jump_section(st: &mutabilis HbState, dir: u8) -> u8 {
+    firma nt: mensura = (*st).ntoc;
+    si nt eq 0 { redde 0; }
+    firma cur: mensura = hb_cur_section(st);
+    mutabilis target: mensura = cur;
+    si dir eq 1 {
+        si cur + 1 lt nt { target = cur + 1; }
+    } aliter {
+        si cur gt 0 { target = cur - 1; }
+    }
+    (*st).scroll = (*st).t_line[target] sicut mensura;
+    (*st).toc_sel = target;
+    redde hb_clamp_scroll(st);
+}
+
+functio hb_handle_key(st: &mutabilis HbState, key: u8) -> u8 {
+    // Ctrl-C always quits
+    si key eq 3 {
+        (*st).quit = 1;
+        redde 1;
+    }
+
+    // Search prompt input mode
+    si (*st).search_mode eq 1 {
+        si key eq 27 {
+            (*st).search_mode = 0;
+            redde 1;
+        }
+        si key eq 13 {
+            (*st).search_mode = 0;
+            si (*st).qlen gt 0 {
+                (*st).search_active = 1;
+                firma mc = hb_recount_matches(st);
+                firma sc: mensura = (*st).scroll; firma m = hb_find_match(st, sc, 1);
+                si m lt (*st).nlines {
+                    (*st).scroll = m;
+                    firma _c = hb_clamp_scroll(st);
+                }
+            } aliter {
+                (*st).search_active = 0;
+                (*st).match_count = 0;
+            }
+            redde 1;
+        }
+        si key eq 127 {
+            si (*st).qlen gt 0 { (*st).qlen = (*st).qlen - 1; }
+            redde 1;
+        }
+        si key eq 8 {
+            si (*st).qlen gt 0 { (*st).qlen = (*st).qlen - 1; }
+            redde 1;
+        }
+        si key ge 32 {
+            si key le 126 {
+                si (*st).qlen lt 63 {
+                    (*st).query[(*st).qlen] = key;
+                    (*st).qlen = (*st).qlen + 1;
+                }
+            }
+        }
+        redde 1;
+    }
+
+    // Help overlay mode
+    si (*st).help_open eq 1 {
+        si key eq 113 { (*st).quit = 1; redde 1; }
+        si key eq 63 { (*st).help_open = 0; redde 1; }
+        si key eq 27 { (*st).help_open = 0; redde 1; }
+        si key eq 13 { (*st).help_open = 0; redde 1; }
+        redde 1;
+    }
+
+    // Global keys
+    si key eq 113 { (*st).quit = 1; redde 1; }     // q
+    si key eq 63 { (*st).help_open = 1; redde 1; } // ?
+    si key eq 47 {                                 // /
+        (*st).search_mode = 1;
+        (*st).qlen = 0;
+        redde 1;
+    }
+    si key eq 27 {                                 // Esc
+        (*st).search_active = 0;
+        (*st).match_count = 0;
+        (*st).toc_focus = 0;
+        redde 1;
+    }
+
+    // t: toggle TOC sidebar open/closed
+    si key eq 116 {
+        si (*st).toc_open eq 1 {
+            (*st).toc_open = 0;
+            (*st).toc_focus = 0;
+        } aliter {
+            (*st).toc_open = 1;
+            (*st).toc_sel = hb_cur_section(st);
+        }
+        firma _w = hb_compute_pane_widths(st);
+        mutabilis ww: mensura = (*st).body_w;
+        si ww gt 4 { ww = ww - 4; }
+        firma _l = hb_layout(st, ww);
+        redde hb_clamp_scroll(st);
+    }
+
+    // Tab: toggle focus between TOC and body (opens TOC if closed)
+    si key eq 9 {
+        si (*st).toc_open eq 0 {
+            (*st).toc_open = 1;
+            (*st).toc_focus = 1;
+            (*st).toc_sel = hb_cur_section(st);
+            firma _w = hb_compute_pane_widths(st);
+            mutabilis ww: mensura = (*st).body_w;
+            si ww gt 4 { ww = ww - 4; }
+            firma _l = hb_layout(st, ww);
+            redde hb_clamp_scroll(st);
+        } aliter {
+            si (*st).toc_focus eq 0 {
+                (*st).toc_focus = 1;
+                (*st).toc_sel = hb_cur_section(st);
+            } aliter {
+                (*st).toc_focus = 0;
+            }
+            redde hb_clamp_scroll(st);
+        }
+    }
+
+    // Enter: jump to selected TOC heading
+    si key eq 13 {
+        si (*st).toc_focus eq 1 {
+            si (*st).ntoc gt 0 {
+                (*st).scroll = (*st).t_line[(*st).toc_sel] sicut mensura;
+                (*st).toc_focus = 0;
+                si (*st).cols lt 72 {
+                    (*st).toc_open = 0;
+                    firma _w = hb_compute_pane_widths(st);
+                }
+                redde hb_clamp_scroll(st);
+            }
+        }
+        redde 1;
+    }
+
+    // TOC-focused navigation
+    si (*st).toc_focus eq 1 {
+        si key eq 106 { // j
+            si (*st).toc_sel + 1 lt (*st).ntoc { (*st).toc_sel = (*st).toc_sel + 1; }
+            redde hb_clamp_scroll(st);
+        }
+        si key eq 129 { // Down
+            si (*st).toc_sel + 1 lt (*st).ntoc { (*st).toc_sel = (*st).toc_sel + 1; }
+            redde hb_clamp_scroll(st);
+        }
+        si key eq 107 { // k
+            si (*st).toc_sel gt 0 { (*st).toc_sel = (*st).toc_sel - 1; }
+            redde hb_clamp_scroll(st);
+        }
+        si key eq 128 { // Up
+            si (*st).toc_sel gt 0 { (*st).toc_sel = (*st).toc_sel - 1; }
+            redde hb_clamp_scroll(st);
+        }
+        si key eq 103 { (*st).toc_sel = 0; redde hb_clamp_scroll(st); }
+        si key eq 71 {
+            si (*st).ntoc gt 0 { (*st).toc_sel = (*st).ntoc - 1; }
+            redde hb_clamp_scroll(st);
+        }
+        redde 1;
+    }
+
+    // Body navigation
+    firma page: mensura = (*st).rows - 7;
+    si key eq 106 { (*st).scroll = (*st).scroll + 1; redde hb_clamp_scroll(st); } // j
+    si key eq 129 { (*st).scroll = (*st).scroll + 1; redde hb_clamp_scroll(st); } // Down
+    si key eq 107 { si (*st).scroll gt 0 { (*st).scroll = (*st).scroll - 1; } redde 1; } // k
+    si key eq 128 { si (*st).scroll gt 0 { (*st).scroll = (*st).scroll - 1; } redde 1; } // Up
+    si key eq 32  { (*st).scroll = (*st).scroll + page; redde hb_clamp_scroll(st); } // Space
+    si key eq 133 { (*st).scroll = (*st).scroll + page; redde hb_clamp_scroll(st); } // PgDn
+    si key eq 98  { // b
+        si (*st).scroll gt page { (*st).scroll = (*st).scroll - page; } aliter { (*st).scroll = 0; }
+        redde 1;
+    }
+    si key eq 132 { // PgUp
+        si (*st).scroll gt page { (*st).scroll = (*st).scroll - page; } aliter { (*st).scroll = 0; }
+        redde 1;
+    }
+    si key eq 103 { (*st).scroll = 0; redde 1; } // g
+    si key eq 134 { (*st).scroll = 0; redde 1; } // Home
+    si key eq 71  { (*st).scroll = (*st).nlines; redde hb_clamp_scroll(st); } // G
+    si key eq 135 { (*st).scroll = (*st).nlines; redde hb_clamp_scroll(st); } // End
+
+    // n / N: next/prev search match when searching, else next/prev section
+    si key eq 110 {
+        si (*st).search_active eq 1 {
+            firma sc: mensura = (*st).scroll; firma m = hb_find_match(st, sc, 1);
+            si m lt (*st).nlines { (*st).scroll = m; }
+            redde hb_clamp_scroll(st);
+        }
+        redde hb_jump_section(st, 1);
+    }
+    si key eq 78 {
+        si (*st).search_active eq 1 {
+            firma sc: mensura = (*st).scroll; firma m = hb_find_match(st, sc, 0);
+            si m lt (*st).nlines { (*st).scroll = m; }
+            redde hb_clamp_scroll(st);
+        }
+        redde hb_jump_section(st, 0);
+    }
+    // ] / [: always next/prev section
+    si key eq 93 { redde hb_jump_section(st, 1); }
+    si key eq 91 { redde hb_jump_section(st, 0); }
+
+    redde 1;
+}
+
+// ============================================================================
+// Entry point (MHBR binary protocol over stdin/stdout)
+// ============================================================================
+
+functio hb_read_u16(l: Lector) -> mensura {
+    firma lo: u16 = l.lege_octeto();
+    firma hi: u16 = l.lege_octeto();
+    si lo ge 256 { redde 0; }
+    si hi ge 256 { redde 0; }
+    redde (lo sicut mensura) + (hi sicut mensura) * 256;
+}
+
+functio hb_read_u32(l: Lector) -> mensura {
+    firma b0: u16 = l.lege_octeto();
+    firma b1: u16 = l.lege_octeto();
+    firma b2: u16 = l.lege_octeto();
+    firma b3: u16 = l.lege_octeto();
+    si b3 ge 256 { redde 0; }
+    redde (b0 sicut mensura) + (b1 sicut mensura) * 256 + (b2 sicut mensura) * 65536 + (b3 sicut mensura) * 16777216;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+
+    // Validate 4-byte magic "MHBR"
+    si l.lege_octeto() ne 77 { redde 1; }
+    si l.lege_octeto() ne 72 { redde 1; }
+    si l.lege_octeto() ne 66 { redde 1; }
+    si l.lege_octeto() ne 82 { redde 1; }
+
+    firma mode_raw: u16 = l.lege_octeto();
+    si mode_raw ge 256 { redde 1; }
+    firma mode: u8 = mode_raw sicut u8;
+
+    mutabilis cols: mensura = hb_read_u16(l);
+    mutabilis rows: mensura = hb_read_u16(l);
+    firma doc_len: mensura = hb_read_u32(l);
+
+    si cols lt 40 { cols = 40; }
+    si cols gt 240 { cols = 240; }
+    si rows lt 12 { rows = 12; }
+    si rows gt 100 { rows = 100; }
+
+    si doc_len gt 65536 {
+        firma _e = s.scribe("monarchy-handbook: document exceeds 65536 bytes") + s.scribe_octeto(10);
+        redde 2;
+    }
+
+    mutabilis st: HbState = HbState {
+        doc: [0; 65536],
+        doc_len: doc_len,
+        l_off: [0; 2048],
+        l_len: [0; 2048],
+        l_kind: [0; 2048],
+        l_indent: [0; 2048],
+        nlines: 0,
+        t_line: [0; 128],
+        t_off: [0; 128],
+        t_len: [0; 128],
+        t_level: [0; 128],
+        ntoc: 0,
+        cols: cols,
+        rows: rows,
+        body_w: cols - 2,
+        toc_w: 0,
+        scroll: 0,
+        toc_open: 0,
+        toc_focus: 0,
+        toc_sel: 0,
+        toc_scroll: 0,
+        help_open: 0,
+        search_mode: 0,
+        search_active: 0,
+        query: [0; 64],
+        qlen: 0,
+        match_count: 0,
+        quit: 0
+    };
+
+    per i in 0..doc_len {
+        firma ch: u16 = l.lege_octeto();
+        si ch ge 256 {
+            st.doc_len = i;
+            redde 1;
+        }
+        st.doc[i] = ch sicut u8;
+    }
+
+    // Mode 1: --plain
+    si mode eq 1 {
+        firma _l = hb_layout(st, cols);
+        firma _p = hb_render_plain(s, st);
+        redde 0;
+    }
+
+    // Mode 2: --toc
+    si mode eq 2 {
+        firma _l = hb_layout(st, cols);
+        firma _t = hb_render_toc(s, st);
+        redde 0;
+    }
+
+    // TUI / --render setup
+    si mode eq 0 {
+        si cols ge 72 { st.toc_open = 1; }
+    }
+    si mode eq 3 {
+        si cols ge 72 { st.toc_open = 1; }
+    }
+
+    firma _pw = hb_compute_pane_widths(st);
+    mutabilis ww: mensura = st.body_w;
+    si ww gt 4 { ww = ww - 4; }
+    firma _ly = hb_layout(st, ww);
+    firma _dr = hb_render_tui(s, st);
+
+    // Mode 3 or 4: single fixed-width ANSI frame and exit
+    si mode eq 3 { redde 0; }
+    si mode eq 4 { redde 0; }
+
+    // Interactive TUI event loop (modes 0 and 5)
+    dum st.quit eq 0 terminus 1000000 {
+        firma kind: u16 = l.lege_octeto();
+        si kind ge 256 { redde 0; }
+        firma b0: u16 = l.lege_octeto();
+        firma b1: u16 = l.lege_octeto();
+        firma b2: u16 = l.lege_octeto();
+        firma b3: u16 = l.lege_octeto();
+        si b3 ge 256 { redde 0; }
+
+        si kind eq 3 { redde 0; }
+        si kind eq 2 {
+            mutabilis nc: mensura = (b0 sicut mensura) + (b1 sicut mensura) * 256;
+            mutabilis nr: mensura = (b2 sicut mensura) + (b3 sicut mensura) * 256;
+            si nc lt 40 { nc = 40; }
+            si nc gt 240 { nc = 240; }
+            si nr lt 12 { nr = 12; }
+            si nr gt 100 { nr = 100; }
+            st.cols = nc;
+            st.rows = nr;
+            firma _w2 = hb_compute_pane_widths(st);
+            mutabilis ww2: mensura = st.body_w;
+            si ww2 gt 4 { ww2 = ww2 - 4; }
+            firma _l2 = hb_layout(st, ww2);
+            firma _cl = hb_clamp_scroll(st);
+        }
+        si kind eq 1 {
+            firma _hk = hb_handle_key(st, b0 sicut u8);
+        }
+        si st.quit eq 0 {
+            firma _rf = hb_render_tui(s, st);
+        }
+    }
+    redde 0;
+}

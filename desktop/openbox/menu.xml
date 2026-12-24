@@ -48,7 +48,7 @@
     </item>
     <item label="Welcome Guide">
       <action name="Execute">
-        <command>xterm -title "Monarchy Welcome Guide" -e less /usr/share/monarchy/docs/HANDBOOK.md</command>
+        <command>xterm -title "Monarchy Welcome Guide" -e sh -c 'if command -v monarchy-handbook &gt;/dev/null 2&gt;&amp;1; then exec monarchy-handbook /usr/share/monarchy/docs/HANDBOOK.md; else exec less /usr/share/monarchy/docs/HANDBOOK.md; fi'</command>
       </action>
     </item>
     <item label="System Setup">

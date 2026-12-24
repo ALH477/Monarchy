@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+                 |-----handy-ruler------------------------------------------------------|
+monarchy-handbook: monarchy-handbook (Exsecutor-based MonarchyOS handbook reader)
+monarchy-handbook:
+monarchy-handbook: A full-screen terminal handbook reader for MonarchyOS whose Markdown
+monarchy-handbook: parser, TOC extractor, word-wrapping layout engine, search, and
+monarchy-handbook: 24-bit ANSI heraldic renderer are written in Exsecutor.
+monarchy-handbook:
+monarchy-handbook: Supports interactive TUI navigation, --plain, --toc, and --render.
+monarchy-handbook: The freestanding x86-64 core uses only read, write, and exit_group;
+monarchy-handbook: the emitted C11 backend output is portable across architectures.
+monarchy-handbook:
+monarchy-handbook: Homepage: https://github.com/ALH477/Monarchy
