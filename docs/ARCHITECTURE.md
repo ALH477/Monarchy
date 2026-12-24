@@ -27,7 +27,9 @@ together.
 
 ## Base system and init
 
-- Slackware 15.0 / x86_64 is the reference base.
+- **Primary target:** RISC-V 64-bit (`riscv64`, Framework 13 DC-ROMA FML13V01 / StarFive JH7110, Linux 6.18 LTS `PREEMPT_RT`).
+- **Secondary reference base:** Slackware64 15.0 / `x86_64`.
+- **Security gate:** All 11 security-relevant configs are judged before apply by pure-Exsecutor judges (`docs/THREAT-MODEL.md`, `docs/JUDGES.md`).
 - Init is Slackware's BSD-style rc system: `/etc/inittab` runs
   `/etc/rc.d/rc.S`, then `rc.M`, then `rc.local`.
 - Monarchy services are ordinary rc scripts with

@@ -1,7 +1,33 @@
 # Monarchy roadmap
 
-Honest status. "Locally verified" means tested on the development box
-(Debian, not Slackware). Nothing below has been booted on Slackware yet.
+Honest status. **RISC-V (`riscv64`, FML13V01 / JH7110) is the primary target**;
+x86-64 Slackware64 15.0 is our secondary reference platform. New feature work
+is paused while the config-judge claim is kept green and proven on real
+hardware.
+
+## Proven in boot tests (QEMU)
+
+- **Config-judge claim** ([`docs/THREAT-MODEL.md`](THREAT-MODEL.md),
+  [`docs/JUDGES.md`](JUDGES.md)): 11 pure-Exsecutor judges, 120/120 corpus
+  tests with byte-identical C11 / freestanding `fasmg` / static `riscv64`
+  parity, 3-syscall audit (`read`, `write`, `exit_group`), fail-closed LKG
+  gates across all rc scripts and installers.
+- **RISC-V 64-bit `PREEMPT_RT` boot proof** (`tests/boot/riscv64-claim.sh`,
+  [`tests/boot/evidence/riscv64-claim.log`](../tests/boot/evidence/riscv64-claim.log)):
+  Linux 6.18.71 `PREEMPT_RT`, build-time `extlinux.conf` rejection of
+  `mitigations=off`, runtime good-config apply and poisoned-config rejection
+  with LKG fallback (`PASS=12 FAIL=0`).
+- **Real Slackware64 15.0 x86-64 boot proof** (`tests/boot/slackware64-claim.sh`,
+  [`tests/boot/evidence/slackware64-15.0-claim.log`](../tests/boot/evidence/slackware64-15.0-claim.log)):
+  official MD5 + GPG-verified Slackware64 15.0 DVD packages + `huge.s`
+  5.15.19 kernel, real `nftables` (`iptables` providing `libxtables.so.12`),
+  real `sysctl`, real OpenSSH, and all 11 freestanding zero-libc judges
+  (`PASS=9 FAIL=0` in ~15s under QEMU TCG).
+- **FML13V01 dual-kernel SD image**: 6.18.71 `PREEMPT_RT` + ported DC8200
+  display & Innosilicon HDMI default kernel, official 6.6.20 fallback kernel,
+  USB enumeration and first-boot SSH verified in QEMU. Physical board run
+  (built-in display, USB-C HDMI, live USB audio, `cyclictest` latency) is
+  the next milestone.
 
 ## Built and locally verified
 

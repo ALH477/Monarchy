@@ -6,6 +6,11 @@ administrator can read, test, and undo in minutes.
 
 ## Threat model
 
+> For the formal config-judge claim, trust boundaries, last-known-good (LKG)
+> semantics, and complete 11-judge inventory, see
+> [`docs/THREAT-MODEL.md`](THREAT-MODEL.md) and the generated rejection catalog
+> in [`docs/JUDGES.md`](JUDGES.md).
+
 Monarchy targets a single-user (or single-administrator) workstation or
 small server built on Slackware.
 
@@ -40,8 +45,10 @@ Out of scope:
 4. **Always reversible.** `--apply` copies any file it would overwrite to
    `/var/backups/monarchy/<timestamp>/` (directory mode 0700) first.
    Restoring is a `cp -p`.
-5. **Fail loudly.** Invalid firewall config values abort with an error and
-   leave the running ruleset untouched.
+5. **Fail closed to last-known-good.** Every security-relevant config is
+   checked by a pure-Exsecutor judge before apply; rejected configs are never
+   applied, and the last valid config (or built-in default-deny / refusal)
+   stays in force.
 6. **Nothing hidden.** The harden script does not edit `sshd_config`,
    `rc.local`, or start daemons. It prints the follow-up steps and leaves
    the decision to you.

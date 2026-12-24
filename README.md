@@ -5,6 +5,21 @@ single-user sovereignty, simplicity, and direct imperative control. It is the
 deliberate antithesis of declarative, immutable systems: one crown, one
 machine, and an administrator who can read every moving part.
 
+## The Monarchy claim
+
+> **Every security-relevant config Monarchy ships is checked by a small,
+> auditable Exsecutor judge before it is applied; a config the judge rejects is
+> never applied, and the last config that passed stays in force (fail closed
+> to last-known-good).**
+
+RISC-V (`riscv64`, Framework 13 DC-ROMA FML13V01 / JH7110) is Monarchy's
+primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
+
+- **Threat model & inventory:** [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md)
+- **Generated catalog of rejected cases (11 judges, 120 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
+- **RISC-V 64-bit `PREEMPT_RT` boot proof (PASS=12 FAIL=0):** [`tests/boot/evidence/riscv64-claim.log`](tests/boot/evidence/riscv64-claim.log)
+- **Real Slackware64 15.0 x86-64 boot proof (PASS=9 FAIL=0):** [`tests/boot/evidence/slackware64-15.0-claim.log`](tests/boot/evidence/slackware64-15.0-claim.log)
+
 ## Philosophy
 
 - **Slackware-based, KISS-first, UNIX-traditional.** Plain-text configs in
@@ -29,6 +44,8 @@ docs/ROADMAP.md                          What is built, what awaits Slackware VM
 desktop/                                 Openbox + Crown Bar (tint2) + rofi/dmenu + touchpad & ACPI defaults
 docs/EXSECUTOR.md                        Exsecutor toolchain, backends & integrated systems
 docs/SECURITY.md                         Security architecture and guidance
+docs/THREAT-MODEL.md                     Config-judge claim, threat model & inventory
+docs/JUDGES.md                           Generated catalog of cases rejected by all 11 judges
 etc/monarchy/monarchy.conf               Central plain-text Monarchy settings
 etc/monarchy/firewall.conf               Plain-text firewall configuration
 etc/rc.d/rc.firewall                     nftables stateful firewall (start|stop|restart|status)
