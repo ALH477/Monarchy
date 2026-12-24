@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart tests/*.sh"
+          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -38,7 +38,7 @@ jobs:
             kernel/*.sh tools/*/slackbuild/*.SlackBuild \
             tools/*/tests/*.sh \
             desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart \
-            tests/*.sh
+            tests/*.sh tests/judges/*.sh tests/boot/*.sh
 
       - name: Validate Openbox, fontconfig, and wallpaper XML/SVG files
         run: |
@@ -53,6 +53,15 @@ jobs:
               ET.parse(path)
               print("XML OK:", path)
           '
+
+      - name: Build all 11 Exsecutor config judges (C11) and run corpus + applier tests
+        run: |
+          set -e
+          for d in tools/monarchy-confcheck tools/monarchy-fwcheck tools/monarchy-judges; do
+            make -C "$d" build-from-c
+          done
+          bash tests/judges/run-corpus.sh
+          bash tests/judges/test-appliers.sh
 
       - name: Harden smoke test (apply + check)
         run: |
@@ -85,7 +94,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop slackbuilds/demod-ui slackbuilds/demod-mixer slackbuilds/demod-quanta slackbuilds/demod-rt slackbuilds/demod-orchestrator slackbuilds/dsp-ctl
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-judges/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop slackbuilds/demod-ui slackbuilds/demod-mixer slackbuilds/demod-quanta slackbuilds/demod-rt slackbuilds/demod-orchestrator slackbuilds/dsp-ctl
 
       - name: Package list audit smoke test
         run: |
@@ -322,7 +331,7 @@ jobs:
           echo 20 > "$rt_tmp/proc/sys/vm/compaction_proactiveness"
           echo f > "$rt_tmp/proc/irq/42/smp_affinity"
           printf " 42: 0 0 0 0 PLIC 42 Edge xhci-hcd:usb1\n" > "$rt_tmp/proc/interrupts"
-          MONARCHY_SYSFS_ROOT="$rt_tmp/sys" MONARCHY_PROC_ROOT="$rt_tmp/proc" MONARCHY_RTAUDIO_CONF=etc/monarchy/rtaudio.conf etc/rc.d/rc.rtaudio start
+          MONARCHY_LKG_DIR="$rt_tmp/lkg" MONARCHY_SYSFS_ROOT="$rt_tmp/sys" MONARCHY_PROC_ROOT="$rt_tmp/proc" MONARCHY_RTAUDIO_CONF=etc/monarchy/rtaudio.conf etc/rc.d/rc.rtaudio start
           test "$(cat "$rt_tmp/sys/devices/system/cpu/cpu2/cpufreq/scaling_governor")" = "performance"
           test "$(cat "$rt_tmp/sys/devices/system/cpu/cpu2/cpuidle/state1/disable")" = "1"
           test "$(cat "$rt_tmp/sys/devices/virtual/workqueue/cpumask")" = "3"

@@ -1,0 +1,47 @@
+name: Boot Claim Proof (Real Slackware64 15.0)
+
+# Runs the end-to-end real Slackware64 15.0 config-judge boot proof
+# (tests/boot/slackware64-claim.sh) on ubuntu-latest using /dev/kvm when
+# available (falling back to QEMU TCG), caching the verified official DVD ISO,
+# and uploading the full serial log as an artifact.
+#
+# Note on RISC-V (tests/boot/riscv64-claim.sh): that proof boots a prebuilt
+# Linux 6.18 PREEMPT_RT riscv64 kernel Image (MONARCHY_RISCV_KERNEL) and runs
+# locally on the build host rather than compiling a kernel on every CI run.
+# Committed evidence lives in tests/boot/evidence/riscv64-claim.log.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  slackware64-boot-claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install QEMU, xorriso, e2fsprogs, and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl gnupg xorriso e2fsprogs qemu-system-x86 xz-utils gcc libc6-dev
+
+      - name: Cache official Slackware64 15.0 DVD ISO
+        uses: actions/cache@v4
+        with:
+          path: /tmp/monarchy-judges/slackware64-iso
+          key: slackware64-15.0-dvd-iso-v1
+
+      - name: Run real Slackware64 15.0 boot proof
+        run: bash tests/boot/slackware64-claim.sh
+
+      - name: Upload serial proof log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slackware64-15.0-claim-serial-log
+          path: /tmp/monarchy-judges/slackware64-boot/slackware64-claim.serial.log
