@@ -1,0 +1,57 @@
+#!/bin/bash
+# Slackware build script for demod-ui (DeMoD SDL2 + Lua 5.4 UI & TERMINUS shell)
+# Cross-compile: ARCH=riscv64 CROSS_COMPILE=riscv64-linux-gnu- SYSROOT=/path/to/sysroot ./demod-ui.SlackBuild
+set -e
+
+PRGNAM=demod-ui
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+DCF=${DCF:-1}
+DEMOD_SRC=${DEMOD_SRC:-/usr/local/src/DeMoD}
+
+if [ -z "$ARCH" ]; then
+  case "$( uname -m )" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *) ARCH=$( uname -m ) ;;
+  esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+CC=${CC:-${CROSS_COMPILE:-}gcc}
+if [ -n "${SYSROOT:-}" ]; then
+  export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+  export PKG_CONFIG_LIBDIR="${SYSROOT}/usr/lib/pkgconfig:${SYSROOT}/usr/lib64/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+fi
+
+if [ ! -d "$DEMOD_SRC" ]; then
+  echo "demod-ui.SlackBuild: set DEMOD_SRC to a checkout of https://github.com/ALH477/DeMoD" >&2
+  exit 1
+fi
+
+rm -rf "$PKG" "$TMP/$PRGNAM-$VERSION"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+cp -a "$DEMOD_SRC" "$TMP/$PRGNAM-$VERSION"
+cd "$TMP/$PRGNAM-$VERSION"
+
+make clean || true
+make CC="$CC" DCF="$DCF" -j"$(nproc)"
+
+install -D -m 0755 demod-ui "$PKG/usr/bin/demod-ui"
+mkdir -p "$PKG/usr/share/demod/terminus"
+cp -a apps/terminus/* "$PKG/usr/share/demod/terminus/"
+mkdir -p "$PKG/usr/doc/$PRGNAM-$VERSION"
+cp -a README.md LICENSE LICENSING.md "$PKG/usr/doc/$PRGNAM-$VERSION/" 2>/dev/null || true
+cat "$CWD/$PRGNAM.SlackBuild" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+
+mkdir -p "$PKG/install"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

@@ -1,0 +1,18 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.
+
+            |-----handy-ruler------------------------------------------------------|
+demod-quanta: demod-quanta (DeMoD acoustic-quanta analyzer and Faust freeze CLIs)
+demod-quanta:
+demod-quanta: Pure C11 audio analysis-to-synthesis CLI tools with zero external
+demod-quanta: library dependencies beyond libc and libm. Cross-compiles cleanly to
+demod-quanta: riscv64 with riscv64-linux-gnu-gcc.
+demod-quanta:
+demod-quanta:
+demod-quanta:
+demod-quanta:
+demod-quanta:
+demod-quanta: Homepage: https://github.com/ALH477/DeMoD

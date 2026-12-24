@@ -1,0 +1,58 @@
+#!/bin/bash
+# Slackware build script for demod-rt (DeMoD deterministic real-time audio engine)
+# Requires JACK development headers/library (jack2 or pipewire-jack).
+# Cross-compile: ARCH=riscv64 CROSS_COMPILE=riscv64-linux-gnu- SYSROOT=/path/to/sysroot ./demod-rt.SlackBuild
+set -e
+
+PRGNAM=demod-rt
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+DEMOD_SRC=${DEMOD_SRC:-/usr/local/src/DeMoD}
+
+if [ -z "$ARCH" ]; then
+  case "$( uname -m )" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *) ARCH=$( uname -m ) ;;
+  esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+CC=${CC:-${CROSS_COMPILE:-}gcc}
+
+if [ ! -d "$DEMOD_SRC/audio-stack" ]; then
+  echo "demod-rt.SlackBuild: set DEMOD_SRC to a checkout of https://github.com/ALH477/DeMoD" >&2
+  exit 1
+fi
+
+rm -rf "$PKG" "$TMP/$PRGNAM-$VERSION"
+mkdir -p "$TMP/$PRGNAM-$VERSION/build" "$PKG" "$OUTPUT"
+cd "$TMP/$PRGNAM-$VERSION/build"
+
+CMAKE_EXTRA=()
+if [ -n "${SYSROOT:-}" ]; then
+  export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+  export PKG_CONFIG_LIBDIR="${SYSROOT}/usr/lib/pkgconfig:${SYSROOT}/usr/lib64/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+  CMAKE_EXTRA+=("-DCMAKE_SYSROOT=$SYSROOT" "-DCMAKE_C_COMPILER=$CC")
+fi
+
+cmake "$DEMOD_SRC/audio-stack" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/usr \
+  -DDEMOD_REQUIRE_RT_AUDIO=ON \
+  "${CMAKE_EXTRA[@]}"
+cmake --build . -j"$(nproc)"
+DESTDIR="$PKG" cmake --install .
+
+mkdir -p "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install"
+cp -a "$DEMOD_SRC/audio-stack/LICENSE" "$DEMOD_SRC/audio-stack/ARCHITECTURE.md" "$PKG/usr/doc/$PRGNAM-$VERSION/" 2>/dev/null || true
+cat "$CWD/$PRGNAM.SlackBuild" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

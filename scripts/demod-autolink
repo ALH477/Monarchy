@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# scripts/demod-autolink -- optional PipeWire autolink for local demod-rt.
+# Links demod-rt:out_L/R to the default PipeWire sink ONLY when demod-rt:out_L
+# has no outgoing link; never overrides manual routing.
+set -euo pipefail
+
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+  echo "Usage: demod-autolink [--once]"
+  exit 0
+fi
+
+for cmd in pw-link wpctl; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "demod-autolink: missing required PipeWire tool: ${cmd}" >&2
+    exit 1
+  fi
+done
+
+default_sink() {
+  wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node\.name = "\([^"]*\)".*/\1/p' | head -n 1
+}
+
+already_linked() {
+  pw-link -l 2>/dev/null | grep -A1 '^demod-rt:out_L$' | grep -q '|->'
+}
+
+sync_links() {
+  pw-link -o 2>/dev/null | grep -qx 'demod-rt:out_L' || return 0
+  already_linked && return 0
+  local sink
+  sink="$(default_sink)"
+  [ -n "$sink" ] || return 0
+  pw-link "demod-rt:out_L" "${sink}:playback_FL" 2>/dev/null || return 0
+  pw-link "demod-rt:out_R" "${sink}:playback_FR" 2>/dev/null || true
+  echo "demod-autolink: demod-rt -> ${sink}"
+}
+
+sync_links
+if [ "${1:-}" = "--once" ]; then
+  exit 0
+fi
+pw-link -m -o 2>/dev/null | while IFS= read -r _; do
+  sync_links
+done

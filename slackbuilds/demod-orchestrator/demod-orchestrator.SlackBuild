@@ -1,0 +1,46 @@
+#!/bin/bash
+# Slackware build script for demod-orchestrator (Haskell control & SHM supervisor)
+# Builds natively on x86_64 or riscv64 (requires GHC >= 9.12 with riscv64 NCG
+# or Debian riscv64 ghc + cabal-install >= 3.14).
+set -e
+
+PRGNAM=demod-orchestrator
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+DEMOD_SRC=${DEMOD_SRC:-/usr/local/src/DeMoD}
+
+if [ -z "$ARCH" ]; then
+  case "$( uname -m )" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *) ARCH=$( uname -m ) ;;
+  esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+if [ ! -d "$DEMOD_SRC/audio-stack/orchestrator" ]; then
+  echo "demod-orchestrator.SlackBuild: set DEMOD_SRC to a checkout of https://github.com/ALH477/DeMoD" >&2
+  exit 1
+fi
+
+rm -rf "$PKG" "$TMP/$PRGNAM-$VERSION"
+mkdir -p "$TMP" "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install" "$OUTPUT"
+cp -a "$DEMOD_SRC/audio-stack/orchestrator" "$TMP/$PRGNAM-$VERSION"
+cd "$TMP/$PRGNAM-$VERSION"
+
+cabal build --flag=-bt-midi exe:demod-orchestrator
+BIN_PATH="$(cabal list-bin --flag=-bt-midi exe:demod-orchestrator)"
+install -m 0755 "$BIN_PATH" "$PKG/usr/bin/demod-orchestrator"
+
+cp -a LICENSE "$PKG/usr/doc/$PRGNAM-$VERSION/" 2>/dev/null || true
+cat "$CWD/$PRGNAM.SlackBuild" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

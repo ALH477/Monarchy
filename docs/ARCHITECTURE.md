@@ -134,3 +134,7 @@ daemons, or declarative abstraction:
   *Or*, *Gules*, *Argent*, *Azure*); the wallpaper carries a faint
   *Reichskrone*-style arched cross-crown with Cross Pattee finial above a
   *Globus Cruciger*. See [desktop/README.md](../desktop/README.md).
+
+## RISC-V (`riscv64`) & Real-Time Audio Layout
+
+Because Slackware has no official `riscv64` port (and unofficial `slarm64` mirrors stopped updating in late 2023), Monarchy targets the Framework Laptop 13 RISC-V (`DeepComputing FML13V01`, StarFive JH7110) with a lean, rootless SD-card image (`image/monarchy-sd-image.sh`) and explicit cross-compilation (`scripts/monarchy-cross.sh`). Exsecutor tools (`monarchy-handbook`, `corona`) emit portable C11 on x86-64 (`exsc --emitte c`) and cross-compile cleanly with `riscv64-linux-gnu-gcc`. Local DeMoD real-time audio uses mainline `PREEMPT_RT` + `NO_HZ_FULL` + `RCU_NOCB_CPU` with CPUs 2–3 isolated for `demod-rt` (`taskset` + `chrt -f`) and CPUs 0–1 reserved for OS housekeeping, IRQs, UI, and orchestrator.

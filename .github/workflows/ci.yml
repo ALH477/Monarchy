@@ -85,7 +85,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop slackbuilds/demod-ui slackbuilds/demod-mixer slackbuilds/demod-quanta slackbuilds/demod-rt slackbuilds/demod-orchestrator slackbuilds/dsp-ctl
 
       - name: Package list audit smoke test
         run: |
@@ -291,3 +291,23 @@ jobs:
           grep -qx 'fuse:ADD' "$out/l/tagfile"
           grep -qx 'fuse3:ADD' "$out/l/tagfile"
           desktop/bin/monarchy-launcher --list-actions | grep -q 'Welcome Guide'
+
+      - name: RISC-V board config, cross helper, DeMoD scripts, and rootless SD image smoke test
+        run: |
+          set -e
+          sudo apt-get install -y dosfstools mtools e2fsprogs fdisk
+          shellcheck kernel/riscv64/merge-jh7110-rt.sh scripts/monarchy-cross.sh image/monarchy-sd-image.sh scripts/demod scripts/demod-mixer scripts/demod-rt-pinned scripts/demod-user-start scripts/demod-autolink etc/rc.d/rc.demod
+          scripts/monarchy-cross.sh --help | grep -Fq "riscv64"
+          grep -qx "CONFIG_PREEMPT_RT=y" kernel/riscv64/jh7110-rt.config
+          grep -qx "CONFIG_NO_HZ_FULL=y" kernel/riscv64/jh7110-rt.config
+          grep -qx "CONFIG_RCU_NOCB_CPU=y" kernel/riscv64/jh7110-rt.config
+          grep -qx "CONFIG_CPU_ISOLATION=y" kernel/riscv64/jh7110-rt.config
+          grep -Fq "isolcpus=2,3" boards/framework13-riscv/extlinux.conf
+          grep -qx 'DEMOD_ENGINE="local"' etc/monarchy/demod.conf
+          img="/tmp/monarchy-ci-sd.img"
+          rm -f "$img"
+          image/monarchy-sd-image.sh --minimal-rootfs --boot-mb 32 --root-mb 32 --output "$img"
+          test -s "$img"
+          /sbin/sfdisk -l "$img" | grep -Fq "EFI System"
+          /sbin/sfdisk -l "$img" | grep -Fq "Linux filesystem"
+          rm -f "$img"

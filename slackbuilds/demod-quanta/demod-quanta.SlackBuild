@@ -1,0 +1,46 @@
+#!/bin/bash
+# Slackware build script for demod-quanta (pure C11 acoustic-quanta CLI tools)
+# Zero external library dependencies beyond libc + libm.
+# Cross-compile: ARCH=riscv64 CC=riscv64-linux-gnu-gcc ./demod-quanta.SlackBuild
+set -e
+
+PRGNAM=demod-quanta
+VERSION=${VERSION:-0.3.1}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+DEMOD_SRC=${DEMOD_SRC:-/usr/local/src/DeMoD}
+
+if [ -z "$ARCH" ]; then
+  case "$( uname -m )" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *) ARCH=$( uname -m ) ;;
+  esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+CC=${CC:-${CROSS_COMPILE:-}gcc}
+
+if [ ! -d "$DEMOD_SRC/quanta" ]; then
+  echo "demod-quanta.SlackBuild: set DEMOD_SRC to a checkout of https://github.com/ALH477/DeMoD" >&2
+  exit 1
+fi
+
+rm -rf "$PKG" "$TMP/$PRGNAM-$VERSION"
+mkdir -p "$TMP" "$PKG/usr/bin" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install" "$OUTPUT"
+cp -a "$DEMOD_SRC/quanta" "$TMP/$PRGNAM-$VERSION"
+cd "$TMP/$PRGNAM-$VERSION"
+
+make clean || true
+make CC="$CC" -j"$(nproc)"
+install -m 0755 bin/quanta-* "$PKG/usr/bin/"
+
+cat "$CWD/$PRGNAM.SlackBuild" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

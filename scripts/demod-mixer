@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# scripts/demod-mixer -- MonarchyOS DeMoD Mixer launcher.
+set -euo pipefail
+
+CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+if [ -r "$CONF" ]; then
+  # shellcheck disable=SC1090
+  . "$CONF"
+fi
+
+ENGINE="${DEMOD_ENGINE:-local}"
+HK_CPUS="${DEMOD_HOUSEKEEPING_CPUS:-0-1}"
+UI_BIN="${DEMOD_UI_BIN:-/usr/bin/demod-ui}"
+MIXER_LUA="${DEMOD_MIXER_LUA:-/usr/share/demod/mixer/main.lua}"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+SOCK="${DEMOD_CONTROL_SOCK:-${RUNTIME_DIR}/demod/control.sock}"
+
+export SDL_VIDEO_WAYLAND_WMCLASS="DeMoD"
+export SDL_VIDEO_X11_WMCLASS="DeMoD"
+
+if [ "$ENGINE" = "remote" ]; then
+  ADDR="${DEMOD_REMOTE_ADDRESS:-10.78.0.2:47000}"
+  export DEMOD_MIXER_ENGINE="${DEMOD_MIXER_ENGINE:-remote:${ADDR}}"
+else
+  export DEMOD_CONTROL_SOCK="$SOCK"
+fi
+
+if [ -n "$HK_CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$HK_CPUS" true 2>/dev/null; then
+  exec taskset -c "$HK_CPUS" "$UI_BIN" "$MIXER_LUA" "$@"
+fi
+exec "$UI_BIN" "$MIXER_LUA" "$@"

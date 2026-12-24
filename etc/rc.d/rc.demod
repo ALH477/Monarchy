@@ -1,0 +1,39 @@
+#!/bin/sh
+# /etc/rc.d/rc.demod -- Slackware BSD-style init script for the local DeMoD engine.
+# Configured via /etc/monarchy/demod.conf. Make executable (chmod +x) to enable at boot.
+set -eu
+
+CONF="/etc/monarchy/demod.conf"
+DEMOD_ENGINE="local"
+DEMOD_USER=""
+if [ -r "$CONF" ]; then
+  # shellcheck disable=SC1090
+  . "$CONF"
+fi
+
+run_as_user() {
+  action="$1"
+  if [ "$DEMOD_ENGINE" = "remote" ]; then
+    echo "rc.demod: DEMOD_ENGINE=remote; local engine disabled."
+    return 0
+  fi
+  if [ -z "$DEMOD_USER" ]; then
+    echo "rc.demod: DEMOD_USER is not set in ${CONF}; start per-user with demod-user-start."
+    return 0
+  fi
+  if [ ! -x /usr/bin/demod-user-start ]; then
+    echo "rc.demod: /usr/bin/demod-user-start not found." >&2
+    return 1
+  fi
+  su -s /bin/sh "$DEMOD_USER" -c "/usr/bin/demod-user-start ${action}"
+}
+
+case "${1:-}" in
+  start|stop|restart|status)
+    run_as_user "$1"
+    ;;
+  *)
+    echo "Usage: /etc/rc.d/rc.demod {start|stop|restart|status}" >&2
+    exit 2
+    ;;
+esac

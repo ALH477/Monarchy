@@ -1,0 +1,20 @@
+# packages/demod.list -- optional Monarchy package set for the DeMoD audio suite.
+#
+# Slackware 15.0 / SBo prerequisites + Monarchy SlackBuilds (slackbuilds/demod-*
+# and slackbuilds/dsp-ctl). Local core-pinned engine is the default.
+
+# Slackware base / audio runtime
+alsa-lib
+alsa-utils
+pipewire
+wireplumber
+SDL2
+util-linux
+
+# Monarchy DeMoD SlackBuilds (build from slackbuilds/)
+demod-ui
+demod-mixer
+demod-quanta
+demod-rt
+demod-orchestrator
+dsp-ctl

@@ -1,0 +1,18 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.
+
+        |-----handy-ruler------------------------------------------------------|
+demod-ui: demod-ui (DeMoD SDL2 + Lua 5.4 GUI framework and TERMINUS shell)
+demod-ui:
+demod-ui: Builds the DeMoD UI binary (with optional DCF=1 transport support) and
+demod-ui: installs the TERMINUS home shell Lua scripts and patches under
+demod-ui: /usr/share/demod/terminus/.
+demod-ui:
+demod-ui: Supports riscv64 cross-compilation via CROSS_COMPILE and SYSROOT.
+demod-ui:
+demod-ui:
+demod-ui:
+demod-ui: Homepage: https://github.com/ALH477/DeMoD

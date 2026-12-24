@@ -123,3 +123,12 @@ Follow [vm/README.md](../vm/README.md):
 - Package-list driven install helper, if it stays explicit and inspectable.
 - Opt-in gaming profile: multilib, Vulkan, and Steam, installed explicitly
   and documented, never part of the default sets.
+
+### Framework 13 RISC-V (PREEMPT_RT), SD Image, and DeMoD Foundation
+- [x] `boards/framework13-riscv/` hardware matrix, U-Boot/SPI boot notes, and core-isolated `extlinux.conf` (`isolcpus=2,3 nohz_full=2,3 rcu_nocbs=2,3 irqaffinity=0,1`).
+- [x] `kernel/riscv64/jh7110-rt.config` + `merge-jh7110-rt.sh` verified against mainline Linux 6.13 (`PREEMPT_RT`, `NO_HZ_FULL`, `RCU_NOCB_CPU`, `CPU_ISOLATION`) and `jh7110-deepcomputing-fml13v01.dtb` compiled.
+- [x] Rootless SD-card image builder (`image/monarchy-sd-image.sh`) and explicit cross-toolchain helper (`scripts/monarchy-cross.sh`).
+- [x] DeMoD local core-pinned runtime (`etc/monarchy/demod.conf`, `etc/rc.d/rc.demod`, `etc/security/limits.d/99-monarchy-audio.conf`, `scripts/demod*`), `packages/demod.list`, `docs/DEMOD.md`, and 6 SlackBuilds (`demod-ui`, `demod-mixer`, `demod-quanta`, `demod-rt`, `demod-orchestrator`, `dsp-ctl`).
+- [x] Cross-compiled and `qemu-riscv64` smoke-tested: `monarchy-handbook`, `corona` screensaver (byte-identical to x86-64), `dsp-ctl`, all 14 `demod-quanta` CLIs, and 21/21 `audio-stack` IPC tests.
+- [ ] Build `riscv64` sysroot with `pipewire`/`jack2`, `SDL2`, and `lua5.4` for `demod-rt` and `demod-ui`, plus native/cross GHC >= 9.12 build of `demod-orchestrator`.
+- [ ] Real hardware boot test on physical DeepComputing FML13V01 mainboard (UART console, microSD boot, PREEMPT_RT `cyclictest`, and live local DeMoD audio).

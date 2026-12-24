@@ -502,3 +502,7 @@ what you expected, and what happened, with the exact error message.
   `tools/monarchy-fwcheck/`. See [SECURITY.md](SECURITY.md) and
   [EXSECUTOR.md](EXSECUTOR.md).
 - **Testing.** `vm/` has a QEMU/KVM harness for Slackware guests.
+
+### Framework 13 RISC-V & Local DeMoD Audio
+
+Monarchy includes a rootless SD-card image builder (`image/monarchy-sd-image.sh`), a mainline Linux >= 6.13 `PREEMPT_RT` kernel fragment (`kernel/riscv64/jh7110-rt.config`), and local core-pinned DeMoD audio support (`/etc/monarchy/demod.conf`, `/etc/rc.d/rc.demod`, `demod-user-start`). See `boards/framework13-riscv/README.md` and `docs/DEMOD.md`.

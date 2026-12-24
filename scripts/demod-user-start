@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# scripts/demod-user-start -- per-user DeMoD engine supervisor (no systemd).
+# Starts demod-orchestrator on DEMOD_HOUSEKEEPING_CPUS with demod-rt pinned to
+# DEMOD_RT_CPUS at SCHED_FIFO DEMOD_RT_PRIO, plus optional demod-autolink.
+set -euo pipefail
+
+CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+if [ -r "$CONF" ]; then
+  # shellcheck disable=SC1090
+  . "$CONF"
+fi
+
+ENGINE="${DEMOD_ENGINE:-local}"
+HK_CPUS="${DEMOD_HOUSEKEEPING_CPUS:-0-1}"
+AUTOLINK="${DEMOD_AUTOLINK:-no}"
+ORCH_BIN="${DEMOD_ORCHESTRATOR_BIN:-/usr/bin/demod-orchestrator}"
+RT_WRAPPER="${DEMOD_RT_WRAPPER:-/usr/bin/demod-rt-pinned}"
+AUTOLINK_BIN="${DEMOD_AUTOLINK_BIN:-/usr/bin/demod-autolink}"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+RUN_DIR="${RUNTIME_DIR}/demod"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/demod"
+SOCK="${DEMOD_CONTROL_SOCK:-${RUN_DIR}/control.sock}"
+ORCH_PIDFILE="${RUN_DIR}/orchestrator.pid"
+AUTO_PIDFILE="${RUN_DIR}/autolink.pid"
+
+is_running() {
+  local pf="$1"
+  [ -r "$pf" ] || return 1
+  local pid
+  pid="$(cat "$pf")"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+start_demod() {
+  if [ "$ENGINE" = "remote" ]; then
+    echo "demod-user-start: DEMOD_ENGINE=remote (${DEMOD_REMOTE_ADDRESS:-10.78.0.2:47000}); no local engine started."
+    return 0
+  fi
+  if [ ! -x "$ORCH_BIN" ]; then
+    echo "demod-user-start: missing ${ORCH_BIN} (install demod-orchestrator)" >&2
+    return 1
+  fi
+  mkdir -p "$RUN_DIR" "$STATE_DIR"
+  if is_running "$ORCH_PIDFILE"; then
+    echo "demod-user-start: demod-orchestrator already running (pid $(cat "$ORCH_PIDFILE"))"
+  else
+    local rt_arg="$RT_WRAPPER"
+    if [ ! -x "$rt_arg" ]; then rt_arg="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"; fi
+    local cmd=("$ORCH_BIN" --control-socket "$SOCK" --rt-binary "$rt_arg" --data-dir "$STATE_DIR")
+    if [ -n "$HK_CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$HK_CPUS" true 2>/dev/null; then
+      cmd=(taskset -c "$HK_CPUS" "${cmd[@]}")
+    fi
+    "${cmd[@]}" >> "${STATE_DIR}/orchestrator.log" 2>&1 &
+    echo "$!" > "$ORCH_PIDFILE"
+    echo "demod-user-start: started demod-orchestrator (pid $(cat "$ORCH_PIDFILE"), hk=${HK_CPUS}, rt=${DEMOD_RT_CPUS:-2-3} prio=${DEMOD_RT_PRIO:-80})"
+  fi
+  if [ "$AUTOLINK" = "yes" ] && [ -x "$AUTOLINK_BIN" ]; then
+    if ! is_running "$AUTO_PIDFILE"; then
+      "$AUTOLINK_BIN" >> "${STATE_DIR}/autolink.log" 2>&1 &
+      echo "$!" > "$AUTO_PIDFILE"
+      echo "demod-user-start: started demod-autolink (pid $(cat "$AUTO_PIDFILE"))"
+    fi
+  fi
+}
+
+stop_demod() {
+  for pf in "$AUTO_PIDFILE" "$ORCH_PIDFILE"; do
+    if is_running "$pf"; then
+      kill "$(cat "$pf")" 2>/dev/null || true
+    fi
+    rm -f "$pf"
+  done
+  rm -f "$SOCK"
+  echo "demod-user-start: stopped"
+}
+
+status_demod() {
+  if [ "$ENGINE" = "remote" ]; then
+    echo "mode: remote (${DEMOD_REMOTE_ADDRESS:-10.78.0.2:47000})"
+    return 0
+  fi
+  echo "mode: local (rt_cpus=${DEMOD_RT_CPUS:-2-3}, hk_cpus=${HK_CPUS}, rt_prio=${DEMOD_RT_PRIO:-80})"
+  if is_running "$ORCH_PIDFILE"; then
+    echo "orchestrator: running (pid $(cat "$ORCH_PIDFILE"))"
+  else
+    echo "orchestrator: stopped"
+    return 1
+  fi
+}
+
+case "${1:-start}" in
+  start)   start_demod ;;
+  stop)    stop_demod ;;
+  restart) stop_demod; start_demod ;;
+  status)  status_demod ;;
+  -h|--help) echo "Usage: demod-user-start {start|stop|restart|status}" ;;
+  *) echo "Usage: demod-user-start {start|stop|restart|status}" >&2; exit 2 ;;
+esac

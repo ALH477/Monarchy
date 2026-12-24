@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# scripts/demod -- MonarchyOS DeMoD TERMINUS launcher (local core-pinned default).
+set -euo pipefail
+
+CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+if [ -r "$CONF" ]; then
+  # shellcheck disable=SC1090
+  . "$CONF"
+fi
+
+ENGINE="${DEMOD_ENGINE:-local}"
+HK_CPUS="${DEMOD_HOUSEKEEPING_CPUS:-0-1}"
+UI_BIN="${DEMOD_UI_BIN:-/usr/bin/demod-ui}"
+ORCH_BIN="${DEMOD_ORCHESTRATOR_BIN:-/usr/bin/demod-orchestrator}"
+RT_WRAPPER="${DEMOD_RT_WRAPPER:-/usr/bin/demod-rt-pinned}"
+HOME_LUA="${DEMOD_HOME_LUA:-/usr/share/demod/terminus/home.lua}"
+PATCH_DIR="${DEMOD_PATCH_DIR:-/usr/share/demod/terminus/patches}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/demod"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+SOCK="${DEMOD_CONTROL_SOCK:-${RUNTIME_DIR}/demod/control.sock}"
+
+export SDL_VIDEO_WAYLAND_WMCLASS="DeMoD"
+export SDL_VIDEO_X11_WMCLASS="DeMoD"
+export DEMOD_UI_BIN="$UI_BIN"
+export DEMOD_PATCH_DIR="$PATCH_DIR"
+
+run_hk() {
+  if [ -n "$HK_CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$HK_CPUS" true 2>/dev/null; then
+    taskset -c "$HK_CPUS" "$@"
+  else
+    "$@"
+  fi
+}
+
+if [ "$ENGINE" = "remote" ]; then
+  ADDR="${DEMOD_REMOTE_ADDRESS:-10.78.0.2:47000}"
+  export DEMOD_REMOTE_ADDRESS="$ADDR"
+  export DEMOD_MIXER_ENGINE="${DEMOD_MIXER_ENGINE:-remote:${ADDR}}"
+  exec "$UI_BIN" "$HOME_LUA" "$@"
+fi
+
+export DEMOD_CONTROL_SOCK="$SOCK"
+ORCH_PID=""
+cleanup() {
+  if [ -n "$ORCH_PID" ]; then
+    kill "$ORCH_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+
+if [ ! -S "$SOCK" ]; then
+  mkdir -p "$(dirname "$SOCK")" "$STATE_DIR"
+  RT_ARG="$RT_WRAPPER"
+  if [ ! -x "$RT_ARG" ]; then
+    RT_ARG="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"
+  fi
+  run_hk "$ORCH_BIN" \
+    --control-socket "$SOCK" \
+    --rt-binary "$RT_ARG" \
+    --data-dir "$STATE_DIR" &
+  ORCH_PID=$!
+  sleep 1
+fi
+
+run_hk "$UI_BIN" "$HOME_LUA" "$@"

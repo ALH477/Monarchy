@@ -1,0 +1,18 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.
+
+                  |-----handy-ruler------------------------------------------------------|
+demod-orchestrator: demod-orchestrator (DeMoD control socket and SHM supervisor)
+demod-orchestrator:
+demod-orchestrator: Haskell daemon supervising demod-rt over a Unix control socket
+demod-orchestrator: ($XDG_RUNTIME_DIR/demod/control.sock) and lock-free shared memory.
+demod-orchestrator: Builds natively on x86_64 or riscv64 with GHC >= 9.12 (riscv64 NCG).
+demod-orchestrator:
+demod-orchestrator:
+demod-orchestrator:
+demod-orchestrator:
+demod-orchestrator:
+demod-orchestrator: Homepage: https://github.com/ALH477/DeMoD

@@ -189,3 +189,9 @@ plain-text and Slackware-native:
   unified `Super+Space` `monarchy-launcher` (`rofi` with `dmenu`
   fallback), natural `libinput` touchpad defaults, and ACPI brightness/volume/lid
   handling. See [desktop/README.md](desktop/README.md).
+
+## Framework 13 RISC-V (PREEMPT_RT) & DeMoD
+
+- **Board support & RT kernel (`boards/framework13-riscv/`, `kernel/riscv64/`):** Mainline Linux >= 6.13 fragment for the DeepComputing FML13V01 (StarFive JH7110, 4 cores, 8 GB RAM) with `CONFIG_PREEMPT_RT=y`, `CONFIG_NO_HZ_FULL=y`, `CONFIG_RCU_NOCB_CPU=y`, and `CONFIG_CPU_ISOLATION=y` (verified via `olddefconfig` on Linux 6.13) plus `extlinux.conf` isolating CPUs 2–3.
+- **Rootless SD-card image (`image/monarchy-sd-image.sh`):** Builds a 100 MiB GPT SD image (FAT32 boot + ext4 root) in ~1s without root privileges, plus `scripts/monarchy-cross.sh` for explicit `riscv64` cross-compilation.
+- **DeMoD audio suite (`docs/DEMOD.md`, `slackbuilds/demod-*`, `slackbuilds/dsp-ctl/`):** SlackBuilds, `/etc/monarchy/demod.conf`, `/etc/rc.d/rc.demod`, `/etc/security/limits.d/99-monarchy-audio.conf`, core-pinned `demod-rt-pinned` (`taskset` + `chrt -f`), `demod-user-start`, and optional `demod-autolink`.

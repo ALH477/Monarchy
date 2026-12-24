@@ -1,0 +1,30 @@
+#!/bin/bash
+# Slackware build script for demod-mixer (touch-first Lua channel-strip surface)
+set -e
+
+PRGNAM=demod-mixer
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+ARCH=noarch
+DEMOD_SRC=${DEMOD_SRC:-/usr/local/src/DeMoD}
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+if [ ! -d "$DEMOD_SRC/apps/mixer" ]; then
+  echo "demod-mixer.SlackBuild: set DEMOD_SRC to a checkout of https://github.com/ALH477/DeMoD" >&2
+  exit 1
+fi
+
+rm -rf "$PKG"
+mkdir -p "$PKG/usr/share/demod/mixer" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install" "$OUTPUT"
+cp -a "$DEMOD_SRC/apps/mixer/"* "$PKG/usr/share/demod/mixer/"
+cat "$CWD/$PRGNAM.SlackBuild" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

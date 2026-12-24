@@ -1,0 +1,18 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.
+
+        |-----handy-ruler------------------------------------------------------|
+demod-rt: demod-rt (DeMoD deterministic real-time audio engine)
+demod-rt:
+demod-rt: C11 JACK / PipeWire-JACK real-time audio engine for DeMoD. Designed to
+demod-rt: run locally pinned to dedicated isolated CPU cores via taskset and
+demod-rt: SCHED_FIFO (chrt -f) on PREEMPT_RT kernels.
+demod-rt:
+demod-rt:
+demod-rt:
+demod-rt:
+demod-rt:
+demod-rt: Homepage: https://github.com/ALH477/DeMoD
