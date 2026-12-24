@@ -333,7 +333,7 @@ jobs:
           rm -rf "$rt_tmp"
           # Verify demod-rt-pinned passes --core 2 by default
           stub="$(mktemp)"
-          printf "#!/bin/sh\necho \"ARGS:$*\"\n" > "$stub"
+          printf '#!/bin/sh\necho "ARGS:$*"\n' > "$stub"
           chmod +x "$stub"
           MONARCHY_DEMOD_CONF=etc/monarchy/demod.conf DEMOD_RT_BIN="$stub" DEMOD_RT_CPUS="" DEMOD_RT_PRIO="" scripts/demod-rt-pinned | grep -qx "ARGS:--core 2"
           rm -f "$stub"
