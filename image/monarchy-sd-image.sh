@@ -29,6 +29,7 @@ UBOOT_ITB=""
 BOOT_MB=32
 ROOT_MB=64
 STAGE_BINS=()
+PACKAGE_DIRS=()
 
 usage() {
   cat <<'EOF'
@@ -38,6 +39,9 @@ Options:
   --output <file.img>    Output raw SD-card image path (required)
   --rootfs <dir>         Pack an existing rootfs directory
   --minimal-rootfs       Generate a lean Slackware-style Monarchy riscv64 rootfs
+  --packages <dir>       Install all *.txz Slackware packages from <dir> into rootfs
+                         rootlessly (repeatable; records pkgtools metadata and applies
+                         safe relative symlink stanzas from install/doinst.sh)
   --stage-bin <file>     Copy a cross-compiled binary into /usr/bin (repeatable, with --minimal-rootfs)
   --kernel <Image>       RISC-V Linux kernel Image to copy to boot partition (/Image)
   --dtb <file.dtb>       DeviceTree blob to copy to /dtbs/starfive/<basename>
@@ -55,6 +59,7 @@ while [ $# -gt 0 ]; do
     --output)         OUTPUT="${2:?--output requires a path}"; shift 2 ;;
     --rootfs)         ROOTFS="${2:?--rootfs requires a directory}"; shift 2 ;;
     --minimal-rootfs) MINIMAL_ROOTFS="yes"; shift ;;
+    --packages)       PACKAGE_DIRS+=("${2:?--packages requires a directory}"); shift 2 ;;
     --stage-bin)      STAGE_BINS+=("${2:?--stage-bin requires a file}"); shift 2 ;;
     --kernel)         KERNEL="${2:?--kernel requires a file}"; shift 2 ;;
     --dtb)            DTB="${2:?--dtb requires a file}"; shift 2 ;;
@@ -92,6 +97,11 @@ fi
 if { [ -n "$SPL" ] && [ -z "$UBOOT_ITB" ]; } || { [ -z "$SPL" ] && [ -n "$UBOOT_ITB" ]; }; then
   echo "monarchy-sd-image.sh: --spl and --uboot-itb must be passed together" >&2; exit 2
 fi
+for pdir in "${PACKAGE_DIRS[@]}"; do
+  if [ ! -d "$pdir" ]; then
+    echo "monarchy-sd-image.sh: --packages directory not found: $pdir" >&2; exit 1
+  fi
+done
 
 for cmd in sfdisk mkfs.vfat mkfs.ext4 mmd mcopy dd truncate; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -127,7 +137,6 @@ sysfs                /sys   sysfs defaults          0 0
 tmpfs                /run   tmpfs defaults,mode=0755 0 0
 EOF
 
-  # Minimal BSD-style Slackware rc.S / rc.M / rc.local
   cat > "$r/etc/rc.d/rc.S" <<'EOF'
 #!/bin/sh
 # /etc/rc.d/rc.S -- minimal MonarchyOS riscv64 system initialization
@@ -157,7 +166,6 @@ EOF
 EOF
   chmod 0755 "$r/etc/rc.d/rc.local"
 
-  # Copy Monarchy config and DeMoD scripts if present in the repo
   for f in monarchy.conf firewall.conf demod.conf; do
     if [ -f "${REPO_ROOT}/etc/monarchy/${f}" ]; then
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
@@ -183,7 +191,6 @@ EOF
     cp "${REPO_ROOT}/docs/HANDBOOK.md" "$r/usr/share/monarchy/HANDBOOK.md"
   fi
 
-  # Stage any user-supplied cross-compiled binaries
   local b
   for b in "${STAGE_BINS[@]}"; do
     if [ ! -f "$b" ]; then
@@ -195,9 +202,84 @@ EOF
   done
 }
 
+# Safely apply standard Slackware makepkg symlink stanzas from install/doinst.sh
+# without executing arbitrary target scripts on the cross-build host.
+apply_safe_doinst() {
+  local r="$1" doinst="$2" pkgbase="$3"
+  local line dir link target skipped=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      ""|\#*) continue ;;
+    esac
+    # Match: ( cd <relpath> ; rm -rf <link> ; ln -sf <target> <link> )
+    if [[ "$line" =~ ^\([[:space:]]*cd[[:space:]]+([^[:space:];]+)[[:space:]]*\;[[:space:]]*rm[[:space:]]+-rf[[:space:]]+([^[:space:];]+)[[:space:]]*\;[[:space:]]*ln[[:space:]]+-sf[[:space:]]+([^[:space:];]+)[[:space:]]+([^[:space:];\)]+)[[:space:]]*\)$ ]]; then
+      dir="${BASH_REMATCH[1]}"
+      link="${BASH_REMATCH[2]}"
+      target="${BASH_REMATCH[3]}"
+      # Reject absolute paths or parent escapes
+      case "$dir" in
+        /*|..|../*|*/..|*/../*) skipped=$((skipped + 1)); continue ;;
+      esac
+      case "$link" in
+        /*|..|../*|*/..|*/../*|*/*) skipped=$((skipped + 1)); continue ;;
+      esac
+      mkdir -p "${r}/${dir}"
+      rm -rf "${r:?}/${dir}/${link}"
+      ln -sf "$target" "${r}/${dir}/${link}"
+    else
+      skipped=$((skipped + 1))
+    fi
+  done < "$doinst"
+  if [ "$skipped" -gt 0 ]; then
+    echo "  note: ${pkgbase}: ${skipped} non-symlink doinst.sh line(s) deferred to /var/lib/pkgtools/scripts/${pkgbase}"
+  fi
+}
+
+install_txz_packages() {
+  local r="$1" pdir pkg pkgbase meta_dir installed=0
+  mkdir -p "$r/var/lib/pkgtools/packages" "$r/var/lib/pkgtools/scripts"
+  for pdir in "${PACKAGE_DIRS[@]}"; do
+    while IFS= read -r -d '' pkg; do
+      pkgbase="$(basename "$pkg" .txz)"
+      meta_dir="${WORK}/pkgmeta/${pkgbase}"
+      mkdir -p "$meta_dir"
+      tar -xJf "$pkg" -C "$r" --exclude="./install" --exclude="install"
+      tar -xJf "$pkg" -C "$meta_dir" ./install 2>/dev/null || tar -xJf "$pkg" -C "$meta_dir" install 2>/dev/null || true
+      {
+        echo "PACKAGE NAME:     ${pkgbase}"
+        echo "COMPRESSED PACKAGE SIZE:     $(( $(wc -c < "$pkg") / 1024 ))K"
+        echo "PACKAGE LOCATION: ${pkg}"
+        echo "PACKAGE DESCRIPTION:"
+        if [ -f "${meta_dir}/install/slack-desc" ]; then
+          grep -v '^#' "${meta_dir}/install/slack-desc" | grep -v '^[[:space:]]*|-----handy-ruler' | sed '/^$/d'
+        fi
+        echo "FILE LIST:"
+        tar -tJf "$pkg" | sed 's|^\./||' | grep -v '^$' | grep -v '^install/'
+      } > "$r/var/lib/pkgtools/packages/${pkgbase}"
+      if [ -f "${meta_dir}/install/doinst.sh" ]; then
+        cp "${meta_dir}/install/doinst.sh" "$r/var/lib/pkgtools/scripts/${pkgbase}"
+        chmod 0755 "$r/var/lib/pkgtools/scripts/${pkgbase}"
+        apply_safe_doinst "$r" "${meta_dir}/install/doinst.sh" "$pkgbase"
+      fi
+      installed=$((installed + 1))
+    done < <(find "$pdir" -maxdepth 1 -type f -name "*.txz" -print0 | sort -z)
+  done
+  echo "Installed ${installed} Slackware .txz package(s) into rootfs"
+}
+
 if [ "$MINIMAL_ROOTFS" = "yes" ]; then
   ROOTFS="${WORK}/rootfs"
   build_minimal_rootfs "$ROOTFS"
+elif [ "${#PACKAGE_DIRS[@]}" -gt 0 ]; then
+  # Copy caller rootfs so --packages does not mutate the source directory
+  STAGED_ROOTFS="${WORK}/rootfs"
+  mkdir -p "$STAGED_ROOTFS"
+  cp -a "${ROOTFS}/." "$STAGED_ROOTFS/"
+  ROOTFS="$STAGED_ROOTFS"
+fi
+
+if [ "${#PACKAGE_DIRS[@]}" -gt 0 ]; then
+  install_txz_packages "$ROOTFS"
 fi
 
 # --- Build FAT32 boot partition image (rootless via mkfs.vfat + mtools) ---
@@ -219,7 +301,6 @@ truncate -s "${ROOT_MB}M" "$ROOT_IMG"
 mkfs.ext4 -q -F -L "MONARCHY_ROOT" -d "$ROOTFS" "$ROOT_IMG"
 
 # --- Assemble GPT disk image ----------------------------------------------
-# Sectors are 512 bytes; 1 MiB = 2048 sectors.
 SECTOR_PER_MB=2048
 BOOT_SECTORS=$((BOOT_MB * SECTOR_PER_MB))
 ROOT_SECTORS=$((ROOT_MB * SECTOR_PER_MB))

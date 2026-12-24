@@ -130,5 +130,6 @@ Follow [vm/README.md](../vm/README.md):
 - [x] Rootless SD-card image builder (`image/monarchy-sd-image.sh`) and explicit cross-toolchain helper (`scripts/monarchy-cross.sh`).
 - [x] DeMoD local core-pinned runtime (`etc/monarchy/demod.conf`, `etc/rc.d/rc.demod`, `etc/security/limits.d/99-monarchy-audio.conf`, `scripts/demod*`), `packages/demod.list`, `docs/DEMOD.md`, and 6 SlackBuilds (`demod-ui`, `demod-mixer`, `demod-quanta`, `demod-rt`, `demod-orchestrator`, `dsp-ctl`).
 - [x] Cross-compiled and `qemu-riscv64` smoke-tested: `monarchy-handbook`, `corona` screensaver (byte-identical to x86-64), `dsp-ctl`, all 14 `demod-quanta` CLIs, and 21/21 `audio-stack` IPC tests.
-- [ ] Build `riscv64` sysroot with `pipewire`/`jack2`, `SDL2`, and `lua5.4` for `demod-rt` and `demod-ui`, plus native/cross GHC >= 9.12 build of `demod-orchestrator`.
+- [x] Nix-to-Slackware `.txz` converter (`scripts/monarchy-nix2txz.sh`, `docs/NIX2TXZ.md`, `tests/nix2txz-test.sh`) and `image/monarchy-sd-image.sh --packages` rootless `.txz` installer, verified end-to-end on real `riscv64` and `x86_64` Nix closures (`qemu-riscv64` execution, 0 `/nix/store` leaks).
+- [ ] Convert owner's prebuilt `riscv64` DeMoD Nix closures (`demod-rt`, `demod-ui`, `demod-orchestrator`) via `monarchy-nix2txz.sh` (or build native `riscv64` sysroot with `pipewire`/`jack2`, `SDL2`, `lua5.4`, and GHC >= 9.12).
 - [ ] Real hardware boot test on physical DeepComputing FML13V01 mainboard (UART console, microSD boot, PREEMPT_RT `cyclictest`, and live local DeMoD audio).

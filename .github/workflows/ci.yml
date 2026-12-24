@@ -295,8 +295,9 @@ jobs:
       - name: RISC-V board config, cross helper, DeMoD scripts, and rootless SD image smoke test
         run: |
           set -e
-          sudo apt-get install -y dosfstools mtools e2fsprogs fdisk
-          shellcheck kernel/riscv64/merge-jh7110-rt.sh scripts/monarchy-cross.sh image/monarchy-sd-image.sh scripts/demod scripts/demod-mixer scripts/demod-rt-pinned scripts/demod-user-start scripts/demod-autolink etc/rc.d/rc.demod
+          sudo apt-get install -y dosfstools mtools e2fsprogs fdisk patchelf gcc-riscv64-linux-gnu
+          shellcheck kernel/riscv64/merge-jh7110-rt.sh scripts/monarchy-cross.sh image/monarchy-sd-image.sh scripts/monarchy-nix2txz.sh tests/nix2txz-test.sh scripts/demod scripts/demod-mixer scripts/demod-rt-pinned scripts/demod-user-start scripts/demod-autolink etc/rc.d/rc.demod
+          tests/nix2txz-test.sh
           scripts/monarchy-cross.sh --help | grep -Fq "riscv64"
           grep -qx "CONFIG_PREEMPT_RT=y" kernel/riscv64/jh7110-rt.config
           grep -qx "CONFIG_NO_HZ_FULL=y" kernel/riscv64/jh7110-rt.config

@@ -28,6 +28,10 @@ On Monarchy — including the 4-core **Framework Laptop 13 RISC-V** (DeepComputi
 
 GHC 9.12 (merged in GHC MR !13105) added a native `riscv64` code generator (NCG), and Debian `riscv64` ships a native `ghc` package. Because the Framework 13 RISC-V board has 8 GB of RAM, building `demod-orchestrator` natively on the board with GHC >= 9.12 + `cabal-install >= 3.14` (`--flag=-bt-midi`) is a viable path alongside building a GHC cross-compiler on x86-64. The control socket (`DeMoD/Control.hs`) speaks a stateful JSON-lines + STM + OSC + single-writer shared-memory protocol, so Monarchy does **not** ship a fake partial replacement.
 
+### Packaging prebuilt NixOS `riscv64` closures into `.txz` (`scripts/monarchy-nix2txz.sh`)
+
+If you have already built `demod-rt`, `demod-ui`, `demod-mixer`, `demod-orchestrator`, or `dsp-ctl` for `riscv64` in a Nix store on another machine, you do **not** need to rebuild PipeWire/SDL2/GHC from scratch on Monarchy. Export the closure as a tarball (`nix-store -qR`) and run `scripts/monarchy-nix2txz.sh` to produce a relocated, `/nix/store`-free Slackware `.txz` that installs straight into the SD image via `image/monarchy-sd-image.sh --packages <dir>`. See [`docs/NIX2TXZ.md`](NIX2TXZ.md) for exact laptop commands and shared-runtime deduplication.
+
 ### Notes on PipeWire / JACK for `demod-rt` on `riscv64`
 
 Local mode requires a JACK API provider (`pipewire` with `pipewire-jack`, or `jack2`) in the target `riscv64` sysroot (`SYSROOT=/path/to/sysroot`) when cross-building `demod-rt`, and on the target rootfs at runtime. On Slackware64-15.0 (x86-64), PipeWire is included in the base distribution.
