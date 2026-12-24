@@ -75,6 +75,88 @@ else
   diff -u "$TMP/plain.expected" "$TMP/plain.actual" >&2 || true
 fi
 
+# 3b. Hanging indent: continuation lines of list items align under the item text
+cat > "$TMP/lists.md" <<'EOF'
+# Lists
+
+1. one
+2. two
+3. three
+4. four
+5. five
+6. six
+7. seven
+8. eight
+9. nine
+10. Ten numbered item with a longer text that wraps onto more lines
+    and continues here on an indented line that also wraps around again.
+11. Eleven.
+
+- Top bullet item whose text is long enough to wrap several times over
+  and whose continuation line is indented by two spaces in the source.
+
+   - Nested bullet item with enough text to wrap onto a second line
+     and a continuation line indented five spaces.
+
+> A blockquote whose text is long enough to wrap onto a second line.
+
+After the list.
+EOF
+cat > "$TMP/lists.expected" <<'EOF'
+Lists
+=====
+
+  1. one
+  2. two
+  3. three
+  4. four
+  5. five
+  6. six
+  7. seven
+  8. eight
+  9. nine
+  10. Ten numbered item with a longer text
+      that wraps onto more lines
+      and continues here on an indented
+      line that also wraps around again.
+  11. Eleven.
+
+  - Top bullet item whose text is long enough
+    to wrap several times over
+    and whose continuation line is indented
+    by two spaces in the source.
+
+    - Nested bullet item with enough text to
+      wrap onto a second line
+      and a continuation line indented five
+      spaces.
+
+  | A blockquote whose text is long enough to
+  | wrap onto a second line.
+
+After the list.
+EOF
+"$BIN" --plain --cols 44 "$TMP/lists.md" > "$TMP/lists.actual"
+if cmp -s "$TMP/lists.expected" "$TMP/lists.actual"; then
+  ok "--plain hanging indent (bullets, nested bullets, numbered, quotes)"
+else
+  bad "--plain hanging indent"
+  diff -u "$TMP/lists.expected" "$TMP/lists.actual" >&2 || true
+fi
+
+# 3c. List-item continuation lines and code blocks inside list items in docs/HANDBOOK.md
+if [[ -r "$HANDBOOK" ]]; then
+  "$BIN" --plain --cols 50 "$HANDBOOK" > "$TMP/hb50.txt"
+  if grep -qx '    under /etc that you can open and read.' "$TMP/hb50.txt" \
+    && grep -qx '     together with its checksum file.' "$TMP/hb50.txt" \
+    && grep -qx '    sha256sum slackware64-15.0-install-dvd.iso' "$TMP/hb50.txt" \
+    && ! grep -qx 'sh' "$TMP/hb50.txt"; then
+    ok "HANDBOOK.md list continuations hang; indented fences render as code"
+  else
+    bad "HANDBOOK.md list continuations / indented fences"
+  fi
+fi
+
 # 4. --render 24-bit ANSI heraldic palette & structure
 "$BIN" --render --cols 80 --rows 24 "$FIXTURE" > "$TMP/render.ansi"
 if grep -q "MONARCHY" "$TMP/render.ansi" \
@@ -94,6 +176,46 @@ if ! grep -q "CONTENTS" "$TMP/render-notoc.ansi" && grep -q "Crown Guide" "$TMP/
   ok "--render --no-toc"
 else
   bad "--render --no-toc"
+fi
+
+# 5b. TOC sidebar: long titles end in an ellipsis; wide terminals widen the sidebar
+if [[ -r "$HANDBOOK" ]]; then
+  toc_col() {
+    "$BIN" --render --cols "$1" --rows 24 "$HANDBOOK" | python3 -c 'import re, sys
+s = sys.stdin.buffer.read().decode("utf-8")
+tok = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
+rows, row, pos = {}, 0, 0
+while pos < len(s):
+    m = tok.match(s, pos)
+    if m:
+        if m.group(2) == "H":
+            row = int(m.group(1).split(";")[0] or "1")
+        pos = m.end()
+        continue
+    j = pos
+    while j < len(s) and s[j] != "\x1b":
+        j += 1
+    rows.setdefault(row, []).append(s[pos:j])
+    pos = j
+for k in sorted(rows):
+    line = "".join(rows[k])
+    if "\u2502" in line:
+        sys.stdout.write(line.split("\u2502")[0] + "\n")
+'; }
+  toc_col 80 > "$TMP/toc80.txt"
+  toc_col 112 > "$TMP/toc112.txt"
+  w80=$(awk 'NR == 1 { print length($0) }' "$TMP/toc80.txt")
+  w112=$(awk 'NR == 1 { print length($0) }' "$TMP/toc112.txt")
+  if grep -q '2\. Getting the ISO…' "$TMP/toc80.txt" \
+    && grep -q '2\. Getting the ISO and maki…' "$TMP/toc112.txt" \
+    && grep -q '12\. Troubleshooting and help' "$TMP/toc112.txt" \
+    && [[ "$w80" -eq 29 && "$w112" -eq 37 ]] \
+    && ! grep -q '│' "$TMP/toc112.txt"; then
+    ok "TOC ellipsis on truncated titles; sidebar 24 cols wide at 80, 32 cols wide at 112"
+  else
+    bad "TOC ellipsis / sidebar width (w80=$w80 w112=$w112)"
+    cat "$TMP/toc80.txt" "$TMP/toc112.txt" >&2
+  fi
 fi
 
 # 6. Full docs/HANDBOOK.md smoke
@@ -182,6 +304,7 @@ PYEOF
   check_parity "fixture --plain"          1 60 24 "$FIXTURE"
   check_parity "fixture --toc"            2 60 24 "$FIXTURE"
   check_parity "fixture --render"         3 80 24 "$FIXTURE"
+  check_parity "lists --plain (hanging indent)" 1 44 24 "$TMP/lists.md"
   check_parity "fixture --render --no-toc" 4 80 24 "$FIXTURE"
   # Scripted interactive TUI events: j, Tab, j, Enter, /, s, t, e, p, Enter, ?, q
   EV="016a000000 0109000000 016a000000 010d000000 012f000000 0173000000 0174000000 0165000000 0170000000 010d000000 013f000000 0171000000"
@@ -189,6 +312,7 @@ PYEOF
   if [[ -r "$HANDBOOK" ]]; then
     check_parity "HANDBOOK.md --plain"    1 78 30 "$HANDBOOK"
     check_parity "HANDBOOK.md --render"   3 100 30 "$HANDBOOK"
+    check_parity "HANDBOOK.md --render 112" 3 112 34 "$HANDBOOK"
   fi
 
   if [[ -n "$SYSCALL_AUDIT" && -x "$SYSCALL_AUDIT" ]]; then

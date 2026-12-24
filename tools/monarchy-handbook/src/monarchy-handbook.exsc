@@ -72,6 +72,7 @@ functio hb_put_sv(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 148, 130); }
 functio hb_put_sh(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 148, 128); }
 functio hb_put_tri(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 150, 184); }
 functio hb_put_dia(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 151, 134); }
+functio hb_put_ell(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 128, 166); }
 functio hb_put_bar(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 150, 142); }
 functio hb_put_qbar(s: Scriptor) -> mensura { redde hb_utf8_3(s, 226, 148, 131); }
 
@@ -536,6 +537,11 @@ functio hb_compute_pane_widths(st: &mutabilis HbState) -> u8 {
         si c ge 72 {
             mutabilis tw: mensura = 28;
             si c lt 88 { tw = 24; }
+            si c ge 100 {
+                tw = (c * 3) / 10;
+                si tw gt 32 { tw = 32; }
+                si tw lt 28 { tw = 28; }
+            }
             (*st).toc_w = tw;
             (*st).body_w = c - 3 - tw;
         } aliter {
@@ -558,6 +564,13 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
     mutabilis in_fence: u8 = 0;
     mutabilis want_rubric: u8 = 0;
     mutabilis last_blank: u8 = 1;
+    // List continuation: li_on = inside a list item; li_ind = hanging indent
+    // of its continuation lines; li_need = indent required on later lines.
+    mutabilis li_on: u8 = 0;
+    mutabilis li_ind: u8 = 0;
+    mutabilis li_need: mensura = 0;
+    // Leading spaces of an indented opening fence (stripped from its lines).
+    mutabilis fence_ind: mensura = 0;
     mutabilis wrap_w: mensura = wrap_w_in;
     si wrap_w lt 20 { wrap_w = 20; }
     mutabilis kinds: acies<u8, 4> = [0; 4];
@@ -579,22 +592,48 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
         mutabilis next_pos: mensura = eol;
         si eol lt n { next_pos = eol + 1; }
 
+        // A fence may be indented (e.g. a code block inside a list item).
+        mutabilis fpos: mensura = pos;
+        mutabilis f_sp: u8 = 1;
+        dum f_sp eq 1 terminus 64 {
+            si fpos ge lend { f_sp = 0; }
+            aliter {
+                si (*st).doc[fpos] eq 32 { fpos = fpos + 1; }
+                aliter { f_sp = 0; }
+            }
+        }
         mutabilis is_fence: u8 = 0;
-        si lend - pos ge 3 {
-            si (*st).doc[pos] eq 96 {
-                si (*st).doc[pos + 1] eq 96 {
-                    si (*st).doc[pos + 2] eq 96 { is_fence = 1; }
+        si lend - fpos ge 3 {
+            si (*st).doc[fpos] eq 96 {
+                si (*st).doc[fpos + 1] eq 96 {
+                    si (*st).doc[fpos + 2] eq 96 { is_fence = 1; }
                 }
             }
         }
 
         si is_fence eq 1 {
-            si in_fence eq 0 { in_fence = 1; } aliter { in_fence = 0; }
+            si in_fence eq 0 {
+                in_fence = 1;
+                fence_ind = fpos - pos;
+            } aliter {
+                in_fence = 0;
+                fence_ind = 0;
+            }
             last_blank = 0;
             pos = next_pos;
         } aliter {
             si in_fence eq 1 {
-                firma ok = hb_push_line(st, pos, lend - pos, 9, 2);
+                mutabilis cstart: mensura = pos;
+                mutabilis strip: mensura = fence_ind;
+                dum strip gt 0 terminus 64 {
+                    si cstart lt lend {
+                        si (*st).doc[cstart] eq 32 {
+                            cstart = cstart + 1;
+                            strip = strip - 1;
+                        } aliter { strip = 0; }
+                    } aliter { strip = 0; }
+                }
+                firma ok = hb_push_line(st, cstart, lend - cstart, 9, 2);
                 last_blank = 0;
                 pos = next_pos;
             } aliter {
@@ -622,6 +661,7 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
                     last_blank = 0;
                     firma c0: u8 = (*st).doc[p];
                     mutabilis handled: u8 = 0;
+                    si lead lt li_need { li_on = 0; }
 
                     // Headings: #, ##, ###
                     si c0 eq 35 {
@@ -648,6 +688,7 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
                                         kinds[2] = 0;
                                         kinds[3] = 2;
                                         firma ok2 = hb_wrap_span(st, tstart, lend, kinds, wrap_w);
+                                        li_on = 0;
                                         si lvl le 2 { want_rubric = 1; }
                                         aliter { want_rubric = 0; }
                                         handled = 1;
@@ -705,6 +746,9 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
                                     kinds[2] = bi;
                                     kinds[3] = bi + 2;
                                     firma ok = hb_wrap_span(st, p + 2, lend, kinds, wrap_w);
+                                    li_on = 1;
+                                    li_ind = bi + 2;
+                                    li_need = 2;
                                     want_rubric = 0;
                                     handled = 1;
                                 }
@@ -719,8 +763,11 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
                             kinds[0] = 8;
                             kinds[1] = 7;
                             kinds[2] = 2;
-                            kinds[3] = 5;
+                            kinds[3] = (2 + nstart - p) sicut u8;
                             firma ok = hb_wrap_span(st, p, lend, kinds, wrap_w);
+                            li_on = 1;
+                            li_ind = (2 + nstart - p) sicut u8;
+                            li_need = 2;
                             want_rubric = 0;
                             handled = 1;
                         }
@@ -739,6 +786,14 @@ functio hb_layout(st: &mutabilis HbState, wrap_w_in: mensura) -> u8 {
                         kinds[1] = 4;
                         kinds[2] = 0;
                         kinds[3] = 0;
+                        si li_on eq 1 {
+                            si lead ge li_need {
+                                kinds[0] = 7;
+                                kinds[1] = 7;
+                                kinds[2] = li_ind;
+                                kinds[3] = li_ind;
+                            }
+                        }
                         firma ok = hb_wrap_span(st, p, lend, kinds, wrap_w);
                     }
                 }
@@ -930,6 +985,56 @@ functio hb_emit_clipped(s: Scriptor, st: &mutabilis HbState, a: mensura, b: mens
         }
     }
     redde cols;
+}
+
+// Visible display columns of Markdown text doc[a..b) (same rules as
+// hb_emit_clipped: backticks and asterisks are hidden, links show their text).
+functio hb_clip_len(st: &mutabilis HbState, a: mensura, b: mensura) -> mensura {
+    mutabilis p: mensura = a;
+    mutabilis cols: mensura = 0;
+    dum p lt b terminus 512 {
+        firma c: u8 = (*st).doc[p];
+        si c eq 96 { p = p + 1; }
+        aliter {
+            si c eq 42 { p = p + 1; }
+            aliter {
+                p = hb_next_cp(st, p, b);
+                cols = cols + 1;
+            }
+        }
+    }
+    redde cols;
+}
+
+functio hb_emit_toc_title(s: Scriptor, st: &mutabilis HbState, a: mensura, b: mensura, maxc: mensura) -> mensura {
+    si hb_clip_len(st, a, b) le maxc {
+        redde hb_emit_clipped(s, st, a, b, maxc);
+    }
+    si maxc eq 0 { redde 0; }
+    // Drop spaces right before the ellipsis so it reads "word…".
+    mutabilis lim: mensura = maxc - 1;
+    mutabilis e: mensura = a;
+    mutabilis p: mensura = a;
+    mutabilis cols: mensura = 0;
+    dum p lt b terminus 512 {
+        si cols ge lim { p = b; }
+        aliter {
+            firma c: u8 = (*st).doc[p];
+            si c eq 96 { p = p + 1; }
+            aliter {
+                si c eq 42 { p = p + 1; }
+                aliter {
+                    p = hb_next_cp(st, p, b);
+                    cols = cols + 1;
+                    si c ne 32 { e = p; }
+                }
+            }
+        }
+    }
+    mutabilis w: mensura = hb_emit_clipped(s, st, a, e, lim);
+    firma _el = hb_put_ell(s);
+    w = w + 1;
+    redde w;
 }
 
 // Emit styled Markdown inline text from doc[a..b), capped at maxc visible columns.
@@ -1142,7 +1247,7 @@ functio hb_draw_toc_row(s: Scriptor, st: &mutabilis HbState, row_idx: mensura) -
     si tw gt used + 1 { avail = tw - used - 1; }
     firma a: mensura = (*st).t_off[tidx] sicut mensura;
     firma b: mensura = a + ((*st).t_len[tidx] sicut mensura);
-    firma emitted: mensura = hb_emit_clipped(s, st, a, b, avail);
+    firma emitted: mensura = hb_emit_toc_title(s, st, a, b, avail);
     used = used + emitted;
     si tw gt used { firma _pad = hb_spaces(s, tw - used); }
     firma _r = hb_nobold(s) + hb_bg_sable(s);
