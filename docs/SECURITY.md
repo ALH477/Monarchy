@@ -271,3 +271,35 @@ Installed files and modes:
 | `/etc/rc.d/rc.sysctl-monarchy` | 0755 |
 | `/etc/ssh/sshd_config.d/99-monarchy.conf` | 0644 |
 | `/etc/doas.conf.example` | 0600 |
+
+## First-boot SSH profile (SD images)
+
+For headless and RISC-V SD-card bring-up (`image/monarchy-sd-image.sh`), Monarchy
+provides an optional first-boot SSH profile:
+
+- **Non-root user only:** `--ssh-user` defaults to `monarch` (groups `wheel`,
+  `audio`) and rejects `root`. Root password is locked (`!`) and
+  `PermitRootLogin no` stays enforced.
+- **Hash-only storage & forced rotation:** `--ssh-password` (default public
+  value `monarchy`; override at build time!) is hashed with SHA-512 crypt
+  (`$6$...`) and written to `/etc/shadow` with `lastchange=0`, forcing an
+  immediate password change via PAM on first login. Plaintext never enters the
+  image.
+- **Firewall & drop-in:** `/etc/monarchy/firewall.conf` sets
+  `ALLOW_TCP_PORTS="22"` and `/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf`
+  temporarily overrides `99-monarchy.conf` to permit password and
+  keyboard-interactive authentication.
+- **Host key verification:** `/etc/rc.d/rc.banner` prints the ED25519 and RSA
+  host key fingerprints on `tty0` and `ttyS0` so you can verify them before
+  typing a password.
+
+Lock the machine back down to key-only SSH immediately after first login:
+
+```sh
+# From your workstation:
+ssh-copy-id monarch@<ip>
+
+# On the Monarchy board (as root / via doas):
+rm -f /etc/ssh/sshd_config.d/50-monarchy-firstboot.conf
+/etc/rc.d/rc.sshd restart
+```

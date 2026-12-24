@@ -260,5 +260,64 @@ else
   fail "cross-triple libdir shared library was not bundled"
 fi
 
+
+# --- Test 13: PAM lib/security/*.so relocation + /run/wrappers/bin/ scrubbing ---
+PAM_CLOSURE="${WORK}/pam-closure"
+PAM_MAIN="${PAM_CLOSURE}/nix/store/66666666666666666666666666666666-fake-pam-app-1.0"
+PAM_LIB="${PAM_CLOSURE}/nix/store/77777777777777777777777777777777-linux-pam-1.7.3"
+mkdir -p "${PAM_MAIN}/bin" "${PAM_LIB}/lib/security" "${PAM_LIB}/sbin"
+cp -a "${CLOSURE}/nix/store/"*-glibc-* "${PAM_CLOSURE}/nix/store/"
+
+cat > "${WORK}/pam_app.c" <<'EOF'
+#include <stdio.h>
+const char *pw_path = "/run/wrappers/bin/passwd";
+int main(void) { puts(pw_path); return 0; }
+EOF
+cat > "${WORK}/pam_fake.c" <<'EOF'
+const char *chkpwd_path = "/run/wrappers/bin/unix_chkpwd";
+int pam_sm_authenticate(void) { return chkpwd_path[0] ? 0 : 1; }
+EOF
+cat > "${WORK}/unix_chkpwd.c" <<'EOF'
+int main(void) { return 0; }
+EOF
+
+"$CC" -o "${PAM_MAIN}/bin/pam-app" "${WORK}/pam_app.c"
+"$CC" -shared -fPIC -o "${PAM_LIB}/lib/security/pam_fake.so" "${WORK}/pam_fake.c"
+"$CC" -o "${PAM_LIB}/sbin/unix_chkpwd" "${WORK}/unix_chkpwd.c"
+
+PAM_TXZ="${WORK}/out/fake-pam-app-1.0-${EXPECT_ARCH}-1_monarchy.txz"
+"${REPO_ROOT}/scripts/monarchy-nix2txz.sh" \
+  --input "$PAM_CLOSURE" \
+  --name fake-pam-app \
+  --version 1.0 \
+  --arch "$EXPECT_ARCH" \
+  --prefix /opt/monarchy/fake-pam-app \
+  --output "$PAM_TXZ" >/dev/null
+
+PAM_EXT="${WORK}/pam-extract"
+mkdir -p "$PAM_EXT"
+tar -xJf "$PAM_TXZ" -C "$PAM_EXT"
+
+# shellcheck disable=SC2016
+if [ -f "${PAM_EXT}/opt/monarchy/fake-pam-app/lib/security/pam_fake.so" ] && \
+   readelf -d "${PAM_EXT}/opt/monarchy/fake-pam-app/lib/security/pam_fake.so" 2>/dev/null | grep -q 'RUNPATH.*\$ORIGIN/\.\.'; then
+  # shellcheck disable=SC2016
+  ok 'PAM module lib/security/pam_fake.so bundled and RUNPATH set to $ORIGIN/..'
+else
+  fail "PAM module lib/security/pam_fake.so missing or RUNPATH wrong"
+fi
+
+if [ -f "${PAM_EXT}/opt/monarchy/fake-pam-app/bin/unix_chkpwd" ]; then
+  ok "linux-pam sbin/unix_chkpwd bundled into bin/unix_chkpwd"
+else
+  fail "unix_chkpwd not bundled"
+fi
+
+if grep -aqr '/run/wrappers/bin/' "${PAM_EXT}/opt/monarchy/fake-pam-app"; then
+  fail "/run/wrappers/bin/ string leaked into relocated PAM package"
+else
+  ok "/run/wrappers/bin/ scrubbed cleanly from ELF binaries"
+fi
+
 echo "nix2txz-test.sh: ${PASS} passed, ${FAIL} failed"
 [ "$FAIL" -eq 0 ]

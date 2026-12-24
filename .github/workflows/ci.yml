@@ -345,3 +345,4 @@ jobs:
           /sbin/sfdisk -l "$img" | grep -Fq "EFI System"
           /sbin/sfdisk -l "$img" | grep -Fq "Linux filesystem"
           rm -f "$img"
+          bash tests/sd-image-ssh-test.sh

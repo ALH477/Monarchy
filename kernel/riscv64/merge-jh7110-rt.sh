@@ -11,11 +11,16 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 FRAGMENT="${SCRIPT_DIR}/jh7110-rt.config"
 AUDIT="${SCRIPT_DIR}/rt-audit.sh"
 HARDENING="${REPO_ROOT}/kernel/monarchy-hardening.config"
+PERIPHERALS="${SCRIPT_DIR}/fml13v01-peripherals.config"
+DISPLAY_FRAG="${SCRIPT_DIR}/fml13v01-display-6.18.config"
+DISPLAY_PATCH_DIR="${SCRIPT_DIR}/patches/display"
 
 KERNEL_SRC=""
 OUT_DIR=""
 CROSS_COMPILE="${CROSS_COMPILE:-riscv64-linux-gnu-}"
 WITH_HARDENING="no"
+WITH_PERIPHERALS="no"
+WITH_DISPLAY="no"
 
 usage() {
   cat <<'EOF'
@@ -26,6 +31,8 @@ Options:
   --out <dir>            Out-of-tree build directory (O=<dir>; default: in-tree)
   --cross <prefix>       CROSS_COMPILE prefix (default: riscv64-linux-gnu-)
   --with-hardening       Also merge kernel/monarchy-hardening.config
+  --with-peripherals     Also merge kernel/riscv64/fml13v01-peripherals.config
+  --with-display         Apply kernel/riscv64/patches/display/series and merge FML13V01 DC8200/HDMI config
   -h, --help             Show this help
 EOF
 }
@@ -35,7 +42,9 @@ while [ $# -gt 0 ]; do
     --kernel-src)     KERNEL_SRC="${2:?--kernel-src requires a path}"; shift 2 ;;
     --out)            OUT_DIR="${2:?--out requires a path}"; shift 2 ;;
     --cross)          CROSS_COMPILE="${2:?--cross requires a prefix}"; shift 2 ;;
-    --with-hardening) WITH_HARDENING="yes"; shift ;;
+    --with-hardening)   WITH_HARDENING="yes"; shift ;;
+    --with-peripherals) WITH_PERIPHERALS="yes"; shift ;;
+    --with-display)     WITH_DISPLAY="yes"; shift ;;
     -h|--help)        usage; exit 0 ;;
     *)                echo "merge-jh7110-rt.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -59,10 +68,29 @@ if [ -n "$OUT_DIR" ]; then
   CFG_DIR="$OUT_DIR"
 fi
 
+if [ "$WITH_DISPLAY" = "yes" ] && [ -f "${DISPLAY_PATCH_DIR}/series" ]; then
+  if [ ! -f "$KERNEL_SRC/drivers/gpu/drm/verisilicon/vs_drv.c" ]; then
+    echo "==> Applying FML13V01 display patch series (${DISPLAY_PATCH_DIR}/series)..."
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      case "$p" in \#*) continue ;; esac
+      patch -d "$KERNEL_SRC" -p1 < "${DISPLAY_PATCH_DIR}/$p"
+    done < "${DISPLAY_PATCH_DIR}/series"
+  else
+    echo "==> FML13V01 display patches already present in $KERNEL_SRC"
+  fi
+fi
+
 echo "==> Generating base riscv defconfig..."
 make -C "$KERNEL_SRC" "${MAKE_ARGS[@]}" defconfig >/dev/null
 
 FRAGMENTS=("$FRAGMENT")
+if [ "$WITH_PERIPHERALS" = "yes" ]; then
+  FRAGMENTS+=("$PERIPHERALS")
+fi
+if [ "$WITH_DISPLAY" = "yes" ]; then
+  FRAGMENTS+=("$DISPLAY_FRAG")
+fi
 if [ "$WITH_HARDENING" = "yes" ]; then
   FRAGMENTS+=("$HARDENING")
 fi
@@ -82,5 +110,13 @@ make -C "$KERNEL_SRC" "${MAKE_ARGS[@]}" olddefconfig >/dev/null
 CFG="${CFG_DIR}/.config"
 echo "==> Auditing all JH7110 PREEMPT_RT symbols in ${CFG}:"
 bash "$AUDIT" --config "$CFG" --fragment "$FRAGMENT"
+if [ "$WITH_PERIPHERALS" = "yes" ]; then
+  echo "==> Auditing FML13V01 peripheral symbols in ${CFG}:"
+  bash "$AUDIT" --config "$CFG" --fragment "$PERIPHERALS"
+fi
+if [ "$WITH_DISPLAY" = "yes" ]; then
+  echo "==> Auditing FML13V01 display symbols in ${CFG}:"
+  bash "$AUDIT" --config "$CFG" --fragment "$DISPLAY_FRAG"
+fi
 
 echo "==> Config verified: ${CFG}"

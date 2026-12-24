@@ -505,4 +505,4 @@ what you expected, and what happened, with the exact error message.
 
 ### Framework 13 RISC-V & Local DeMoD Audio
 
-Monarchy includes a rootless SD-card image builder (`image/monarchy-sd-image.sh`), a mainline Linux >= 6.13 `PREEMPT_RT` kernel fragment (`kernel/riscv64/jh7110-rt.config`), and local core-pinned DeMoD audio support (`/etc/monarchy/demod.conf`, `/etc/rc.d/rc.demod`, `demod-user-start`). See `boards/framework13-riscv/README.md` and `docs/DEMOD.md`.
+Monarchy includes a rootless SD-card image builder (`image/monarchy-sd-image.sh`), a mainline Linux >= 6.13 `PREEMPT_RT` kernel fragment (`kernel/riscv64/jh7110-rt.config`), and local core-pinned DeMoD audio support (`/etc/monarchy/demod.conf`, `/etc/rc.d/rc.demod`, `demod-user-start`). The SD image supports dual kernels (default Linux 6.18.71 `PREEMPT_RT` with forward-ported FML13V01 DC8200/HDMI display drivers, plus the official 6.6.20 display fallback), USB peripherals, and first-boot SSH (expired SHA-512 password; remove `/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf` once your SSH key is installed). See `boards/framework13-riscv/README.md`, `docs/SECURITY.md`, and `docs/DEMOD.md`.

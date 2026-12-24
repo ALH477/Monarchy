@@ -1,0 +1,126 @@
+#!/bin/sh
+# /etc/rc.d/rc.inet1 -- MonarchyOS Slackware-style network initialization (riscv64)
+# Brings up loopback, runs DHCP (BusyBox udhcpc) on wired/USB-Ethernet interfaces,
+# and optionally configures a USB Gadget ECM link-local interface (10.55.0.1/24).
+# SPDX-License-Identifier: BSD-2-Clause
+
+CONF="${MONARCHY_BOARD_CONF:-/etc/monarchy/board.conf}"
+UDHCPC_SCRIPT="/usr/share/monarchy/udhcpc.script"
+
+DHCP_INTERFACES="eth* enx* enp* usb*"
+DHCP_TIMEOUT="8"
+USB_GADGET_ETHER="no"
+USB_GADGET_IP="10.55.0.1"
+USB_GADGET_NETMASK="255.255.255.0"
+USB_GADGET_DHCP="yes"
+
+load_conf() {
+  [ -r "$CONF" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ""|"#"*) continue ;; esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    val="${val#\"}"
+    val="${val%\"}"
+    case "$key" in
+      DHCP_INTERFACES)  DHCP_INTERFACES="$val" ;;
+      DHCP_TIMEOUT)     DHCP_TIMEOUT="$val" ;;
+      USB_GADGET_ETHER) USB_GADGET_ETHER="$val" ;;
+      USB_GADGET_IP)    USB_GADGET_IP="$val" ;;
+      USB_GADGET_NETMASK) USB_GADGET_NETMASK="$val" ;;
+      USB_GADGET_DHCP)  USB_GADGET_DHCP="$val" ;;
+    esac
+  done < "$CONF"
+}
+
+setup_usb_gadget() {
+  [ "$USB_GADGET_ETHER" = "yes" ] || return 0
+  udc="$(find /sys/class/udc -mindepth 1 -maxdepth 1 -printf "%f\n" 2>/dev/null | head -n 1)"
+  if [ -z "$udc" ]; then
+    echo "rc.inet1: USB_GADGET_ETHER=yes but no UDC found (DT usb0 dr_mode is host)"
+    return 0
+  fi
+  modprobe libcomposite 2>/dev/null || true
+  mount -t configfs none /sys/kernel/config 2>/dev/null || true
+  g="/sys/kernel/config/usb_gadget/monarchy"
+  if [ ! -d "$g" ]; then
+    mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409" "$g/functions/ecm.usb0"
+    echo 0x1d6b > "$g/idVendor"
+    echo 0x0104 > "$g/idProduct"
+    echo "MonarchyOS" > "$g/strings/0x409/manufacturer"
+    echo "FML13V01 USB Ethernet" > "$g/strings/0x409/product"
+    echo "ECM" > "$g/configs/c.1/strings/0x409/configuration"
+    ln -sf "$g/functions/ecm.usb0" "$g/configs/c.1/"
+    echo "$udc" > "$g/UDC"
+  fi
+  sleep 1
+  if [ -d /sys/class/net/usb0 ]; then
+    ip link set usb0 up 2>/dev/null || ifconfig usb0 up 2>/dev/null || true
+    ip addr flush dev usb0 2>/dev/null || true
+    ip addr add "${USB_GADGET_IP}/24" dev usb0 2>/dev/null || ifconfig usb0 "$USB_GADGET_IP" netmask "$USB_GADGET_NETMASK" up 2>/dev/null || true
+    if [ "$USB_GADGET_DHCP" = "yes" ] && command -v udhcpd >/dev/null 2>&1; then
+      prefix="${USB_GADGET_IP%.*}"
+      cat > /run/udhcpd-usb0.conf <<EOF
+start ${prefix}.10
+end ${prefix}.50
+interface usb0
+opt subnet ${USB_GADGET_NETMASK}
+opt router ${USB_GADGET_IP}
+lease_file /run/udhcpd-usb0.leases
+EOF
+      udhcpd /run/udhcpd-usb0.conf 2>/dev/null || true
+    fi
+    echo "rc.inet1: USB gadget ECM active on usb0 (${USB_GADGET_IP}/24)"
+  fi
+}
+
+start_dhcp() {
+  if ! command -v udhcpc >/dev/null 2>&1; then
+    echo "rc.inet1: udhcpc not found; skipping DHCP"
+    return 0
+  fi
+  for devpath in /sys/class/net/*; do
+    [ -d "$devpath" ] || continue
+    iface="$(basename "$devpath")"
+    [ "$iface" = "lo" ] && continue
+    [ "$iface" = "usb0" ] && [ "$USB_GADGET_ETHER" = "yes" ] && continue
+    matched=no
+    for pat in $DHCP_INTERFACES; do
+      # shellcheck disable=SC2254
+      case "$iface" in $pat) matched=yes; break ;; esac
+    done
+    [ "$matched" = "yes" ] || continue
+    ip link set "$iface" up 2>/dev/null || ifconfig "$iface" up 2>/dev/null || true
+    echo "rc.inet1: requesting DHCP on ${iface}..."
+    if [ -x "$UDHCPC_SCRIPT" ]; then
+      udhcpc -i "$iface" -s "$UDHCPC_SCRIPT" -t 4 -T "${DHCP_TIMEOUT:-2}" -A 5 -b -p "/run/udhcpc.${iface}.pid" 2>/dev/null || true
+    else
+      udhcpc -i "$iface" -t 4 -T "${DHCP_TIMEOUT:-2}" -A 5 -b -p "/run/udhcpc.${iface}.pid" 2>/dev/null || true
+    fi
+  done
+}
+
+start() {
+  load_conf
+  ip link set lo up 2>/dev/null || ifconfig lo 127.0.0.1 up 2>/dev/null || true
+  ip addr add 127.0.0.1/8 dev lo 2>/dev/null || true
+  setup_usb_gadget
+  start_dhcp
+}
+
+stop() {
+  for pidf in /run/udhcpc.*.pid; do
+    [ -r "$pidf" ] || continue
+    kill "$(cat "$pidf")" 2>/dev/null || true
+    rm -f "$pidf"
+  done
+  killall udhcpd 2>/dev/null || true
+}
+
+case "${1:-start}" in
+  start)   start ;;
+  stop)    stop ;;
+  restart) stop; start ;;
+  status)  ip -4 addr show 2>/dev/null || ifconfig ;;
+  *)       echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac

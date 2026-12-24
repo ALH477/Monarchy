@@ -1,0 +1,201 @@
+From be9ccf64f0b66bc625b9a7e84708ddbb65565dd9 Mon Sep 17 00:00:00 2001
+From: ALH477 <146795551+ALH477@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:44:35 -0800
+Subject: [PATCH 2/2] riscv: dts: starfive: enable DC8200 and Innosilicon HDMI
+ on FML13V01
+
+Add the JH7110 display-subsystem, dc8200@29400000, hdmi@29590000, and
+dssctrl@295b0000 nodes (with PD_VOUT power-domain) to jh7110.dtsi, and
+enable the display pipeline, HDMI pinmux, and AXP15060 HDMI regulators
+(hdmi_0p9 / hdmi_1p8) in jh7110-deepcomputing-fml13v01.dts.
+
+Provenance: DC-DeepComputing/fml13v01-linux@97c64fe28 (fm7110-6.6, Linux 6.6.20)
+---
+ .../jh7110-deepcomputing-fml13v01.dts         | 92 +++++++++++++++++++
+ arch/riscv/boot/dts/starfive/jh7110.dtsi      | 63 +++++++++++++
+ 2 files changed, 155 insertions(+)
+
+diff --git a/arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts b/arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts
+index f2857d021..d22db368f 100644
+--- a/arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts
++++ b/arch/riscv/boot/dts/starfive/jh7110-deepcomputing-fml13v01.dts
+@@ -68,3 +68,95 @@ &usb_cdns3 {
+ 	phys = <&usbphy0>, <&pciephy0>;
+ 	phy-names = "cdns3,usb2-phy", "cdns3,usb3-phy";
+ };
++
++&axp15060 {
++	regulators {
++		hdmi_1p8: aldo3 {
++			regulator-boot-on;
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-name = "hdmi_1p8";
++		};
++
++		hdmi_0p9: aldo5 {
++			regulator-boot-on;
++			regulator-min-microvolt = <900000>;
++			regulator-max-microvolt = <900000>;
++			regulator-name = "hdmi_0p9";
++		};
++	};
++};
++
++&sysgpio {
++	hdmi_pins: hdmi-0 {
++		scl-pins {
++			pinmux = <GPIOMUX(0, GPOUT_SYS_HDMI_DDC_SCL,
++					     GPOEN_SYS_HDMI_DDC_SCL,
++					     GPI_SYS_HDMI_DDC_SCL)>;
++			bias-pull-up;
++			input-enable;
++		};
++
++		sda-pins {
++			pinmux = <GPIOMUX(1, GPOUT_SYS_HDMI_DDC_SDA,
++					     GPOEN_SYS_HDMI_DDC_SDA,
++					     GPI_SYS_HDMI_DDC_SDA)>;
++			bias-pull-up;
++			input-enable;
++		};
++
++		cec-pins {
++			pinmux = <GPIOMUX(14, GPOUT_SYS_HDMI_CEC_SDA,
++					      GPOEN_SYS_HDMI_CEC_SDA,
++					      GPI_SYS_HDMI_CEC_SDA)>;
++			bias-pull-up;
++			input-enable;
++		};
++
++		hpd-pins {
++			pinmux = <GPIOMUX(15, GPOUT_LOW,
++					      GPOEN_DISABLE,
++					      GPI_SYS_HDMI_HPD)>;
++			bias-disable;
++			input-enable;
++		};
++	};
++};
++
++&display {
++	ports = <&dc_out_dpi1>;
++	status = "okay";
++};
++
++&dc8200 {
++	status = "okay";
++
++	dc_out: port {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		dc_out_dpi1: endpoint@1 {
++			reg = <1>;
++			remote-endpoint = <&hdmi_in_lcdc>;
++		};
++	};
++};
++
++&hdmi {
++	status = "okay";
++	pinctrl-names = "default";
++	pinctrl-0 = <&hdmi_pins>;
++	hpd-gpio = <&sysgpio 15 GPIO_ACTIVE_HIGH>;
++	hdmi_0p9-supply = <&hdmi_0p9>;
++	hdmi_1p8-supply = <&hdmi_1p8>;
++
++	hdmi_in: port {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		hdmi_in_lcdc: endpoint@0 {
++			reg = <0>;
++			remote-endpoint = <&dc_out_dpi1>;
++		};
++	};
++};
+diff --git a/arch/riscv/boot/dts/starfive/jh7110.dtsi b/arch/riscv/boot/dts/starfive/jh7110.dtsi
+index f4868c2c4..010057b1e 100644
+--- a/arch/riscv/boot/dts/starfive/jh7110.dtsi
++++ b/arch/riscv/boot/dts/starfive/jh7110.dtsi
+@@ -290,6 +290,11 @@ gmac1_rmii_refin: gmac1-rmii-refin-clock {
+ 		#clock-cells = <0>;
+ 	};
+ 
++	display: display-subsystem {
++		compatible = "starfive,jh7110-display", "verisilicon,display-subsystem";
++		status = "disabled";
++	};
++
+ 	hdmitx0_pixelclk: hdmitx0-pixel-clock {
+ 		compatible = "fixed-clock";
+ 		clock-output-names = "hdmitx0_pixelclk";
+@@ -1290,6 +1295,64 @@ camss: isp@19840000 {
+ 			status = "disabled";
+ 		};
+ 
++		dc8200: dc8200@29400000 {
++			compatible = "starfive,jh7110-dc8200", "verisilicon,dc8200";
++			verisilicon,dss-syscon = <&dssctrl>;
++			reg = <0x0 0x29400000 0x0 0x100>,
++			      <0x0 0x29400800 0x0 0x2000>,
++			      <0x0 0x17030000 0x0 0x1000>;
++			interrupts = <95>;
++			clocks = <&syscrg JH7110_SYSCLK_NOC_BUS_DISP_AXI>,
++				 <&syscrg JH7110_SYSCLK_VOUT_SRC>,
++				 <&syscrg JH7110_SYSCLK_VOUT_TOP_AXI>,
++				 <&syscrg JH7110_SYSCLK_VOUT_TOP_AHB>,
++				 <&voutcrg JH7110_VOUTCLK_DC8200_PIX0>,
++				 <&voutcrg JH7110_VOUTCLK_DC8200_PIX1>,
++				 <&voutcrg JH7110_VOUTCLK_DC8200_AXI>,
++				 <&voutcrg JH7110_VOUTCLK_DC8200_CORE>,
++				 <&voutcrg JH7110_VOUTCLK_DC8200_AHB>,
++				 <&syscrg JH7110_SYSCLK_VOUT_TOP_AXI>,
++				 <&voutcrg JH7110_VOUTCLK_DOM_VOUT_TOP_LCD>,
++				 <&hdmitx0_pixelclk>,
++				 <&voutcrg JH7110_VOUTCLK_DC8200_PIX>;
++			clock-names = "noc_disp", "vout_src",
++				      "top_vout_axi", "top_vout_ahb",
++				      "pix_clk", "vout_pix1",
++				      "axi_clk", "core_clk", "vout_ahb",
++				      "vout_top_axi", "vout_top_lcd",
++				      "hdmitx0_pixelclk", "dc8200_pix0";
++			resets = <&syscrg JH7110_SYSRST_VOUT_TOP_SRC>,
++				 <&voutcrg JH7110_VOUTRST_DC8200_AXI>,
++				 <&voutcrg JH7110_VOUTRST_DC8200_AHB>,
++				 <&voutcrg JH7110_VOUTRST_DC8200_CORE>,
++				 <&syscrg JH7110_SYSRST_NOC_BUS_DISP_AXI>;
++			reset-names = "rst_vout_src", "rst_axi", "rst_ahb",
++				      "rst_core", "rst_noc_disp";
++			power-domains = <&pwrc JH7110_PD_VOUT>;
++			status = "disabled";
++		};
++
++		hdmi: hdmi@29590000 {
++			compatible = "starfive,jh7110-hdmi", "inno,hdmi";
++			reg = <0x0 0x29590000 0x0 0x4000>;
++			interrupts = <99>;
++			clocks = <&voutcrg JH7110_VOUTCLK_HDMI_TX_SYS>,
++				 <&voutcrg JH7110_VOUTCLK_HDMI_TX_MCLK>,
++				 <&voutcrg JH7110_VOUTCLK_HDMI_TX_BCLK>,
++				 <&hdmitx0_pixelclk>;
++			clock-names = "sysclk", "mclk", "bclk", "pclk";
++			resets = <&voutcrg JH7110_VOUTRST_HDMI_TX_HDMI>;
++			reset-names = "hdmi_tx";
++			power-domains = <&pwrc JH7110_PD_VOUT>;
++			#sound-dai-cells = <0>;
++			status = "disabled";
++		};
++
++		dssctrl: dssctrl@295b0000 {
++			compatible = "starfive,jh7110-dssctrl", "verisilicon,dss-ctrl", "syscon";
++			reg = <0x0 0x295b0000 0x0 0x90>;
++		};
++
+ 		voutcrg: clock-controller@295c0000 {
+ 			compatible = "starfive,jh7110-voutcrg";
+ 			reg = <0x0 0x295c0000 0x0 0x10000>;
+-- 
+2.47.3
+

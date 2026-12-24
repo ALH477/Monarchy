@@ -141,3 +141,10 @@ Follow [vm/README.md](../vm/README.md):
 - Added Slackware-style `/etc/rc.d/rc.rtaudio` + `/etc/monarchy/rtaudio.conf` runtime tuner (cpufreq, cpuidle, workqueue cpumask, sysctls, rtirq-style USB/audio IRQ priorities, `rcuo*` pinning).
 - Fixed `demod-rt` core-4 default via `DEMOD_RT_CORE="2"` and POSIX `/bin/sh` `scripts/demod-rt-pinned`, verified in QEMU `virt` alongside `cyclictest` and `timerlat`/`osnoise` tracers.
 - Added physical board benchmark procedure in `boards/framework13-riscv/LATENCY.md`.
+
+### Completed — FML13V01 Display, USB & First-Boot SSH
+- Forward-ported DeepComputing's VeriSilicon DC8200 + Innosilicon HDMI TX display drivers and FML13V01 DT nodes (`DC-DeepComputing/fml13v01-linux@97c64fe28`) onto **Linux 6.18.71 LTS `PREEMPT_RT`** in `kernel/riscv64/patches/display/` (29 MiB `Image`, 35 KiB DTB, `rt-audit.sh` 127/127, peripherals 43/43).
+- Added official DeepComputing **6.6.20** display fallback kernel builder (`kernel/riscv64/build-fml13v01-display.sh`, `CONFIG_DRM_IMG_ROGUE=n`) and dual-kernel `extlinux.conf` + per-kernel `/lib/modules/<ver>` support in `image/monarchy-sd-image.sh` (484 MiB dual-kernel image built rootlessly in 6 s).
+- Folded generic PAM module relocation (`lib/security/*.so`, `unix_chkpwd`, `/run/wrappers/bin/` scrubbing) and host-runnable `patchelf` detection into `scripts/monarchy-nix2txz.sh`.
+- Added first-boot SSH (`rc.sshd`, `rc.inet1`, `rc.banner`, `50-monarchy-firstboot.conf`, SHA-512 hashed expired password, `PermitRootLogin no`, firewall TCP 22) and verified USB xHCI/HID/storage, forced SSH password change, root refusal, and framebuffer banner end-to-end in QEMU `virt`.
+- Remaining: physical FML13V01 hardware test for DC8200/HDMI panel output, PWM backlight, USB-C expansion bays, and real `cyclictest` latency.

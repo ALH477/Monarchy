@@ -1,0 +1,78 @@
+#!/bin/sh
+# /etc/rc.d/rc.sshd -- MonarchyOS OpenSSH server rc script
+# Generates host keys on first boot, logs SHA256 fingerprints to console and
+# /run/monarchy-ssh-fingerprints, and starts sshd.
+# SPDX-License-Identifier: BSD-2-Clause
+
+SSHD_BIN=""
+SSH_KEYGEN_BIN=""
+PIDFILE="/run/sshd.pid"
+FP_FILE="/run/monarchy-ssh-fingerprints"
+
+find_bins() {
+  for cand in /usr/sbin/sshd /opt/monarchy/openssh/bin/sshd /opt/monarchy/openssh/sbin/sshd; do
+    if [ -x "$cand" ]; then SSHD_BIN="$cand"; break; fi
+  done
+  for cand in /usr/bin/ssh-keygen /opt/monarchy/openssh/bin/ssh-keygen; do
+    if [ -x "$cand" ]; then SSH_KEYGEN_BIN="$cand"; break; fi
+  done
+}
+
+ensure_keys() {
+  mkdir -p /etc/ssh /var/empty
+  chmod 0755 /var/empty
+  if [ ! -f /etc/ssh/ssh_host_ed25519_key ] && [ -n "$SSH_KEYGEN_BIN" ]; then
+    echo "rc.sshd: generating ED25519 host key..."
+    "$SSH_KEYGEN_BIN" -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N "" >/dev/null
+  fi
+  if [ ! -f /etc/ssh/ssh_host_rsa_key ] && [ -n "$SSH_KEYGEN_BIN" ]; then
+    echo "rc.sshd: generating RSA host key..."
+    "$SSH_KEYGEN_BIN" -t rsa -b 3072 -f /etc/ssh/ssh_host_rsa_key -N "" >/dev/null
+  fi
+  : > "$FP_FILE"
+  if [ -n "$SSH_KEYGEN_BIN" ]; then
+    for pub in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_rsa_key.pub; do
+      if [ -r "$pub" ]; then "$SSH_KEYGEN_BIN" -lf "$pub" >> "$FP_FILE" 2>/dev/null || true; fi
+    done
+  fi
+  if [ -s "$FP_FILE" ]; then
+    echo "rc.sshd: host key fingerprints:"
+    sed "s/^/  /" "$FP_FILE"
+  fi
+}
+
+start() {
+  find_bins
+  if [ -z "$SSHD_BIN" ]; then
+    echo "rc.sshd: sshd binary not found; install openssh package" >&2
+    return 1
+  fi
+  ensure_keys
+  if [ -r "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "rc.sshd: already running (pid $(cat "$PIDFILE"))"
+    return 0
+  fi
+  "$SSHD_BIN" -f /etc/ssh/sshd_config -o "PidFile=${PIDFILE}" -E /var/log/sshd.log
+  echo "rc.sshd: started ($SSHD_BIN)"
+}
+
+stop() {
+  if [ -r "$PIDFILE" ]; then
+    kill "$(cat "$PIDFILE")" 2>/dev/null || true
+    rm -f "$PIDFILE"
+  fi
+}
+
+case "${1:-start}" in
+  start)   start ;;
+  stop)    stop ;;
+  restart) stop; sleep 1; start ;;
+  status)
+    if [ -r "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+      echo "rc.sshd: running (pid $(cat "$PIDFILE"))"
+    else
+      echo "rc.sshd: stopped"; exit 1
+    fi
+    ;;
+  *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac

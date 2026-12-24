@@ -360,11 +360,15 @@ for d in "${STORE_ENTRIES[@]}"; do
       esac
     done < <(find "$libdir" -maxdepth 1 \( -type f -o -type l \) -print0)
 
-    for plugdir in spa-0.2 pipewire-0.3 jack lua; do
+    for plugdir in spa-0.2 pipewire-0.3 jack lua security; do
       if [ -d "${libdir}/${plugdir}" ]; then
         copy_tree_writable "${libdir}/${plugdir}" "${STAGE_PREFIX}/lib/${plugdir}"
       fi
     done
+    if [ -x "${d}/sbin/unix_chkpwd" ] && [ ! -e "${STAGE_PREFIX}/bin/unix_chkpwd" ]; then
+      cp -a "${d}/sbin/unix_chkpwd" "${STAGE_PREFIX}/bin/unix_chkpwd"
+      chmod u+w "${STAGE_PREFIX}/bin/unix_chkpwd" 2>/dev/null || true
+    fi
   done
 done
 
@@ -550,6 +554,7 @@ scrub_elf_store_strings() {
         my $diff = length($m) - length($p);
         if ($diff >= 0) { $p . ("/" x $diff) } else { $m }
       }ge;
+      s{/run/wrappers/bin/}{/usr//////////bin/}g;
     ' "$f"
   else
     python3 - "$f" "$PREFIX" <<'PYEOF'
@@ -562,6 +567,7 @@ def repl(m):
     diff = len(orig) - len(prefix)
     return prefix + (b"/" * diff) if diff >= 0 else orig
 out = re.sub(rb"/nix/store/[0-9a-z]{32}-[A-Za-z0-9._+-]+", repl, data)
+out = out.replace(b"/run/wrappers/bin/", b"/usr//////////bin/")
 if out != data:
     with open(path, "wb") as fh:
         fh.write(out)
@@ -571,7 +577,7 @@ PYEOF
 
 while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q '^ELF'; then
-    if grep -aq '/nix/store' "$f"; then
+    if grep -aqE '/nix/store|/run/wrappers/bin/' "$f"; then
       scrub_elf_store_strings "$f"
     fi
   else

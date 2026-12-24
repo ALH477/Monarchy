@@ -1,0 +1,50 @@
+#!/bin/sh
+# /etc/rc.d/rc.banner -- Generate /etc/issue with IPv4 addresses and SSH host key
+# fingerprints, and print the first-boot summary to framebuffer (tty1) and UART0.
+# SPDX-License-Identifier: BSD-2-Clause
+
+CONF="${MONARCHY_BOARD_CONF:-/etc/monarchy/board.conf}"
+FP_FILE="/run/monarchy-ssh-fingerprints"
+SHOW_LOGIN_BANNER="yes"
+
+if [ -r "$CONF" ]; then
+  val="$(grep -E "^SHOW_LOGIN_BANNER=" "$CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  [ -n "$val" ] && SHOW_LOGIN_BANNER="$val"
+fi
+[ "$SHOW_LOGIN_BANNER" = "yes" ] || exit 0
+
+HOST="$(hostname 2>/dev/null || cat /etc/HOSTNAME 2>/dev/null || echo monarchy-riscv)"
+KVER="$(uname -r 2>/dev/null || echo unknown)"
+IPS="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 ": " $4}' | tr '
+' ' ' | sed 's/ $//')"
+if [ -z "$IPS" ]; then
+  IPS="(no IPv4 address yet -- plug in USB-Ethernet or check rc.inet1)"
+fi
+
+SSH_USER="monarch"
+if [ -r /etc/monarchy/ssh-firstboot-user ]; then
+  SSH_USER="$(cat /etc/monarchy/ssh-firstboot-user)"
+fi
+
+{
+  echo ""
+  echo "=================================================================="
+  echo "  MonarchyOS riscv64 -- Framework Laptop 13 (FML13V01 / JH7110)"
+  echo "=================================================================="
+  echo "  Host:   ${HOST}    Kernel: ${KVER}"
+  echo "  IPv4:   ${IPS}"
+  echo "  SSH:    ssh ${SSH_USER}@<ip>  (port 22; password change forced on 1st login)"
+  if [ -s "$FP_FILE" ]; then
+    echo "  SSH Host Key Fingerprints:"
+    sed "s/^/    /" "$FP_FILE"
+  fi
+  if [ -f /etc/ssh/sshd_config.d/50-monarchy-firstboot.conf ]; then
+    echo "  SECURITY: Remove /etc/ssh/sshd_config.d/50-monarchy-firstboot.conf"
+    echo "            after installing your SSH public key."
+  fi
+  echo "=================================================================="
+  echo ""
+} > /etc/issue
+
+# Print to framebuffer console (tty1) and serial console when available
+cat /etc/issue

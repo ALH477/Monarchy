@@ -6,11 +6,15 @@
 #   - Optional U-Boot SPL (GUID 2E54B353-1271-4842-806F-E436D6AF6985) and
 #     u-boot.itb partitions when --spl / --uboot-itb are given (SD firmware boot)
 #   - FAT32 boot partition (LABEL=MONARCHY_BT) with /extlinux/extlinux.conf,
-#     /Image, and /dtbs/starfive/<dtb>
+#     /Image (6.18 PREEMPT_RT), optional /Image-display (6.6.20 DC8200/HDMI),
+#     and /dtbs/starfive/<dtb>
 #   - ext4 root partition (LABEL=MONARCHY_ROOT) populated rootlessly via
-#     mkfs.ext4 -d
+#     mkfs.ext4 -d, with per-kernel /lib/modules/<ver>, first-boot SSH
+#     (SHA-512 hashed password, expired at first login), DHCP/USB-Ethernet,
+#     and framebuffer + serial login banners.
 #
 # No root privileges, no loop devices, no chroot required.
+# SPDX-License-Identifier: BSD-2-Clause
 set -euo pipefail
 
 PATH="${PATH}:/sbin:/usr/sbin"
@@ -23,11 +27,19 @@ ROOTFS=""
 MINIMAL_ROOTFS="no"
 KERNEL=""
 DTB=""
+MODULES_DIR=""
+DISPLAY_KERNEL=""
+DISPLAY_DTB=""
+DISPLAY_MODULES_DIR=""
 EXTLINUX="${REPO_ROOT}/boards/framework13-riscv/extlinux.conf"
 SPL=""
 UBOOT_ITB=""
-BOOT_MB=32
+BOOT_MB=""
 ROOT_MB=64
+SSH_ENABLE="yes"
+SSH_USER="monarch"
+SSH_PASSWORD="monarchy"
+SSH_PASSWORD_SET="no"
 STAGE_BINS=()
 PACKAGE_DIRS=()
 
@@ -36,72 +48,78 @@ usage() {
 Usage: image/monarchy-sd-image.sh --output <file.img> (--rootfs <dir> | --minimal-rootfs) [options]
 
 Options:
-  --output <file.img>    Output raw SD-card image path (required)
-  --rootfs <dir>         Pack an existing rootfs directory
-  --minimal-rootfs       Generate a lean Slackware-style Monarchy riscv64 rootfs
-  --packages <dir>       Install all *.txz Slackware packages from <dir> into rootfs
-                         rootlessly (repeatable; records pkgtools metadata and applies
-                         safe relative symlink stanzas from install/doinst.sh)
-  --stage-bin <file>     Copy a cross-compiled binary into /usr/bin (repeatable, with --minimal-rootfs)
-  --kernel <Image>       RISC-V Linux kernel Image to copy to boot partition (/Image)
-  --dtb <file.dtb>       DeviceTree blob to copy to /dtbs/starfive/<basename>
-  --extlinux <file>      extlinux.conf template (default: boards/framework13-riscv/extlinux.conf)
-  --boot-mb <N>          FAT32 boot partition size in MiB (default: 32)
-  --root-mb <N>          ext4 root partition size in MiB (default: 64)
-  --spl <file>           Optional U-Boot SPL (u-boot-spl.bin.normal.out) for SD firmware boot
-  --uboot-itb <file>     Optional U-Boot FIT image (u-boot.itb) for SD firmware boot
-  -h, --help             Show this help
+  --output <file.img>         Output raw SD-card image path (required)
+  --rootfs <dir>              Pack an existing rootfs directory
+  --minimal-rootfs            Generate a lean Slackware-style Monarchy riscv64 rootfs
+  --packages <dir>            Install all *.txz Slackware packages from <dir> into rootfs
+                              rootlessly (repeatable)
+  --stage-bin <file>          Copy a cross-compiled binary into /usr/bin (repeatable)
+  --kernel <Image>            Mainline PREEMPT_RT kernel Image (/Image)
+  --dtb <file.dtb>            DTB for --kernel (/dtbs/starfive/<basename>)
+  --modules <dir>             Modules tree for --kernel (contains lib/modules/<ver>)
+  --display-kernel <Image>    Official 6.6.20 DC8200/HDMI display kernel (/Image-display)
+  --display-dtb <file.dtb>    DTB for --display-kernel (/dtbs/starfive/jh7110-deepcomputing-fml13v01-display.dtb)
+  --display-modules <dir>     Modules tree for --display-kernel (contains lib/modules/<ver>)
+  --extlinux <file>           extlinux.conf template (default: boards/framework13-riscv/extlinux.conf)
+  --ssh-user <name>           First-boot SSH username (default: monarch; in wheel,audio)
+  --ssh-password <pw>         First-boot SSH password, hashed at build time with SHA-512
+                              and expired at first login (default: monarchy -- CHANGE IT)
+  --no-ssh                    Disable first-boot SSH password profile and TCP 22 rule
+  --boot-mb <N>               FAT32 boot partition size in MiB (default: 32, or 96 with dual kernels)
+  --root-mb <N>               ext4 root partition size in MiB (default: 64)
+  --spl <file>                Optional U-Boot SPL (u-boot-spl.bin.normal.out)
+  --uboot-itb <file>          Optional U-Boot FIT image (u-boot.itb)
+  -h, --help                  Show this help
 EOF
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --output)         OUTPUT="${2:?--output requires a path}"; shift 2 ;;
-    --rootfs)         ROOTFS="${2:?--rootfs requires a directory}"; shift 2 ;;
-    --minimal-rootfs) MINIMAL_ROOTFS="yes"; shift ;;
-    --packages)       PACKAGE_DIRS+=("${2:?--packages requires a directory}"); shift 2 ;;
-    --stage-bin)      STAGE_BINS+=("${2:?--stage-bin requires a file}"); shift 2 ;;
-    --kernel)         KERNEL="${2:?--kernel requires a file}"; shift 2 ;;
-    --dtb)            DTB="${2:?--dtb requires a file}"; shift 2 ;;
-    --extlinux)       EXTLINUX="${2:?--extlinux requires a file}"; shift 2 ;;
-    --boot-mb)        BOOT_MB="${2:?--boot-mb requires an integer}"; shift 2 ;;
-    --root-mb)        ROOT_MB="${2:?--root-mb requires an integer}"; shift 2 ;;
-    --spl)            SPL="${2:?--spl requires a file}"; shift 2 ;;
-    --uboot-itb)      UBOOT_ITB="${2:?--uboot-itb requires a file}"; shift 2 ;;
-    -h|--help)        usage; exit 0 ;;
-    *)                echo "monarchy-sd-image.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
+    --output)          OUTPUT="${2:?--output requires a path}"; shift 2 ;;
+    --rootfs)          ROOTFS="${2:?--rootfs requires a directory}"; shift 2 ;;
+    --minimal-rootfs)  MINIMAL_ROOTFS="yes"; shift ;;
+    --packages)        PACKAGE_DIRS+=("${2:?--packages requires a directory}"); shift 2 ;;
+    --stage-bin)       STAGE_BINS+=("${2:?--stage-bin requires a file}"); shift 2 ;;
+    --kernel)          KERNEL="${2:?--kernel requires a file}"; shift 2 ;;
+    --dtb)             DTB="${2:?--dtb requires a file}"; shift 2 ;;
+    --modules)         MODULES_DIR="${2:?--modules requires a directory}"; shift 2 ;;
+    --display-kernel)  DISPLAY_KERNEL="${2:?--display-kernel requires a file}"; shift 2 ;;
+    --display-dtb)     DISPLAY_DTB="${2:?--display-dtb requires a file}"; shift 2 ;;
+    --display-modules) DISPLAY_MODULES_DIR="${2:?--display-modules requires a directory}"; shift 2 ;;
+    --extlinux)        EXTLINUX="${2:?--extlinux requires a file}"; shift 2 ;;
+    --ssh-user)        SSH_USER="${2:?--ssh-user requires a username}"; shift 2 ;;
+    --ssh-password)    SSH_PASSWORD="${2:?--ssh-password requires a password}"; SSH_PASSWORD_SET="yes"; shift 2 ;;
+    --no-ssh)          SSH_ENABLE="no"; shift ;;
+    --boot-mb)         BOOT_MB="${2:?--boot-mb requires an integer}"; shift 2 ;;
+    --root-mb)         ROOT_MB="${2:?--root-mb requires an integer}"; shift 2 ;;
+    --spl)             SPL="${2:?--spl requires a file}"; shift 2 ;;
+    --uboot-itb)       UBOOT_ITB="${2:?--uboot-itb requires a file}"; shift 2 ;;
+    -h|--help)         usage; exit 0 ;;
+    *)                 echo "monarchy-sd-image.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
-if [ -z "$OUTPUT" ]; then
-  echo "monarchy-sd-image.sh: --output is required" >&2; usage >&2; exit 2
-fi
-if [ -n "$ROOTFS" ] && [ "$MINIMAL_ROOTFS" = "yes" ]; then
-  echo "monarchy-sd-image.sh: specify either --rootfs or --minimal-rootfs, not both" >&2; exit 2
-fi
-if [ -z "$ROOTFS" ] && [ "$MINIMAL_ROOTFS" != "yes" ]; then
-  echo "monarchy-sd-image.sh: specify --rootfs <dir> or --minimal-rootfs" >&2; exit 2
-fi
-if [ -n "$ROOTFS" ] && [ ! -d "$ROOTFS" ]; then
-  echo "monarchy-sd-image.sh: rootfs directory not found: $ROOTFS" >&2; exit 1
-fi
-if [ -n "$KERNEL" ] && [ ! -f "$KERNEL" ]; then
-  echo "monarchy-sd-image.sh: kernel file not found: $KERNEL" >&2; exit 1
-fi
-if [ -n "$DTB" ] && [ ! -f "$DTB" ]; then
-  echo "monarchy-sd-image.sh: dtb file not found: $DTB" >&2; exit 1
-fi
-if [ ! -f "$EXTLINUX" ]; then
-  echo "monarchy-sd-image.sh: extlinux.conf not found: $EXTLINUX" >&2; exit 1
-fi
-if { [ -n "$SPL" ] && [ -z "$UBOOT_ITB" ]; } || { [ -z "$SPL" ] && [ -n "$UBOOT_ITB" ]; }; then
-  echo "monarchy-sd-image.sh: --spl and --uboot-itb must be passed together" >&2; exit 2
-fi
+if [ -z "$OUTPUT" ]; then echo "monarchy-sd-image.sh: --output is required" >&2; usage >&2; exit 2; fi
+if [ -n "$ROOTFS" ] && [ "$MINIMAL_ROOTFS" = "yes" ]; then echo "monarchy-sd-image.sh: specify either --rootfs or --minimal-rootfs, not both" >&2; exit 2; fi
+if [ -z "$ROOTFS" ] && [ "$MINIMAL_ROOTFS" != "yes" ]; then echo "monarchy-sd-image.sh: specify --rootfs <dir> or --minimal-rootfs" >&2; exit 2; fi
+if [ -n "$ROOTFS" ] && [ ! -d "$ROOTFS" ]; then echo "monarchy-sd-image.sh: rootfs directory not found: $ROOTFS" >&2; exit 1; fi
+if [ -n "$KERNEL" ] && [ ! -f "$KERNEL" ]; then echo "monarchy-sd-image.sh: kernel file not found: $KERNEL" >&2; exit 1; fi
+if [ -n "$DTB" ] && [ ! -f "$DTB" ]; then echo "monarchy-sd-image.sh: dtb file not found: $DTB" >&2; exit 1; fi
+if [ -n "$DISPLAY_KERNEL" ] && [ ! -f "$DISPLAY_KERNEL" ]; then echo "monarchy-sd-image.sh: display kernel not found: $DISPLAY_KERNEL" >&2; exit 1; fi
+if [ -n "$DISPLAY_DTB" ] && [ ! -f "$DISPLAY_DTB" ]; then echo "monarchy-sd-image.sh: display dtb not found: $DISPLAY_DTB" >&2; exit 1; fi
+if [ -n "$MODULES_DIR" ] && [ ! -d "$MODULES_DIR" ]; then echo "monarchy-sd-image.sh: modules dir not found: $MODULES_DIR" >&2; exit 1; fi
+if [ -n "$DISPLAY_MODULES_DIR" ] && [ ! -d "$DISPLAY_MODULES_DIR" ]; then echo "monarchy-sd-image.sh: display modules dir not found: $DISPLAY_MODULES_DIR" >&2; exit 1; fi
+if [ ! -f "$EXTLINUX" ]; then echo "monarchy-sd-image.sh: extlinux.conf not found: $EXTLINUX" >&2; exit 1; fi
+if { [ -n "$SPL" ] && [ -z "$UBOOT_ITB" ]; } || { [ -z "$SPL" ] && [ -n "$UBOOT_ITB" ]; }; then echo "monarchy-sd-image.sh: --spl and --uboot-itb must be passed together" >&2; exit 2; fi
+if ! [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then echo "monarchy-sd-image.sh: invalid --ssh-user: $SSH_USER" >&2; exit 2; fi
+if [ "$SSH_USER" = "root" ]; then echo "monarchy-sd-image.sh: --ssh-user must be a non-root user (root SSH login stays disabled)" >&2; exit 2; fi
 for pdir in "${PACKAGE_DIRS[@]}"; do
-  if [ ! -d "$pdir" ]; then
-    echo "monarchy-sd-image.sh: --packages directory not found: $pdir" >&2; exit 1
-  fi
+  if [ ! -d "$pdir" ]; then echo "monarchy-sd-image.sh: --packages directory not found: $pdir" >&2; exit 1; fi
 done
+
+if [ -z "$BOOT_MB" ]; then
+  if [ -n "$KERNEL" ] && [ -n "$DISPLAY_KERNEL" ]; then BOOT_MB=96; else BOOT_MB=32; fi
+fi
 
 for cmd in sfdisk mkfs.vfat mkfs.ext4 mmd mcopy dd truncate; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -109,6 +127,18 @@ for cmd in sfdisk mkfs.vfat mkfs.ext4 mmd mcopy dd truncate; do
     exit 1
   fi
 done
+
+hash_password() {
+  local pw="$1"
+  if command -v openssl >/dev/null 2>&1; then
+    printf "%s" "$pw" | openssl passwd -6 -stdin
+  elif command -v mkpasswd >/dev/null 2>&1; then
+    printf "%s" "$pw" | mkpasswd -m sha-512 --stdin
+  else
+    echo "monarchy-sd-image.sh: need openssl or mkpasswd to hash --ssh-password" >&2
+    exit 1
+  fi
+}
 
 T0="$(date +%s)"
 WORK="$(mktemp -d)"
@@ -119,14 +149,28 @@ build_minimal_rootfs() {
   local r="$1"
   mkdir -p \
     "$r/bin" "$r/sbin" "$r/usr/bin" "$r/usr/sbin" "$r/usr/share/monarchy" \
-    "$r/lib" "$r/etc/rc.d" "$r/etc/monarchy" "$r/boot" "$r/dev" "$r/proc" \
-    "$r/sys" "$r/run" "$r/tmp" "$r/root" "$r/home" \
+    "$r/lib/modules" "$r/etc/rc.d" "$r/etc/monarchy" "$r/etc/ssh/sshd_config.d" \
+    "$r/etc/X11/xorg.conf.d" "$r/boot" "$r/dev" "$r/proc" "$r/sys" \
+    "$r/run" "$r/tmp" "$r/root" "$r/home" "$r/var/empty" \
     "$r/var/lib/pkgtools/packages" "$r/var/lib/pkgtools/scripts" "$r/var/log"
   chmod 1777 "$r/tmp"
+  chmod 0755 "$r/var/empty"
 
   echo "monarchy-riscv" > "$r/etc/HOSTNAME"
   cat > "$r/etc/monarchy-release" <<EOF
 MonarchyOS riscv64 (Framework 13 / JH7110 minimal rootfs)
+EOF
+
+  cat > "$r/etc/nsswitch.conf" <<EOF
+passwd: files
+group:  files
+shadow: files
+hosts:  files dns
+EOF
+
+  cat > "$r/etc/shells" <<EOF
+/bin/sh
+/bin/ash
 EOF
 
   cat > "$r/etc/fstab" <<EOF
@@ -137,13 +181,72 @@ sysfs                /sys   sysfs defaults          0 0
 tmpfs                /run   tmpfs defaults,mode=0755 0 0
 EOF
 
+  cat > "$r/etc/inittab" <<'EOF'
+::sysinit:/etc/rc.d/rc.S
+::wait:/etc/rc.d/rc.M
+ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100
+tty1::respawn:/sbin/getty 38400 tty1
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/umount -a -r
+EOF
+
+  cat > "$r/usr/share/monarchy/udhcpc.script" <<'EOF'
+#!/bin/sh
+# BusyBox udhcpc hook for MonarchyOS riscv64
+case "$1" in
+  deconfig)
+    ip addr flush dev "$interface" 2>/dev/null || ifconfig "$interface" 0.0.0.0 2>/dev/null || true
+    ;;
+  renew|bound)
+    ip addr flush dev "$interface" 2>/dev/null || true
+    ip addr add "${ip}/${mask:-24}" dev "$interface" 2>/dev/null || ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up 2>/dev/null || true
+    if [ -n "${router:-}" ]; then
+      ip route del default 2>/dev/null || true
+      for gw in $router; do
+        ip route add default via "$gw" dev "$interface" 2>/dev/null || route add default gw "$gw" dev "$interface" 2>/dev/null || true
+        break
+      done
+    fi
+    if [ -n "${dns:-}" ]; then
+      : > /etc/resolv.conf
+      for ns in $dns; do
+        echo "nameserver $ns" >> /etc/resolv.conf
+      done
+    fi
+    ;;
+esac
+EOF
+  chmod 0755 "$r/usr/share/monarchy/udhcpc.script"
+
   cat > "$r/etc/rc.d/rc.S" <<'EOF'
 #!/bin/sh
 # /etc/rc.d/rc.S -- minimal MonarchyOS riscv64 system initialization
 mount -t proc proc /proc 2>/dev/null || true
 mount -t sysfs sysfs /sys 2>/dev/null || true
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /dev/shm /run /var/empty
+mount -t devpts devpts /dev/pts 2>/dev/null || true
 mount -t tmpfs -o mode=0755 tmpfs /run 2>/dev/null || true
+mkdir -p /run/wrappers/bin
+ln -sf /usr/bin/passwd /run/wrappers/bin/passwd
+if [ -x /opt/monarchy/openssh/bin/unix_chkpwd ]; then
+  chown 0:0 /opt/monarchy/openssh/bin/unix_chkpwd 2>/dev/null || true
+  chmod 4755 /opt/monarchy/openssh/bin/unix_chkpwd 2>/dev/null || true
+  ln -sf /opt/monarchy/openssh/bin/unix_chkpwd /run/wrappers/bin/unix_chkpwd
+  ln -sf /opt/monarchy/openssh/bin/unix_chkpwd /usr/bin/unix_chkpwd
+fi
+# Normalize root ownership for files staged rootlessly via mkfs.ext4 -d
+chown -R 0:0 /etc/ssh /var/empty /etc/passwd /etc/group /etc/shadow 2>/dev/null || true
+chmod 0640 /etc/shadow 2>/dev/null || true
+chmod 0755 /var/empty /etc/ssh /etc/ssh/sshd_config.d 2>/dev/null || true
+if [ -x /opt/monarchy/busybox/bin/busybox ]; then
+  chown 0:0 /opt/monarchy/busybox/bin/busybox 2>/dev/null || true
+  chmod 4755 /opt/monarchy/busybox/bin/busybox 2>/dev/null || true
+fi
+if [ -r /etc/monarchy/ssh-firstboot-user ]; then
+  u="$(cat /etc/monarchy/ssh-firstboot-user)"
+  if [ -d "/home/$u" ]; then chown -R 1000:1000 "/home/$u" 2>/dev/null || true; fi
+fi
 if [ -r /etc/HOSTNAME ]; then
   hostname "$(cat /etc/HOSTNAME)" 2>/dev/null || true
 fi
@@ -154,9 +257,13 @@ EOF
   cat > "$r/etc/rc.d/rc.M" <<'EOF'
 #!/bin/sh
 # /etc/rc.d/rc.M -- multi-user initialization
-if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start; fi
-if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start; fi
-if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start; fi
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
+if [ -x /etc/rc.d/rc.inet1 ]; then /etc/rc.d/rc.inet1 start; fi
+if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start 2>/dev/null || true; fi
+if [ -x /etc/rc.d/rc.sshd ]; then /etc/rc.d/rc.sshd start 2>/dev/null || true; fi
+if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start 2>/dev/null || true; fi
+if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start 2>/dev/null || true; fi
+if [ -x /etc/rc.d/rc.banner ]; then /etc/rc.d/rc.banner; fi
 if [ -x /etc/rc.d/rc.local ]; then /etc/rc.d/rc.local; fi
 EOF
   chmod 0755 "$r/etc/rc.d/rc.M"
@@ -167,12 +274,12 @@ EOF
 EOF
   chmod 0755 "$r/etc/rc.d/rc.local"
 
-  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf; do
+  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf board.conf; do
     if [ -f "${REPO_ROOT}/etc/monarchy/${f}" ]; then
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
     fi
   done
-  for rc in rc.firewall rc.rtaudio rc.demod; do
+  for rc in rc.inet1 rc.firewall rc.sshd rc.rtaudio rc.demod rc.banner; do
     if [ -f "${REPO_ROOT}/etc/rc.d/${rc}" ]; then
       cp "${REPO_ROOT}/etc/rc.d/${rc}" "$r/etc/rc.d/${rc}"
       chmod 0755 "$r/etc/rc.d/${rc}"
@@ -188,8 +295,86 @@ EOF
     mkdir -p "$r/etc/security/limits.d"
     cp "${REPO_ROOT}/etc/security/limits.d/99-monarchy-audio.conf" "$r/etc/security/limits.d/99-monarchy-audio.conf"
   fi
+  if [ -f "${REPO_ROOT}/etc/X11/xorg.conf.d/10-monarchy-display.conf" ]; then
+    cp "${REPO_ROOT}/etc/X11/xorg.conf.d/10-monarchy-display.conf" "$r/etc/X11/xorg.conf.d/10-monarchy-display.conf"
+  fi
   if [ -f "${REPO_ROOT}/docs/HANDBOOK.md" ]; then
     cp "${REPO_ROOT}/docs/HANDBOOK.md" "$r/usr/share/monarchy/HANDBOOK.md"
+  fi
+
+  # --- Users, groups, and first-boot SSH profile -------------------------
+  mkdir -p "$r/home/${SSH_USER}" "$r/home/${SSH_USER}/.ssh"
+  chmod 0700 "$r/home/${SSH_USER}/.ssh"
+
+  cat > "$r/etc/passwd" <<EOF
+root:x:0:0:root:/root:/bin/sh
+sshd:x:33:33:sshd privilege separation:/var/empty:/sbin/nologin
+${SSH_USER}:x:1000:1000:Monarchy User:/home/${SSH_USER}:/bin/sh
+EOF
+
+  cat > "$r/etc/group" <<EOF
+root:x:0:
+wheel:x:10:${SSH_USER}
+audio:x:17:${SSH_USER}
+sshd:x:33:
+${SSH_USER}:x:1000:
+EOF
+
+  if [ "$SSH_ENABLE" = "yes" ]; then
+    if [ "$SSH_PASSWORD" = "monarchy" ] && [ "$SSH_PASSWORD_SET" = "no" ]; then
+      echo "==================================================================" >&2
+      echo "WARNING: Using PUBLIC default SSH password for user '${SSH_USER}'!" >&2
+      echo "         Password is expired at first login (forced change), but" >&2
+      echo "         pass --ssh-password <secret> for any networked board." >&2
+      echo "==================================================================" >&2
+    fi
+    pw_hash="$(hash_password "$SSH_PASSWORD")"
+    # Field 3 = 0 (lastchange=0) forces password change on first login.
+    cat > "$r/etc/shadow" <<EOF
+root:!:19000:0:99999:7:::
+sshd:!:19000:0:99999:7:::
+${SSH_USER}:${pw_hash}:0:0:99999:7:::
+EOF
+    chmod 0640 "$r/etc/shadow"
+    echo "$SSH_USER" > "$r/etc/monarchy/ssh-firstboot-user"
+
+    if [ -f "${REPO_ROOT}/etc/ssh/sshd_config.d/99-monarchy.conf" ]; then
+      cp "${REPO_ROOT}/etc/ssh/sshd_config.d/99-monarchy.conf" "$r/etc/ssh/sshd_config.d/99-monarchy.conf"
+    fi
+    if [ -f "${REPO_ROOT}/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf" ]; then
+      cp "${REPO_ROOT}/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf" "$r/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf"
+    fi
+    cat > "$r/etc/ssh/sshd_config" <<EOF
+# /etc/ssh/sshd_config -- MonarchyOS riscv64 OpenSSH server configuration
+# Include drop-ins FIRST so 50-monarchy-firstboot.conf and 99-monarchy.conf apply.
+Include /etc/ssh/sshd_config.d/*.conf
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_rsa_key
+UsePAM yes
+Subsystem sftp /opt/monarchy/openssh/libexec/sftp-server
+EOF
+
+    mkdir -p "$r/etc/pam.d"
+    cat > "$r/etc/pam.d/sshd" <<EOF
+auth       required   /opt/monarchy/openssh/lib/security/pam_unix.so
+account    required   /opt/monarchy/openssh/lib/security/pam_unix.so
+password   required   /opt/monarchy/openssh/lib/security/pam_unix.so sha512
+session    required   /opt/monarchy/openssh/lib/security/pam_unix.so
+EOF
+
+    # Allow TCP 22 in Monarchy nftables firewall for the first-boot SSH profile
+    if [ -f "$r/etc/monarchy/firewall.conf" ]; then
+      sed -i 's/^ALLOW_TCP_PORTS=".*"$/ALLOW_TCP_PORTS="22"/' "$r/etc/monarchy/firewall.conf"
+    fi
+  else
+    cat > "$r/etc/shadow" <<EOF
+root:!:19000:0:99999:7:::
+sshd:!:19000:0:99999:7:::
+${SSH_USER}:!:19000:0:99999:7:::
+EOF
+    chmod 0640 "$r/etc/shadow"
+    rm -f "$r/etc/rc.d/rc.sshd"
   fi
 
   local b
@@ -203,27 +388,17 @@ EOF
   done
 }
 
-# Safely apply standard Slackware makepkg symlink stanzas from install/doinst.sh
-# without executing arbitrary target scripts on the cross-build host.
 apply_safe_doinst() {
   local r="$1" doinst="$2" pkgbase="$3"
   local line dir link target skipped=0
   while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in
-      ""|\#*) continue ;;
-    esac
-    # Match: ( cd <relpath> ; rm -rf <link> ; ln -sf <target> <link> )
+    case "$line" in ""|"#"*) continue ;; esac
     if [[ "$line" =~ ^\([[:space:]]*cd[[:space:]]+([^[:space:];]+)[[:space:]]*\;[[:space:]]*rm[[:space:]]+-rf[[:space:]]+([^[:space:];]+)[[:space:]]*\;[[:space:]]*ln[[:space:]]+-sf[[:space:]]+([^[:space:];]+)[[:space:]]+([^[:space:];\)]+)[[:space:]]*\)$ ]]; then
       dir="${BASH_REMATCH[1]}"
       link="${BASH_REMATCH[2]}"
       target="${BASH_REMATCH[3]}"
-      # Reject absolute paths or parent escapes
-      case "$dir" in
-        /*|..|../*|*/..|*/../*) skipped=$((skipped + 1)); continue ;;
-      esac
-      case "$link" in
-        /*|..|../*|*/..|*/../*|*/*) skipped=$((skipped + 1)); continue ;;
-      esac
+      case "$dir" in /*|..|../*|*/..|*/../*) skipped=$((skipped + 1)); continue ;; esac
+      case "$link" in /*|..|../*|*/..|*/../*|*/*) skipped=$((skipped + 1)); continue ;; esac
       mkdir -p "${r}/${dir}"
       rm -rf "${r:?}/${dir}/${link}"
       ln -sf "$target" "${r}/${dir}/${link}"
@@ -240,7 +415,7 @@ install_txz_packages() {
   local r="$1" pdir pkg pkgbase meta_dir installed=0
   mkdir -p "$r/var/lib/pkgtools/packages" "$r/var/lib/pkgtools/scripts"
   for pdir in "${PACKAGE_DIRS[@]}"; do
-    while IFS= read -r -d '' pkg; do
+    while IFS= read -r -d "" pkg; do
       pkgbase="$(basename "$pkg" .txz)"
       meta_dir="${WORK}/pkgmeta/${pkgbase}"
       mkdir -p "$meta_dir"
@@ -252,10 +427,10 @@ install_txz_packages() {
         echo "PACKAGE LOCATION: ${pkg}"
         echo "PACKAGE DESCRIPTION:"
         if [ -f "${meta_dir}/install/slack-desc" ]; then
-          grep -v '^#' "${meta_dir}/install/slack-desc" | grep -v '^[[:space:]]*|-----handy-ruler' | sed '/^$/d'
+          grep -v "^#" "${meta_dir}/install/slack-desc" | grep -v "^[[:space:]]*|-----handy-ruler" | sed "/^$/d"
         fi
         echo "FILE LIST:"
-        tar -tJf "$pkg" | sed 's|^\./||' | grep -v '^$' | grep -v '^install/'
+        tar -tJf "$pkg" | sed "s|^\./||" | grep -v "^$" | grep -v "^install/"
       } > "$r/var/lib/pkgtools/packages/${pkgbase}"
       if [ -f "${meta_dir}/install/doinst.sh" ]; then
         cp "${meta_dir}/install/doinst.sh" "$r/var/lib/pkgtools/scripts/${pkgbase}"
@@ -268,11 +443,21 @@ install_txz_packages() {
   echo "Installed ${installed} Slackware .txz package(s) into rootfs"
 }
 
+install_modules_tree() {
+  local r="$1" src="$2"
+  if [ -d "${src}/lib/modules" ]; then
+    mkdir -p "$r/lib/modules"
+    cp -a "${src}/lib/modules/." "$r/lib/modules/"
+  else
+    mkdir -p "$r/lib/modules"
+    cp -a "${src}/." "$r/lib/modules/"
+  fi
+}
+
 if [ "$MINIMAL_ROOTFS" = "yes" ]; then
   ROOTFS="${WORK}/rootfs"
   build_minimal_rootfs "$ROOTFS"
-elif [ "${#PACKAGE_DIRS[@]}" -gt 0 ]; then
-  # Copy caller rootfs so --packages does not mutate the source directory
+elif [ "${#PACKAGE_DIRS[@]}" -gt 0 ] || [ -n "$MODULES_DIR" ] || [ -n "$DISPLAY_MODULES_DIR" ]; then
   STAGED_ROOTFS="${WORK}/rootfs"
   mkdir -p "$STAGED_ROOTFS"
   cp -a "${ROOTFS}/." "$STAGED_ROOTFS/"
@@ -283,18 +468,38 @@ if [ "${#PACKAGE_DIRS[@]}" -gt 0 ]; then
   install_txz_packages "$ROOTFS"
 fi
 
+# Ensure standard BusyBox init/sh/getty/passwd paths when BusyBox .txz is installed
+if [ -x "${ROOTFS}/opt/monarchy/busybox/bin/busybox" ]; then
+  for applet in sh ash; do
+    [ -e "${ROOTFS}/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/${applet}"
+  done
+  for applet in init getty reboot poweroff halt umount mount udhcpc udhcpd ip ifconfig route; do
+    [ -e "${ROOTFS}/sbin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/sbin/${applet}"
+  done
+  for applet in passwd chpasswd id env awk sed grep cat ls uname hostname chmod chown mkdir rm cp mv tar ps kill killall sleep tr cut head tail find; do
+    [ -e "${ROOTFS}/usr/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/usr/bin/${applet}"
+    [ -e "${ROOTFS}/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/${applet}"
+  done
+  [ -e "${ROOTFS}/sbin/nologin" ] || ln -sf /bin/false "${ROOTFS}/sbin/nologin"
+  [ -e "${ROOTFS}/bin/false" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/false"
+fi
+
+if [ -n "$MODULES_DIR" ]; then install_modules_tree "$ROOTFS" "$MODULES_DIR"; fi
+if [ -n "$DISPLAY_MODULES_DIR" ]; then install_modules_tree "$ROOTFS" "$DISPLAY_MODULES_DIR"; fi
+
 # --- Build FAT32 boot partition image (rootless via mkfs.vfat + mtools) ---
+EXTLINUX_STAGED="${WORK}/extlinux.conf"
+cp "$EXTLINUX" "$EXTLINUX_STAGED"
+
 BOOT_IMG="${WORK}/boot.vfat"
 truncate -s "${BOOT_MB}M" "$BOOT_IMG"
 mkfs.vfat -F 32 -n "MONARCHY_BT" "$BOOT_IMG" >/dev/null
 mmd -i "$BOOT_IMG" ::/extlinux ::/dtbs ::/dtbs/starfive
-mcopy -i "$BOOT_IMG" "$EXTLINUX" ::/extlinux/extlinux.conf
-if [ -n "$KERNEL" ]; then
-  mcopy -i "$BOOT_IMG" "$KERNEL" ::/Image
-fi
-if [ -n "$DTB" ]; then
-  mcopy -i "$BOOT_IMG" "$DTB" "::/dtbs/starfive/$(basename "$DTB")"
-fi
+mcopy -i "$BOOT_IMG" "$EXTLINUX_STAGED" ::/extlinux/extlinux.conf
+if [ -n "$KERNEL" ]; then mcopy -i "$BOOT_IMG" "$KERNEL" ::/Image; fi
+if [ -n "$DTB" ]; then mcopy -i "$BOOT_IMG" "$DTB" "::/dtbs/starfive/$(basename "$DTB")"; fi
+if [ -n "$DISPLAY_KERNEL" ]; then mcopy -i "$BOOT_IMG" "$DISPLAY_KERNEL" ::/Image-display; fi
+if [ -n "$DISPLAY_DTB" ]; then mcopy -i "$BOOT_IMG" "$DISPLAY_DTB" ::/dtbs/starfive/jh7110-deepcomputing-fml13v01-display.dtb; fi
 
 # --- Build ext4 root partition image (rootless via mkfs.ext4 -d) ----------
 ROOT_IMG="${WORK}/root.ext4"
@@ -356,4 +561,6 @@ echo "  Size:       ${MIB} MiB (${BYTES} bytes)"
 EXTRA_PARTS=""
 if [ -n "$SPL" ]; then EXTRA_PARTS=", +SPL/uboot"; fi
 echo "  Partitions: boot=${BOOT_MB} MiB (FAT32), root=${ROOT_MB} MiB (ext4)${EXTRA_PARTS}"
+if [ -n "$DISPLAY_KERNEL" ]; then echo "  Kernels:    /Image (6.18.71 PREEMPT_RT + Display, default) + /Image-display (6.6.20 fallback)"; fi
+if [ "$SSH_ENABLE" = "yes" ] && [ "$MINIMAL_ROOTFS" = "yes" ]; then echo "  SSH:        user=${SSH_USER} (SHA-512 hashed, expired on 1st login, root SSH off)"; fi
 echo "  Build time: ${ELAPSED}s"
