@@ -91,3 +91,8 @@ libnl3              # slackware (l): netlink library used by wpa_supplicant and 
 # --- Audio (ALSA; monarchy audio falls back to amixer) ---
 alsa-lib            # slackware (l)
 alsa-utils          # slackware (ap): amixer, alsamixer, alsactl
+
+# --- AppImage support (type-2 AppImages mount themselves through FUSE) ---
+fuse                # slackware (l): FUSE 2 libraries and fusermount, used by AppImage runtimes
+fuse3               # slackware (l): FUSE 3 libraries and fusermount3
+curl                # slackware (n): https downloads for "monarchy app add <URL>"

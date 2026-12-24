@@ -124,6 +124,9 @@ Commands:
   desktop [install|check] [--root <dir>] [--user-home <dir>]
                                             Install or audit Openbox/Crown Bar
   exsecutor [status|audit]                  Inspect Exsecutor toolchain & tools
+  app [add <file.AppImage|https://URL>|remove <name>|list|run <name>]
+                                            Manage AppImages in ~/Applications
+  flatpak [enable|status|disable] [--yes]   Optional Flatpak support (opt-in)
   setup [args...]                           Run first-boot setup wizard
   help                                      Show this help
 EOF
@@ -854,6 +857,492 @@ cmd_exsecutor() {
   esac
 }
 
+# ---------------------------------------------------------------------------
+# monarchy app -- AppImages, first-class and per user.
+#
+# Apps live in ~/Applications as executable .AppImage files. Each one gets a
+# launcher entry in ~/.local/share/applications/monarchy-app-<name>.desktop,
+# which rofi's drun mode lists. Nothing is ever started automatically, no
+# daemon watches the folder, and the menu entry is written only on add and
+# removed only on remove.
+# ---------------------------------------------------------------------------
+
+APP_DIR=""
+APP_DESKTOP_DIR=""
+APP_ICON_DIR=""
+
+app_init_dirs() {
+  [[ -n "${HOME:-}" ]] || die "HOME is not set"
+  APP_DIR="$HOME/Applications"
+  APP_DESKTOP_DIR="$HOME/.local/share/applications"
+  APP_ICON_DIR="$HOME/.local/share/icons/monarchy-apps"
+}
+
+app_usage() {
+  cat <<'EOF'
+Usage: monarchy app <command> [args...]
+
+Manage AppImages for your user account. Apps are stored in ~/Applications
+and get a menu entry in ~/.local/share/applications, so the launcher's
+"Applications" view (rofi drun) lists them. Nothing is run automatically.
+
+Commands:
+  add <file.AppImage | https://URL> [--name <name>]
+                          Install an AppImage (downloads need https; the
+                          SHA256 is printed so you can compare it)
+  remove <name>           Remove an app and its menu entry
+  list                    List installed apps
+  run <name> [args...]    Run an installed app
+EOF
+}
+
+# App names: letters, digits, '.', '_', '+', '-'; must not start with '-' or '.'.
+app_valid_name() {
+  [[ "$1" =~ ^[A-Za-z0-9_+][A-Za-z0-9._+-]*$ ]]
+}
+
+# Derive an app name from a file name: drop directories, query string, and
+# the .AppImage suffix.
+app_name_from_file() {
+  local base="${1##*/}"
+  base="${base%%\?*}"
+  base="${base%.AppImage}"
+  base="${base%.appimage}"
+  printf '%s\n' "$base"
+}
+
+app_desktop_path() {
+  printf '%s/monarchy-app-%s.desktop\n' "$APP_DESKTOP_DIR" "$1"
+}
+
+# Quote one argument for a desktop-file Exec key (Desktop Entry spec).
+desktop_exec_quote() {
+  local s="$1"
+  # Exec quoting: escape \ " ` $ with a backslash, then wrap in quotes.
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//\`/\\\`}"
+  s="${s//\$/\\\$}"
+  # Desktop Entry string escaping: every backslash is written twice.
+  s="${s//\\/\\\\}"
+  s="${s//%/%%}"
+  printf '"%s"' "$s"
+}
+
+# Copy the app's icon out of the AppImage into APP_ICON_DIR.
+# Prints the icon path on success; returns 1 when no icon could be extracted.
+# Uses the AppImage runtime's own --appimage-extract, which unpacks the
+# embedded SquashFS without mounting it (no FUSE needed). The runtime is
+# part of the AppImage, so only add files you trust, as with any program.
+app_extract_icon() {
+  local image="$1" name="$2"
+  local tmp root icon_name="" src="" ext dest f
+  tmp="$(mktemp -d)"
+  root="$tmp/squashfs-root"
+
+  if ! (cd "$tmp" && "$image" --appimage-extract >/dev/null 2>&1); then
+    rm -rf "$tmp"
+    return 1
+  fi
+
+  # Prefer .DirIcon (the AppImage thumbnail), then the icon named by the
+  # top-level .desktop file.
+  if [[ -f "$root/.DirIcon" ]]; then
+    src="$root/.DirIcon"
+  else
+    for f in "$root"/*.desktop; do
+      [[ -f "$f" ]] || continue
+      icon_name="$(sed -n 's/^Icon=//p' "$f" | head -n 1)"
+      break
+    done
+    if [[ -n "$icon_name" && "$icon_name" != */* ]]; then
+      for ext in png svg svgz xpm; do
+        if [[ -f "$root/$icon_name.$ext" ]]; then
+          src="$root/$icon_name.$ext"
+          break
+        fi
+      done
+      if [[ -z "$src" ]]; then
+        for f in "$root"/usr/share/icons/hicolor/*/apps/"$icon_name".*; do
+          if [[ -f "$f" ]]; then
+            src="$f"
+            break
+          fi
+        done
+      fi
+    fi
+  fi
+
+  if [[ -z "$src" ]]; then
+    rm -rf "$tmp"
+    return 1
+  fi
+
+  case "$src" in
+    *.svg)  ext=svg ;;
+    *.svgz) ext=svgz ;;
+    *.xpm)  ext=xpm ;;
+    *)      ext=png ;;
+  esac
+  mkdir -p "$APP_ICON_DIR"
+  dest="$APP_ICON_DIR/$name.$ext"
+  # cp -L follows the symlinks AppImages use for .DirIcon.
+  if ! cp -L "$src" "$dest" 2>/dev/null || [[ ! -s "$dest" ]]; then
+    rm -f "$dest"
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod 644 "$dest"
+  rm -rf "$tmp"
+  printf '%s\n' "$dest"
+}
+
+app_write_desktop() {
+  local name="$1" icon="$2"
+  local target="$APP_DIR/$name.AppImage"
+  local file tmp display
+  file="$(app_desktop_path "$name")"
+  display="${name//_/ }"
+  mkdir -p "$APP_DESKTOP_DIR"
+  tmp="$(mktemp "$APP_DESKTOP_DIR/.monarchy-app.XXXXXX")"
+  {
+    printf '[Desktop Entry]\n'
+    printf 'Type=Application\n'
+    printf 'Version=1.0\n'
+    printf 'Name=%s\n' "$display"
+    printf 'Comment=AppImage in ~/Applications (managed by monarchy app)\n'
+    printf 'Exec=%s\n' "$(desktop_exec_quote "$target")"
+    printf 'TryExec=%s\n' "$target"
+    printf 'Icon=%s\n' "$icon"
+    printf 'Terminal=false\n'
+    printf 'Categories=Utility;\n'
+    printf 'X-Monarchy-AppImage=%s\n' "$name"
+  } > "$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$file"
+}
+
+app_add() {
+  local src="" name=""
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      --name)
+        [[ "$#" -ge 2 ]] || die "app add: --name requires a value"
+        name="$2"; shift 2 ;;
+      -h|--help) app_usage; return 0 ;;
+      -*) die "app add: unknown option: $1" ;;
+      *)
+        [[ -z "$src" ]] || die "app add: expected one file or URL"
+        src="$1"; shift ;;
+    esac
+  done
+  [[ -n "$src" ]] || die "usage: monarchy app add <file.AppImage | https://URL> [--name <name>]"
+  app_init_dirs
+
+  local download_dir="" staged filename
+  case "$src" in
+    https://*)
+      local url_path="${src%%\?*}"
+      filename="${url_path##*/}"
+      [[ -n "$filename" ]] || die "app add: URL has no file name: $src"
+      download_dir="$(mktemp -d)"
+      staged="$download_dir/$filename"
+      printf 'Downloading %s ...\n' "$src"
+      if command -v curl >/dev/null 2>&1; then
+        curl -fL --proto '=https' --proto-redir '=https' -o "$staged" -- "$src" \
+          || { rm -rf "$download_dir"; die "download failed: $src"; }
+      elif command -v wget >/dev/null 2>&1; then
+        wget -q --https-only -O "$staged" -- "$src" \
+          || { rm -rf "$download_dir"; die "download failed: $src"; }
+      else
+        rm -rf "$download_dir"
+        die "app add: downloading needs curl or wget (Slackware series n)"
+      fi
+      ;;
+    http://*|ftp://*)
+      die "app add: only https:// downloads are allowed: $src" ;;
+    *://*)
+      die "app add: unsupported URL scheme: $src" ;;
+    *)
+      [[ -f "$src" ]] || die "app add: no such file: $src"
+      staged="$src"
+      filename="${src##*/}"
+      ;;
+  esac
+
+  if [[ -z "$name" ]]; then
+    name="$(app_name_from_file "$filename")"
+  fi
+  if ! app_valid_name "$name"; then
+    [[ -n "$download_dir" ]] && rm -rf "$download_dir"
+    die "app add: invalid app name '$name' (use letters, digits, '.', '_', '+', '-'; or pass --name)"
+  fi
+
+  # A downloaded file must be an ELF executable (type-2 AppImage), so an
+  # HTML error page is never installed as an app.
+  if [[ -n "$download_dir" ]] &&
+     [[ "$(head -c 4 -- "$staged" | od -An -tx1 | tr -d ' \n')" != "7f454c46" ]]; then
+    rm -rf "$download_dir"
+    die "app add: downloaded $filename is not an ELF executable (not an AppImage?)"
+  fi
+  [[ -s "$staged" ]] || die "app add: $filename is empty"
+
+  local target="$APP_DIR/$name.AppImage"
+  if [[ -e "$target" ]]; then
+    [[ -n "$download_dir" ]] && rm -rf "$download_dir"
+    die "app add: $target already exists (remove it first: monarchy app remove $name)"
+  fi
+
+  mkdir -p "$APP_DIR"
+  cp -- "$staged" "$target"
+  [[ -n "$download_dir" ]] && rm -rf "$download_dir"
+  chmod 755 "$target"
+
+  printf 'Installed: %s\n' "$target"
+  printf 'SHA256:    %s\n' "$(sha256sum -- "$target" | awk '{ print $1 }')"
+
+  local icon
+  if icon="$(app_extract_icon "$target" "$name")"; then
+    printf 'Icon:      %s\n' "$icon"
+  else
+    icon="application-x-executable"
+    printf 'Icon:      %s (fallback; could not extract an icon)\n' "$icon"
+  fi
+
+  app_write_desktop "$name" "$icon"
+  printf 'Menu:      %s\n' "$(app_desktop_path "$name")"
+
+  if [[ ! -c /dev/fuse ]] || { ! command -v fusermount >/dev/null 2>&1 && ! command -v fusermount3 >/dev/null 2>&1; }; then
+    printf 'Note: FUSE does not look usable here. If the app fails to start, run:\n'
+    printf '  %s --appimage-extract-and-run\n' "$target"
+  fi
+  printf '\nNot started. Run it with: monarchy app run %s\n' "$name"
+}
+
+app_list() {
+  app_init_dirs
+  local f name count=0 menu
+  shopt -s nullglob
+  for f in "$APP_DIR"/*.AppImage; do
+    name="$(basename "$f" .AppImage)"
+    menu="no menu entry"
+    [[ -f "$(app_desktop_path "$name")" ]] && menu="menu entry"
+    printf '  %-28s %8s  %s\n' "$name" "$(du -h "$f" | awk '{ print $1 }')" "$menu"
+    count=$((count + 1))
+  done
+  shopt -u nullglob
+  if [[ "$count" -eq 0 ]]; then
+    printf 'No AppImages in %s. Add one with: monarchy app add <file.AppImage>\n' "$APP_DIR"
+  fi
+}
+
+app_remove() {
+  local name="${1:-}"
+  [[ -n "$name" ]] || die "usage: monarchy app remove <name>"
+  name="${name%.AppImage}"
+  app_valid_name "$name" || die "app remove: invalid app name '$name'"
+  app_init_dirs
+  local target="$APP_DIR/$name.AppImage"
+  [[ -e "$target" ]] || die "app remove: no such app: $name (see: monarchy app list)"
+  rm -f -- "$target"
+  rm -f -- "$(app_desktop_path "$name")"
+  rm -f -- "$APP_ICON_DIR/$name".{png,svg,svgz,xpm}
+  printf 'Removed %s and its menu entry.\n' "$target"
+}
+
+app_run() {
+  local name="${1:-}"
+  [[ -n "$name" ]] || die "usage: monarchy app run <name> [args...]"
+  shift
+  name="${name%.AppImage}"
+  app_valid_name "$name" || die "app run: invalid app name '$name'"
+  app_init_dirs
+  local target="$APP_DIR/$name.AppImage"
+  [[ -f "$target" ]] || die "app run: no such app: $name (see: monarchy app list)"
+  [[ -x "$target" ]] || die "app run: $target is not executable (chmod +x it)"
+  exec "$target" "$@"
+}
+
+cmd_app() {
+  local sub="${1:-list}"
+  if [[ "$#" -gt 0 ]]; then shift; fi
+  case "$sub" in
+    add)            app_add "$@" ;;
+    remove|rm)      app_remove "$@" ;;
+    list|ls)        app_list "$@" ;;
+    run)            app_run "$@" ;;
+    -h|--help|help) app_usage ;;
+    *)              die "app: unknown subcommand '$sub' (expected add|remove|list|run)" ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# monarchy flatpak -- optional, opt-in Flatpak support.
+#
+# Flatpak is not part of Slackware 15.0; it comes from SlackBuilds.org.
+# Monarchy does not install it by default: it brings OSTree (a content
+# addressed store of its own), bubblewrap sandboxes, xdg-desktop-portal
+# services started on demand over D-Bus, polkit checks for system-wide
+# changes, and runtimes downloaded from remote repositories. "enable" only
+# explains the chain and, once flatpak is installed, adds Flathub for the
+# current user. It never builds or installs packages.
+# ---------------------------------------------------------------------------
+
+flatpak_usage() {
+  cat <<'EOF'
+Usage: monarchy flatpak <enable|status|disable> [--yes]
+
+Optional Flatpak support (not installed by default).
+
+  enable    Show the SlackBuilds.org build chain and ask for confirmation.
+            If flatpak is installed, add Flathub for your user only.
+            Never builds or installs packages. --yes skips the question.
+  status    Show whether flatpak is installed and whether your user has
+            the Flathub remote.
+  disable   Remove the Flathub remote from your user account and explain
+            how to remove the packages with removepkg.
+EOF
+}
+
+flatpak_print_chain() {
+  cat <<'EOF'
+Flatpak on Slackware 15.0: SlackBuilds.org build chain
+(from the REQUIRES lines of the SBo 15.0 .info files, dependencies first):
+
+  1. bubblewrap               system/bubblewrap
+  2. ostree                   system/ostree      (needs a newer expat, see below)
+  3. gcab                     libraries/gcab
+  4. appstream-glib           libraries/appstream-glib   (needs gcab)
+  5. xdg-desktop-portal-gtk   desktop/xdg-desktop-portal-gtk
+  6. flatpak                  desktop/flatpak    (needs bubblewrap, ostree,
+                                                  appstream-glib,
+                                                  xdg-desktop-portal-gtk)
+
+Before building ostree, update Slackware's expat as its SBo README says:
+  slackpkg update && slackpkg upgrade expat
+
+For each package, in this order: download the SlackBuild directory from
+https://slackbuilds.org/repository/15.0/<category>/<name>/, check it with
+scripts/monarchy-sb-verify.sh, download the source tarball it names, run
+./<name>.SlackBuild as a normal user, then install the package it writes
+with installpkg as root. See packages/flatpak-optional.list.
+EOF
+}
+
+flatpak_confirm() {
+  local assume_yes="$1" prompt="$2" answer=""
+  if [[ "$assume_yes" -eq 1 ]]; then
+    return 0
+  fi
+  if [[ ! -t 0 ]]; then
+    die "confirmation needs a terminal; re-run with --yes if you are sure"
+  fi
+  printf '%s [yes/no] ' "$prompt"
+  IFS= read -r answer || answer=""
+  [[ "$answer" == "yes" ]]
+}
+
+flatpak_user_has_flathub() {
+  command -v flatpak >/dev/null 2>&1 || return 1
+  flatpak remotes --user --columns=name 2>/dev/null | grep -qx flathub
+}
+
+flatpak_parse_yes() {
+  FLATPAK_YES=0
+  while [[ "$#" -gt 0 ]]; do
+    case "$1" in
+      --yes|-y) FLATPAK_YES=1 ;;
+      *) die "flatpak: unexpected argument: $1" ;;
+    esac
+    shift
+  done
+}
+
+cmd_flatpak() {
+  local sub="${1:-status}"
+  if [[ "$#" -gt 0 ]]; then shift; fi
+  local FLATPAK_YES=0
+
+  case "$sub" in
+    -h|--help|help) flatpak_usage; return 0 ;;
+    status)
+      [[ "$#" -eq 0 ]] || die "flatpak status: unexpected argument: $1"
+      if command -v flatpak >/dev/null 2>&1; then
+        printf 'flatpak:  installed (%s)\n' "$(command -v flatpak)"
+        if flatpak_user_has_flathub; then
+          printf 'Flathub:  enabled for your user\n'
+        else
+          printf 'Flathub:  not enabled for your user (monarchy flatpak enable)\n'
+        fi
+        printf '\nYour user remotes:\n'
+        flatpak remotes --user 2>/dev/null || true
+      else
+        printf 'flatpak:  not installed (optional; Slackware 15.0 does not ship it)\n'
+        printf 'Flathub:  not enabled\n\n'
+        flatpak_print_chain
+      fi
+      ;;
+    enable)
+      flatpak_parse_yes "$@"
+      flatpak_print_chain
+      cat <<'EOF'
+
+Why Flatpak is opt-in: it adds OSTree, its own content-addressed store of
+apps and runtimes; bubblewrap sandboxes; xdg-desktop-portal background
+services started on demand over D-Bus; polkit authorization for
+system-wide changes; and runtimes fetched from remote repositories that
+update separately from Slackware. Monarchy's default stays plain
+Slackware packages and single-file AppImages.
+EOF
+      printf '\n'
+      flatpak_confirm "$FLATPAK_YES" "Continue enabling Flatpak for your user?" \
+        || die "flatpak enable cancelled"
+      if ! command -v flatpak >/dev/null 2>&1; then
+        printf '\nflatpak is not installed yet, so nothing was changed.\n'
+        printf 'Build and install the chain above, then run: monarchy flatpak enable\n'
+        return 0
+      fi
+      flatpak remote-add --user --if-not-exists flathub \
+        https://dl.flathub.org/repo/flathub.flatpakrepo
+      printf '\nSet up for your user (%s):\n' "${USER:-$(id -un)}"
+      flatpak remotes --user
+      printf '\nInstall an app for your user, for example:\n'
+      printf '  flatpak install --user flathub <app-id>\n'
+      ;;
+    disable)
+      flatpak_parse_yes "$@"
+      if flatpak_user_has_flathub; then
+        flatpak_confirm "$FLATPAK_YES" "Remove the Flathub remote from your user account?" \
+          || die "flatpak disable cancelled"
+        flatpak remote-delete --user flathub
+        printf 'Removed the Flathub remote for your user.\n'
+      else
+        printf 'Your user does not have the Flathub remote (or flatpak is not installed).\n'
+      fi
+      cat <<'EOF'
+
+Installed Flatpak apps and runtimes stay in ~/.local/share/flatpak.
+List and remove them with:
+  flatpak list --user
+  flatpak uninstall --user <app-id>
+  flatpak uninstall --user --unused
+
+To remove the packages themselves, as root, in this order:
+  removepkg flatpak
+  removepkg xdg-desktop-portal-gtk
+  removepkg appstream-glib
+  removepkg gcab
+  removepkg ostree
+  removepkg bubblewrap
+Skip any package you installed for another reason.
+EOF
+      ;;
+    *)
+      die "flatpak: unknown subcommand '$sub' (expected enable|status|disable)"
+      ;;
+  esac
+}
+
 cmd_setup() {
   local setup="$SCRIPT_DIR/monarchy-setup.sh"
   # Installed by the monarchy-desktop package as /usr/sbin/monarchy-setup.
@@ -866,7 +1355,7 @@ cmd_setup() {
 run_tui() {
   local choice
   while true; do
-    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 18 66 9       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       exsecutor   "Exsecutor toolchain & tools status"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
+    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 19 66 10       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       exsecutor   "Exsecutor toolchain & tools status"       apps        "Apps: AppImages and optional Flatpak"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
 
     case "$choice" in
       quit|"") break ;;
@@ -875,6 +1364,12 @@ run_tui() {
         local out
         out="$("$0" "$choice" 2>&1 || true)"
         dialog --title "monarchy $choice" --msgbox "$out" 20 72
+        ;;
+      apps)
+        local out
+        out="$({ printf 'AppImages (~/Applications):\n'; "$0" app list
+                 printf '\nFlatpak (optional):\n'; "$0" flatpak status; } 2>&1 || true)"
+        dialog --title "monarchy apps" --msgbox "$out" 22 76
         ;;
       security)
         local out
@@ -907,6 +1402,8 @@ main() {
     screensaver) cmd_screensaver "$@" ;;
     desktop)     cmd_desktop "$@" ;;
     exsecutor)   cmd_exsecutor "$@" ;;
+    app)         cmd_app "$@" ;;
+    flatpak)     cmd_flatpak "$@" ;;
     setup)       cmd_setup "$@" ;;
     help|-h|--help) usage ;;
     *)

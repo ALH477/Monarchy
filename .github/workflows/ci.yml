@@ -279,3 +279,15 @@ jobs:
           screensavers/bin/monarchy-screensaver --list | grep -Fq "imperium"
           screensavers/bin/monarchy-screensaver --list | grep -Fq "plasma"
           screensavers/bin/monarchy-screensaver --list | grep -Fq "edictum"
+
+      - name: AppImage (monarchy app) and opt-in Flatpak smoke tests
+        run: |
+          set -e
+          sudo apt-get install -y desktop-file-utils
+          tests/apps-flatpak-test.sh
+          out=/tmp/monarchy-ci-fuse-tags
+          rm -rf "$out"
+          installer/monarchy-gen-tagfiles.sh --sets base --output-dir "$out"
+          grep -qx 'fuse:ADD' "$out/l/tagfile"
+          grep -qx 'fuse3:ADD' "$out/l/tagfile"
+          desktop/bin/monarchy-launcher --list-actions | grep -q 'Welcome Guide'

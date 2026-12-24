@@ -46,6 +46,11 @@
         <command>monarchy screensaver preview</command>
       </action>
     </item>
+    <item label="Welcome Guide">
+      <action name="Execute">
+        <command>xterm -title "Monarchy Welcome Guide" -e less /usr/share/monarchy/docs/HANDBOOK.md</command>
+      </action>
+    </item>
     <item label="System Setup">
       <action name="Execute">
         <command>xterm -title "Monarchy Setup" -e monarchy setup</command>

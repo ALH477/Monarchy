@@ -30,6 +30,7 @@ list_actions() {
 [Monarchy] Screensaver Preview
 [Monarchy] Power
 [Monarchy] System Setup
+[Monarchy] Welcome Guide
 [App] Terminal (xterm)
 [App] Applications (drun/run)
 EOF
@@ -80,6 +81,21 @@ Commands: monarchy power [suspend|reboot|poweroff]\nPress Enter to close..."; re
       ;;
     "[Monarchy] System Setup")
       run_in_term "Monarchy Setup" monarchy setup
+      ;;
+    "[Monarchy] Welcome Guide")
+      local guide="" candidate here
+      here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+      for candidate in "/usr/share/monarchy/docs/HANDBOOK.md" "$here/../../docs/HANDBOOK.md"; do
+        if [[ -r "$candidate" ]]; then
+          guide="$candidate"
+          break
+        fi
+      done
+      if [[ -n "$guide" ]]; then
+        run_in_term "Monarchy Welcome Guide" less "$guide"
+      else
+        run_in_term "Monarchy Welcome Guide" sh -c 'printf "The Monarchy handbook is not installed (expected /usr/share/monarchy/docs/HANDBOOK.md).\nPress Enter to close..."; read -r _'
+      fi
       ;;
     "[App] Terminal (xterm)")
       exec "${TERMINAL:-xterm}"

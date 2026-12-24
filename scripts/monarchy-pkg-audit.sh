@@ -60,7 +60,13 @@ done
 
 if [ "${#LISTS[@]}" -eq 0 ]; then
     shopt -s nullglob
-    LISTS=("$REPO_ROOT"/packages/*.list)
+    for list in "$REPO_ROOT"/packages/*.list; do
+        # *-optional.list files describe opt-in extras, not expected packages.
+        case "$list" in
+            *-optional.list) continue ;;
+        esac
+        LISTS+=("$list")
+    done
     shopt -u nullglob
     [ "${#LISTS[@]}" -gt 0 ] || die "no package lists given and none found in $REPO_ROOT/packages"
 fi

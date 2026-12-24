@@ -1,0 +1,34 @@
+# packages/flatpak-optional.list -- OPTIONAL Flatpak support. NOT a default set.
+#
+# Flatpak is not part of Slackware 15.0. These packages come from
+# SlackBuilds.org (SBo) 15.0 and are installed only if you choose to, after
+# "monarchy flatpak enable" shows this chain and asks for confirmation.
+# Nothing in the installer, tagfiles, or default package sets reads this
+# file unless you name the set explicitly.
+#
+# Chain verified against the REQUIRES lines of the SBo 15.0 .info files on
+# 2026-12-24, in build order (dependencies first):
+#
+#   1. bubblewrap               https://slackbuilds.org/slackbuilds/15.0/system/bubblewrap/
+#   2. ostree                   https://slackbuilds.org/slackbuilds/15.0/system/ostree/
+#   3. gcab                     https://slackbuilds.org/slackbuilds/15.0/libraries/gcab/
+#   4. appstream-glib           https://slackbuilds.org/slackbuilds/15.0/libraries/appstream-glib/
+#   5. xdg-desktop-portal-gtk   https://slackbuilds.org/slackbuilds/15.0/desktop/xdg-desktop-portal-gtk/
+#   6. flatpak                  https://slackbuilds.org/slackbuilds/15.0/desktop/flatpak/
+#
+# ostree's SBo README says it needs expat 2.11.0 or newer, newer than the
+# expat in Slackware 15.0, so first: slackpkg update && slackpkg upgrade expat
+# xdg-desktop-portal itself is a stock Slackware 15.0 package (series x).
+#
+# Why opt-in: Flatpak brings OSTree (its own content-addressed store),
+# bubblewrap sandboxes, xdg-desktop-portal services started on demand over
+# D-Bus, polkit checks for system-wide changes, and runtimes downloaded
+# from remote repositories. AppImages (single files in ~/Applications,
+# managed with "monarchy app") are the first-class way to add apps.
+
+bubblewrap              # slackbuild (system/bubblewrap)
+ostree                  # slackbuild (system/ostree)
+gcab                    # slackbuild (libraries/gcab)
+appstream-glib          # slackbuild (libraries/appstream-glib)
+xdg-desktop-portal-gtk  # slackbuild (desktop/xdg-desktop-portal-gtk)
+flatpak                 # slackbuild (desktop/flatpak)

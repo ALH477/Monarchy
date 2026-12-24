@@ -76,6 +76,16 @@ Honest status. "Locally verified" means tested on the development box
   now includes `desktop/`, `slackbuilds/` and `LICENSE` (tested on a small
   synthetic ISO).
 
+- **New-user guide, AppImage and opt-in Flatpak** (`docs/HANDBOOK.md`,
+  `monarchy app`, `monarchy flatpak`, `packages/base.list`,
+  `packages/flatpak-optional.list`, `tests/apps-flatpak-test.sh`):
+  AppImage add/list/run/remove tested in a temporary HOME with a dummy
+  file and with the real appimagetool AppImage (https download, SHA256
+  match, icon extracted). Flatpak `enable`/`disable` tested with a stub
+  `flatpak`; the SBo chain was read from the SBo 15.0 `.info` files. Not
+  yet tried on Slackware: FUSE mounting of AppImages, rofi listing the
+  entries, and building the Flatpak chain.
+
 ## Ready for live Slackware VM testing (NixOS laptop)
 
 Follow [vm/README.md](../vm/README.md):
@@ -102,3 +112,5 @@ Follow [vm/README.md](../vm/README.md):
 - More Exsecutor system utilities.
 - A Monarchy SlackBuild repository with checksums and signatures.
 - Package-list driven install helper, if it stays explicit and inspectable.
+- Opt-in gaming profile: multilib, Vulkan, and Steam, installed explicitly
+  and documented, never part of the default sets.

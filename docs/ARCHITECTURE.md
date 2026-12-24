@@ -110,6 +110,19 @@ daemons, or declarative abstraction:
   tools (`wpa_supplicant`/`dhcpcd`, PipeWire `wpctl` / ALSA `amixer`,
   `xrandr`/`xrdb`, `/sys/class/power_supply`, `monarchy-harden.sh`,
   `monarchy-screensaver`) behind one consistent CLI and optional `dialog` TUI.
+- **Apps (`monarchy app`, `monarchy flatpak`):** AppImages are the
+  first-class way to add third-party apps: one file per app in
+  `~/Applications`, made executable, with a `.desktop` entry in
+  `~/.local/share/applications` for rofi `drun` and an icon copied to
+  `~/.local/share/icons/monarchy-apps/`. Entries change only on `add` and
+  `remove`; nothing runs in the background. Flatpak is opt-in
+  (`monarchy flatpak enable`): it is built by hand from SlackBuilds.org
+  (see `packages/flatpak-optional.list`), and Flathub is added with
+  `--user` only. It stays optional because it brings OSTree, portal
+  services, polkit and remote runtimes.
+- **Handbook:** [HANDBOOK.md](HANDBOOK.md) is the new-user guide,
+  installed at `/usr/share/monarchy/docs/HANDBOOK.md` and opened by the
+  launcher and menu **Welcome Guide** entries.
 - **First-boot wizard (`scripts/monarchy-setup.sh`):** Writes clean quoted
   `KEY="value"` files to `/etc/monarchy/monarchy.conf` and
   `/etc/monarchy/firewall.conf`, validated with `monarchy-confcheck`.

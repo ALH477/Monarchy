@@ -22,12 +22,29 @@ chose to install, and why. Install packages explicitly with `installpkg`.
 | `x11-minimal.list` | Traditional X11, `xf86-input-libinput`, `xterm`, `dialog`, the Monarchy Openbox + `tint2` + `rofi`/`dmenu` desktop stack, and the screensaver runtime (`mpv`, `xautolock`). |
 | `desktop-deps.list` | Slackware libraries, fonts and drivers that X and the desktop need at run time (X libraries, `mesa`, core fonts, `pango`, `cairo`, `glib2`, ...). Select it together with `x11-minimal`. |
 | `dev-exsecutor.list` | gcc/binutils/make toolchain, git, SlackBuild build tools, rsync, ShellCheck. |
+| `flatpak-optional.list` | **Optional, not a default set.** The SlackBuilds.org chain for Flatpak, installed only if you opt in with `monarchy flatpak enable`. |
 
 Names were checked against the Slackware 15.0 x86_64 package index and the
 SlackBuilds.org 15.0 repository. Packages marked `slackbuild` are not part
 of Slackware itself and must be built from SlackBuilds.org; read each
 SlackBuild's `REQUIRES` and audit it first with
 `scripts/monarchy-sb-verify.sh`.
+
+`base.list` also includes `fuse` and `fuse3` (Slackware series `l`) so
+type-2 AppImages can mount themselves, and `curl` (series `n`) for
+`monarchy app add https://...`. If FUSE is unavailable, AppImages can run
+with `--appimage-extract-and-run`.
+
+### Optional: Flatpak
+
+Flatpak is not in Slackware 15.0. `flatpak-optional.list` records the
+SlackBuilds.org 15.0 chain, verified from the `REQUIRES` lines of the SBo
+.info files, in build order: `bubblewrap`, `ostree`, `gcab`,
+`appstream-glib`, `xdg-desktop-portal-gtk`, `flatpak`. `ostree` needs a
+newer `expat` than Slackware 15.0 ships (`slackpkg update && slackpkg
+upgrade expat`). The default audit skips `*-optional.list` files; audit
+this one explicitly with `scripts/monarchy-pkg-audit.sh
+packages/flatpak-optional.list`.
 
 ## Auditing
 

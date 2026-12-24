@@ -23,6 +23,7 @@ machine, and an administrator who can read every moving part.
 ## Repository layout
 
 ```
+docs/HANDBOOK.md                         New-user guide (start here) with a hacker appendix
 docs/ARCHITECTURE.md                     System architecture overview
 docs/ROADMAP.md                          What is built, what awaits Slackware VM testing, what is next
 desktop/                                 Openbox + Crown Bar (tint2) + rofi/dmenu + touchpad & ACPI defaults
@@ -56,6 +57,14 @@ vm/                                      Plain QEMU/KVM Slackware test harness
 ```
 
 Exsecutor (`github:ALH477/exsecutor`) is the main language of Monarchy.
+
+## New users start here
+
+Read the [Monarchy Handbook](docs/HANDBOOK.md): a plain-language guide to
+installing Monarchy, the desktop, Wi-Fi, adding apps (AppImages first,
+Flatpak only if you opt in), updates, security, backups and help. On an
+installed system it is at `/usr/share/monarchy/docs/HANDBOOK.md`, and the
+launcher's **Welcome Guide** entry opens it.
 
 ## Quickstart
 
@@ -124,6 +133,25 @@ scripts/monarchy-sb-verify.sh /usr/sbo/repo/system/foo
 - Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
   [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Apps: AppImage first, Flatpak opt-in
+
+- **AppImage (`monarchy app add|remove|list|run`):** per-user apps in
+  `~/Applications`. `add` takes a local `.AppImage` or an `https://` URL,
+  makes it executable, prints its SHA256, extracts its icon when it can,
+  and writes `~/.local/share/applications/monarchy-app-<name>.desktop` so
+  the launcher's Applications view (rofi `drun`) shows it. Nothing is run
+  automatically and no daemon watches the folder. `fuse`, `fuse3` and
+  `curl` are in `packages/base.list`. If FUSE is unavailable, run the file
+  with `--appimage-extract-and-run`.
+- **Flatpak (`monarchy flatpak enable|status|disable`):** not installed by
+  default. `enable` prints the SlackBuilds.org chain (bubblewrap, ostree,
+  gcab, appstream-glib, xdg-desktop-portal-gtk, flatpak), asks for
+  confirmation, and, only if `flatpak` is installed, adds Flathub with
+  `--user`. It never builds packages. The chain is listed in
+  `packages/flatpak-optional.list`, which no default set uses. Flatpak is
+  opt-in because it brings OSTree, portal services, polkit checks and
+  remote runtimes.
+
 ## Status
 
 Foundation stage. The repository holds the security baseline, Exsecutor
@@ -142,7 +170,7 @@ plain-text and Slackware-native:
 
 - **Unified CLI & TUI (`scripts/monarchy`):** One command for `status`,
   `security`, `wifi`, `audio`, `display`, `power`, `screensaver`,
-  `desktop`, and `setup`. Running `monarchy` interactively with `dialog`
+  `desktop`, `exsecutor`, `app`, `flatpak`, and `setup`. Running `monarchy` interactively with `dialog`
   opens the Monarchy Control Center TUI.
 - **First-boot wizard (`scripts/monarchy-setup.sh`):** Configures hostname,
   timezone, keymap, HiDPI display scale, Exsecutor screensaver, and firewall
