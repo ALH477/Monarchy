@@ -93,7 +93,7 @@ Commands: monarchy power [suspend|reboot|poweroff]\nPress Enter to close..."; re
           exec rofi -show drun
         fi
       elif command -v dmenu_run >/dev/null 2>&1; then
-        exec dmenu_run -nb '#121110' -nf '#EAE4D3' -sb '#C9A227' -sf '#121110' -p 'RUN>'
+        exec dmenu_run -nb '#17181B' -nf '#ECEBE6' -sb '#1F2126' -sf '#D6B676' -p 'RUN>'
       else
         printf 'monarchy-launcher: neither rofi nor dmenu_run is installed.\n' >&2
         exit 1
@@ -141,7 +141,7 @@ main() {
       choice="$(list_actions | rofi -dmenu -i -p 'MONARCHY' || true)"
     fi
   elif command -v dmenu >/dev/null 2>&1; then
-    choice="$(list_actions | dmenu -i -p 'MONARCHY>' -nb '#121110' -nf '#EAE4D3' -sb '#C9A227' -sf '#121110' || true)"
+    choice="$(list_actions | dmenu -i -p 'MONARCHY>' -nb '#17181B' -nf '#ECEBE6' -sb '#1F2126' -sf '#D6B676' || true)"
   else
     printf 'monarchy-launcher: install rofi or dmenu to use the graphical launcher.\n' >&2
     exit 1

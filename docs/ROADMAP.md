@@ -44,7 +44,7 @@ Honest status. "Locally verified" means tested on the development box
   exsecutor's syscall audit (read, write, exit_group only).
 
 - **Desktop UX & Control CLI** (`desktop/`, `scripts/monarchy`, `scripts/monarchy-setup.sh`):
-  Openbox + 28px `tint2` Crown Bar + `rofi`/`dmenu` `monarchy-launcher` +
+  Openbox + 30px `tint2` Crown Bar + `rofi`/`dmenu` `monarchy-launcher` +
   `libinput` touchpad + ACPI handler, unified `monarchy` CLI/TUI, and
   first-boot `monarchy-setup.sh` wizard. Verified with `bash -n`/`sh -n`,
   ShellCheck, XML parsing, idempotent desktop install/check, non-interactive

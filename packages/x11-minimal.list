@@ -22,6 +22,7 @@ xf86-input-libinput # slackware (x): natural scroll, tap-to-click, clickfinger
 fontconfig
 freetype
 dejavu-fonts-ttf
+liberation-fonts-ttf # slackware (x): metric-compatible sans/mono fallback
 
 # --- Terminal & TUI (Slackware stock) ---
 xterm
@@ -29,12 +30,13 @@ dialog              # slackware (a): monarchy Control Center & monarchy-setup.sh
 
 # --- Monarchy desktop (SlackBuilds.org) ---
 openbox             # slackbuild (desktop/openbox): lightweight ICCCM/EWMH WM
-tint2               # slackbuild (desktop/tint2): 28px Monarchy Crown Bar
+tint2               # slackbuild (desktop/tint2): 30px Monarchy Crown Bar
 rofi                # slackbuild (desktop/rofi): Super+Space quick launcher
 dmenu               # slackbuild (desktop/dmenu): automatic fallback launcher
 scrot               # slackbuild (graphics/scrot): Super+Shift+S screenshots
 feh                 # slackbuild (graphics/feh): optional wallpaper/image viewer
 # fluxbox           # slackware (xap): alternative stock WM if preferred
+dunst               # slackbuild (apps/dunst): quiet top-right notifications (optional)
 
 # --- Screensaver runtime ---
 # monarchy-screensaver pipes raw 160x100 rgb24 frames into mpv.

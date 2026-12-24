@@ -109,7 +109,7 @@ daemons, or declarative abstraction:
 - **First-boot wizard (`scripts/monarchy-setup.sh`):** Writes clean quoted
   `KEY="value"` files to `/etc/monarchy/monarchy.conf` and
   `/etc/monarchy/firewall.conf`, validated with `monarchy-confcheck`.
-- **Openbox + Crown Bar (`desktop/`):** Flat Obsidian/Gold/Crimson/Ivory
-  theme, left-aligned geometric `CIML` controls, 28px `tint2` top bar,
+- **Openbox + Crown Bar (`desktop/`):** Flat executive obsidian /
+  champagne-gold theme, left-aligned geometric `CIML` controls, 30px `tint2` top bar,
   `Super+Space` `monarchy-launcher` (`rofi` with `dmenu` fallback),
   `libinput` touchpad config, and ACPI backlight/audio/lid handler.

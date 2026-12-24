@@ -1,45 +1,46 @@
 # ~/.config/tint2/tint2rc -- Monarchy Crown Bar
-# 28px Obsidian top bar with a 1px Sovereign Gold bottom hairline.
+# 30px obsidian (#17181B) top bar with a 1px #2A2D34 bottom hairline.
+# The active task is marked by a 2px champagne-gold (#C5A059) underline.
 
 # --- Backgrounds ---
-# ID 1: Panel bar (Obsidian + 1px bottom gold border)
+# ID 1: Panel bar (surface + 1px hairline bottom border)
 rounded = 0
 border_width = 1
 border_sides = B
-background_color = #121110 100
-border_color = #C9A227 100
+background_color = #17181B 100
+border_color = #2A2D34 100
 
-# ID 2: Active task (elevated obsidian + 2px gold bottom accent)
+# ID 2: Active task (subtle elevated fill + 2px gold bottom underline)
 rounded = 0
 border_width = 2
 border_sides = B
-background_color = #1A1816 100
-border_color = #C9A227 100
+background_color = #1F2126 100
+border_color = #C5A059 100
 
-# ID 3: Inactive / iconified task
+# ID 3: Transparent / inactive
 rounded = 0
 border_width = 0
-background_color = #121110 0
-border_color = #121110 0
+background_color = #17181B 0
+border_color = #17181B 0
 
-# ID 4: Urgent task (Crimson Seal)
+# ID 4: Urgent task (subtle elevated fill + 2px crimson underline)
 rounded = 0
 border_width = 2
 border_sides = B
-background_color = #8C2323 100
-border_color = #E0BC4B 100
+background_color = #1F2126 60
+border_color = #A63A3A 100
 
-# ID 5: Monarchy Launcher Button
+# ID 5: Monarchy launcher button
 rounded = 0
 border_width = 0
-background_color = #1A1816 100
-border_color = #C9A227 100
+background_color = #17181B 0
+border_color = #17181B 0
 
 # --- Panel ---
 panel_items = PTSBC
-panel_size = 100% 28
+panel_size = 100% 30
 panel_margin = 0 0
-panel_padding = 6 0 8
+panel_padding = 12 0 10
 panel_background_id = 1
 wm_menu = 1
 panel_dock = 0
@@ -54,35 +55,35 @@ autohide = 0
 button = new
 button_text = MONARCHY
 button_tooltip = Quick Launcher (Super+Space)
-button_font = DejaVu Sans Mono Bold 9
-button_font_color = #C9A227 100
+button_font = Sans Bold 9
+button_font_color = #C5A059 100
 button_background_id = 5
-button_padding = 8 0
+button_padding = 6 0
 button_lclick_command = monarchy-launcher
 button_rclick_command = xterm -title "Monarchy Control Center" -e monarchy
 
 # --- Taskbar ---
 taskbar_mode = single_desktop
 taskbar_hide_if_empty = 0
-taskbar_padding = 4 0 4
+taskbar_padding = 8 0 6
 taskbar_background_id = 3
 taskbar_active_background_id = 3
 taskbar_name = 1
-taskbar_name_padding = 6 0
-taskbar_name_font = DejaVu Sans Mono Bold 9
-taskbar_name_font_color = #C9A227 100
-taskbar_name_active_font_color = #E0BC4B 100
+taskbar_name_padding = 8 0
+taskbar_name_font = Monospace 9
+taskbar_name_font_color = #8D9099 100
+taskbar_name_active_font_color = #C5A059 100
 
 task_text = 1
 task_icon = 0
 task_centered = 0
-task_maximum_size = 200 26
-task_padding = 8 2 4
-task_font = DejaVu Sans 9
-task_font_color = #8E887B 100
-task_active_font_color = #EAE4D3 100
-task_urgent_font_color = #EAE4D3 100
-task_iconified_font_color = #6B655B 100
+task_maximum_size = 200 30
+task_padding = 10 0 6
+task_font = Sans 9
+task_font_color = #8D9099 100
+task_active_font_color = #ECEBE6 100
+task_urgent_font_color = #ECEBE6 100
+task_iconified_font_color = #5C5F68 100
 task_background_id = 3
 task_active_background_id = 2
 task_urgent_background_id = 4
@@ -92,28 +93,28 @@ mouse_middle = close
 mouse_right = none
 
 # --- System Tray ---
-systray_padding = 4 2 4
+systray_padding = 6 4 6
 systray_background_id = 3
 systray_sort = ascending
 systray_icon_size = 16
-systray_icon_asb = 100 0 0
+systray_icon_asb = 100 0 -10
 
 # --- Battery ---
 battery_tooltip = 1
 battery_low_status = 15
 battery_low_cmd = xmessage -timeout 5 "Monarchy: Battery low (15%)"
 battery_full_cmd =
-bat1_font = DejaVu Sans Mono 9
-bat2_font = DejaVu Sans Mono 8
-battery_font_color = #EAE4D3 100
-battery_padding = 6 0
+bat1_font = Monospace 9
+bat2_font = Monospace 8
+battery_font_color = #8D9099 100
+battery_padding = 8 0
 battery_background_id = 3
 battery_hide = 101
 
 # --- Clock ---
-time1_format = %a %b %d  %H:%M
-time1_font = DejaVu Sans Mono Bold 9
-clock_font_color = #EAE4D3 100
-clock_padding = 8 0
+time1_format = %a %b %d   %H:%M
+time1_font = Monospace 9
+clock_font_color = #ECEBE6 100
+clock_padding = 10 0
 clock_background_id = 3
 clock_tooltip = %Y-%m-%d %H:%M:%S %Z

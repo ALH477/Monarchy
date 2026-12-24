@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  /usr/share/backgrounds/monarchy/monarchy-wallpaper.svg
+  Monarchy minimalist workstation wallpaper: charcoal-obsidian radial
+  vignette, fine hairline frame, and a barely-there crown watermark.
+  Applied by ~/.xinitrc with: feh (no-fehbg, bg-fill)
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <radialGradient id="vignette" cx="50%" cy="46%" r="78%" fx="50%" fy="46%">
+      <stop offset="0%" stop-color="#181A1F"/>
+      <stop offset="55%" stop-color="#141519"/>
+      <stop offset="100%" stop-color="#0E0F12"/>
+    </radialGradient>
+    <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
+      <path d="M80 0H0V80" fill="none" stroke="#ECEBE6" stroke-width="1" opacity="0.018"/>
+    </pattern>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+  <rect width="1920" height="1080" fill="url(#grid)"/>
+
+  <!-- Hairline architectural frame with corner ticks -->
+  <g fill="none" stroke="#C5A059" stroke-width="1" opacity="0.07">
+    <rect x="40.5" y="40.5" width="1839" height="999"/>
+    <path d="M40 64V40h24M1856 40h24v24M1880 1016v24h-24M64 1040H40v-24"/>
+  </g>
+
+  <!-- Crown watermark, ~3.5% opacity -->
+  <g transform="translate(960 540)" fill="none" stroke="#C5A059" stroke-width="3"
+     stroke-linejoin="miter" opacity="0.035">
+    <path d="M-150 70 L-170 -70 L-85 -10 L0 -100 L85 -10 L170 -70 L150 70 Z"/>
+    <path d="M-150 92 H150"/>
+    <circle cx="-170" cy="-82" r="7"/>
+    <circle cx="0" cy="-112" r="7"/>
+    <circle cx="170" cy="-82" r="7"/>
+  </g>
+</svg>

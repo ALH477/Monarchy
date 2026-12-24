@@ -1,0 +1,39 @@
+# ~/.gtkrc-2.0 -- Monarchy GTK2 defaults for legacy applications
+# Installed by: monarchy desktop install
+#
+# Uses the plain GTK2 style properties (no theme engine required) so legacy
+# GTK2 apps match the obsidian / champagne-gold desktop.
+
+gtk-font-name = "Sans 10"
+gtk-button-images = 0
+gtk-menu-images = 0
+gtk-enable-animations = 0
+gtk-cursor-theme-name = "Adwaita"
+
+style "monarchy-gtk2" {
+  fg[NORMAL]      = "#ECEBE6"
+  fg[ACTIVE]      = "#ECEBE6"
+  fg[PRELIGHT]    = "#ECEBE6"
+  fg[SELECTED]    = "#ECEBE6"
+  fg[INSENSITIVE] = "#8D9099"
+
+  bg[NORMAL]      = "#17181B"
+  bg[ACTIVE]      = "#1F2126"
+  bg[PRELIGHT]    = "#1F2126"
+  bg[SELECTED]    = "#2A2D34"
+  bg[INSENSITIVE] = "#17181B"
+
+  text[NORMAL]      = "#ECEBE6"
+  text[ACTIVE]      = "#ECEBE6"
+  text[PRELIGHT]    = "#ECEBE6"
+  text[SELECTED]    = "#ECEBE6"
+  text[INSENSITIVE] = "#8D9099"
+
+  base[NORMAL]      = "#111214"
+  base[ACTIVE]      = "#1F2126"
+  base[PRELIGHT]    = "#1F2126"
+  base[SELECTED]    = "#2A2D34"
+  base[INSENSITIVE] = "#17181B"
+}
+
+class "GtkWidget" style "monarchy-gtk2"

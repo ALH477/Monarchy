@@ -142,8 +142,8 @@ plain-text and Slackware-native:
   timezone, keymap, HiDPI display scale, Exsecutor screensaver, and firewall
   ports into `/etc/monarchy/*.conf` (validated by `monarchy-confcheck` when
   available).
-- **Openbox + Crown Bar (`desktop/`):** Obsidian/Gold/Crimson/Ivory theme
-  matching `corona.exsc` and `imperium.exsc`, 28px `tint2` Crown Bar,
+- **Openbox + Crown Bar (`desktop/`):** Executive obsidian / champagne-gold
+  styling, 30px `tint2` Crown Bar,
   unified `Super+Space` `monarchy-launcher` (`rofi` with `dmenu`
   fallback), natural `libinput` touchpad defaults, and ACPI brightness/volume/lid
   handling. See [desktop/README.md](desktop/README.md).

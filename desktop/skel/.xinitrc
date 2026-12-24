@@ -8,9 +8,14 @@ if [ -r "$HOME/.Xresources" ]; then
   xrdb -merge "$HOME/.Xresources"
 fi
 
-# 2. Solid Obsidian background and standard pointer cursor.
+# 2. Wallpaper (feh + Monarchy SVG) or solid canvas background, plus pointer.
+MONARCHY_WALLPAPER="/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
+if command -v feh >/dev/null 2>&1 && [ -r "$MONARCHY_WALLPAPER" ]; then
+  feh --no-fehbg --bg-fill "$MONARCHY_WALLPAPER"
+elif command -v xsetroot >/dev/null 2>&1; then
+  xsetroot -solid "#111214"
+fi
 if command -v xsetroot >/dev/null 2>&1; then
-  xsetroot -solid "#121110"
   xsetroot -cursor_name left_ptr
 fi
 
@@ -50,5 +55,10 @@ if command -v xautolock >/dev/null 2>&1 && command -v monarchy-screensaver >/dev
   fi
 fi
 
-# 6. Hand over to Openbox.
+# 6. Quiet notifications (optional; skipped when dunst is not installed).
+if command -v dunst >/dev/null 2>&1; then
+  dunst &
+fi
+
+# 7. Hand over to Openbox.
 exec openbox-session

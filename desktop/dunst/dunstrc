@@ -1,0 +1,86 @@
+# ~/.config/dunst/dunstrc -- Monarchy quiet notifications
+# Installed by: monarchy desktop install
+#
+# Started from ~/.xinitrc only when dunst is installed.
+# Obsidian surface, hairline border, champagne-gold accent for normal
+# notifications and restrained crimson for critical ones.
+
+[global]
+    monitor = 0
+    follow = none
+
+    # Top-right, 36px below the 30px Crown Bar, 16px right margin
+    origin = top-right
+    offset = (16, 36)
+
+    width = (0, 380)
+    height = (0, 200)
+    notification_limit = 3
+
+    progress_bar = true
+    progress_bar_height = 2
+    progress_bar_frame_width = 0
+    progress_bar_min_width = 120
+    progress_bar_max_width = 300
+
+    indicate_hidden = yes
+    transparency = 0
+    separator_height = 1
+    padding = 12
+    horizontal_padding = 12
+    text_icon_padding = 12
+    frame_width = 1
+    frame_color = "#2A2D34"
+    separator_color = frame
+    gap_size = 6
+    corner_radius = 0
+
+    sort = yes
+    idle_threshold = 120
+
+    font = Sans 10
+    line_height = 2
+    markup = full
+    format = "<b>%s</b>\n%b"
+    alignment = left
+    vertical_alignment = center
+    show_age_threshold = 60
+    ellipsize = middle
+    ignore_newline = no
+    stack_duplicates = true
+    hide_duplicate_count = false
+    show_indicators = no
+
+    icon_position = left
+    min_icon_size = 0
+    max_icon_size = 32
+
+    sticky_history = yes
+    history_length = 20
+
+    browser = /usr/bin/xdg-open
+
+    mouse_left_click = close_current
+    mouse_middle_click = do_action, close_current
+    mouse_right_click = close_all
+
+[urgency_low]
+    background = "#17181B"
+    foreground = "#8D9099"
+    frame_color = "#2A2D34"
+    highlight = "#C5A059"
+    timeout = 5
+
+[urgency_normal]
+    background = "#17181B"
+    foreground = "#ECEBE6"
+    frame_color = "#C5A059"
+    highlight = "#C5A059"
+    timeout = 8
+
+[urgency_critical]
+    background = "#17181B"
+    foreground = "#ECEBE6"
+    frame_color = "#A63A3A"
+    highlight = "#A63A3A"
+    timeout = 0

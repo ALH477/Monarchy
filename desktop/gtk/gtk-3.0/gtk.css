@@ -1,0 +1,238 @@
+/*
+ * ~/.config/gtk-3.0/gtk.css -- Monarchy GTK3 accent overrides
+ * Installed by: monarchy desktop install
+ *
+ * Layered on top of Adwaita-dark so GTK apps (browsers, file pickers,
+ * Thunar, dialogs) match the Openbox desktop: layered charcoal-obsidian
+ * surfaces, hairline #2A2D34 dividers, and champagne gold used sparingly.
+ */
+
+@define-color monarchy_canvas    #111214;
+@define-color monarchy_surface   #17181B;
+@define-color monarchy_elevated  #1F2126;
+@define-color monarchy_hairline  #2A2D34;
+@define-color monarchy_gold      #C5A059;
+@define-color monarchy_gold_hi   #D6B676;
+@define-color monarchy_text      #ECEBE6;
+@define-color monarchy_muted     #8D9099;
+@define-color monarchy_crimson   #A63A3A;
+
+/* Adwaita named colors (GTK 3.20+) */
+@define-color theme_bg_color            @monarchy_canvas;
+@define-color theme_fg_color            @monarchy_text;
+@define-color theme_base_color          @monarchy_canvas;
+@define-color theme_text_color          @monarchy_text;
+@define-color theme_selected_bg_color   @monarchy_elevated;
+@define-color theme_selected_fg_color   @monarchy_text;
+@define-color insensitive_bg_color      @monarchy_surface;
+@define-color insensitive_fg_color      @monarchy_muted;
+@define-color borders                   @monarchy_hairline;
+
+window,
+dialog,
+.background {
+  background-color: @monarchy_canvas;
+  color: @monarchy_text;
+}
+
+/* Header bars: flat obsidian surface with a hairline bottom divider */
+headerbar,
+.titlebar {
+  background-color: @monarchy_surface;
+  background-image: none;
+  color: @monarchy_text;
+  border: none;
+  border-bottom: 1px solid @monarchy_hairline;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+headerbar:backdrop,
+.titlebar:backdrop {
+  background-color: #131417;
+  color: @monarchy_muted;
+}
+
+headerbar .title {
+  font-weight: 600;
+}
+
+headerbar .subtitle {
+  color: @monarchy_muted;
+}
+
+/* Buttons: quiet elevated controls, gold only on focus */
+button {
+  background-color: @monarchy_elevated;
+  background-image: none;
+  color: @monarchy_text;
+  border: 1px solid @monarchy_hairline;
+  border-radius: 3px;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+button:hover {
+  background-color: #262930;
+  border-color: #363A43;
+}
+
+button:active,
+button:checked {
+  background-color: @monarchy_surface;
+  border-color: @monarchy_gold;
+}
+
+button:focus {
+  outline: none;
+  border-color: @monarchy_gold;
+}
+
+button:disabled {
+  color: @monarchy_muted;
+}
+
+/* Text entries */
+entry {
+  background-color: @monarchy_canvas;
+  background-image: none;
+  color: @monarchy_text;
+  border: 1px solid @monarchy_hairline;
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+entry:focus {
+  border-color: @monarchy_gold;
+  box-shadow: none;
+}
+
+/* Selections: elevated surface with a champagne-gold text cue, no loud fill */
+selection,
+*:selected,
+*:selected:focus {
+  background-color: @monarchy_elevated;
+  color: @monarchy_text;
+}
+
+treeview.view:selected,
+treeview.view:selected:focus,
+list row:selected,
+.view:selected {
+  background-color: @monarchy_elevated;
+  color: @monarchy_gold_hi;
+}
+
+/* Menus and popovers */
+menu,
+.menu,
+popover,
+.csd popover {
+  background-color: @monarchy_surface;
+  color: @monarchy_text;
+  border: 1px solid @monarchy_hairline;
+  box-shadow: none;
+}
+
+menuitem:hover,
+menuitem:selected,
+modelbutton:hover {
+  background-color: @monarchy_elevated;
+  color: @monarchy_gold_hi;
+}
+
+menuseparator,
+separator {
+  background-color: @monarchy_hairline;
+  color: @monarchy_hairline;
+}
+
+/* Notebook tabs */
+notebook > header {
+  background-color: @monarchy_surface;
+  border-color: @monarchy_hairline;
+}
+
+notebook > header tab:checked {
+  color: @monarchy_text;
+  box-shadow: inset 0 -2px @monarchy_gold;
+}
+
+/* Toolbars, sidebars, status bars */
+toolbar,
+.toolbar,
+sidebar,
+.sidebar,
+placessidebar,
+statusbar {
+  background-color: @monarchy_surface;
+  color: @monarchy_text;
+  border-color: @monarchy_hairline;
+}
+
+placessidebar row:selected {
+  background-color: @monarchy_elevated;
+  color: @monarchy_gold_hi;
+}
+
+/* Thin, unobtrusive scrollbars */
+scrollbar {
+  background-color: transparent;
+  border: none;
+}
+
+scrollbar slider {
+  background-color: @monarchy_hairline;
+  border: 4px solid transparent;
+  border-radius: 8px;
+  min-width: 4px;
+  min-height: 4px;
+}
+
+scrollbar slider:hover {
+  background-color: #3A3E47;
+}
+
+scrollbar slider:active {
+  background-color: @monarchy_gold;
+}
+
+/* Tooltips */
+tooltip,
+tooltip.background {
+  background-color: @monarchy_surface;
+  color: @monarchy_text;
+  border: 1px solid @monarchy_hairline;
+}
+
+tooltip label {
+  color: @monarchy_text;
+}
+
+/* Progress and sliders */
+progressbar progress,
+scale highlight {
+  background-color: @monarchy_gold;
+  background-image: none;
+  border-color: @monarchy_gold;
+}
+
+progressbar trough,
+scale trough {
+  background-color: @monarchy_hairline;
+  background-image: none;
+}
+
+/* Check and radio indicators */
+check:checked,
+radio:checked {
+  background-color: @monarchy_gold;
+  color: @monarchy_canvas;
+  border-color: @monarchy_gold;
+}
+
+/* Destructive actions */
+button.destructive-action {
+  color: @monarchy_text;
+  border-color: @monarchy_crimson;
+}

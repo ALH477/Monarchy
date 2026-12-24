@@ -706,6 +706,7 @@ cmd_desktop() {
   desktop_sync_file "$sub" "$d/acpi/monarchy-acpi-handler.sh"        "${root}/etc/acpi/monarchy-acpi-handler.sh"               755
   desktop_sync_file "$sub" "$d/bin/monarchy-launcher"                "${root}/usr/local/bin/monarchy-launcher"                 755
   desktop_sync_file "$sub" "$d/rofi/monarchy.rasi"                   "${root}/etc/monarchy/rofi/monarchy.rasi"                 644
+  desktop_sync_file "$sub" "$d/wallpaper/monarchy-wallpaper.svg"     "${root}/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg" 644
   for tf in "${theme_files[@]}"; do
     desktop_sync_file "$sub" "$d/openbox/themes/Monarchy/openbox-3/$tf" "${root}/usr/share/themes/Monarchy/openbox-3/$tf" 644
   done
@@ -719,6 +720,11 @@ cmd_desktop() {
     desktop_sync_file "$sub" "$d/openbox/autostart"        "$user_home/.config/openbox/autostart"  755
     desktop_sync_file "$sub" "$d/tint2/tint2rc"            "$user_home/.config/tint2/tint2rc"      644
     desktop_sync_file "$sub" "$d/rofi/monarchy.rasi"       "$user_home/.config/rofi/monarchy.rasi" 644
+    desktop_sync_file "$sub" "$d/fontconfig/99-monarchy-fonts.conf" "$user_home/.config/fontconfig/conf.d/99-monarchy-fonts.conf" 644
+    desktop_sync_file "$sub" "$d/gtk/gtk-3.0/settings.ini" "$user_home/.config/gtk-3.0/settings.ini" 644
+    desktop_sync_file "$sub" "$d/gtk/gtk-3.0/gtk.css"    "$user_home/.config/gtk-3.0/gtk.css"    644
+    desktop_sync_file "$sub" "$d/gtk/.gtkrc-2.0"         "$user_home/.gtkrc-2.0"                 644
+    desktop_sync_file "$sub" "$d/dunst/dunstrc"          "$user_home/.config/dunst/dunstrc"      644
     for tf in "${theme_files[@]}"; do
       desktop_sync_file "$sub" "$d/openbox/themes/Monarchy/openbox-3/$tf" "$user_home/.themes/Monarchy/openbox-3/$tf" 644
     done

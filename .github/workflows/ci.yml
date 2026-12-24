@@ -39,11 +39,16 @@ jobs:
             tools/monarchy-confcheck/tests/*.sh \
             desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart
 
-      - name: Validate Openbox XML configs
+      - name: Validate Openbox, fontconfig, and wallpaper XML/SVG files
         run: |
           python3 -c '
           import xml.etree.ElementTree as ET
-          for path in ("desktop/openbox/rc.xml", "desktop/openbox/menu.xml"):
+          for path in (
+              "desktop/openbox/rc.xml",
+              "desktop/openbox/menu.xml",
+              "desktop/fontconfig/99-monarchy-fonts.conf",
+              "desktop/wallpaper/monarchy-wallpaper.svg",
+          ):
               ET.parse(path)
               print("XML OK:", path)
           '
@@ -214,6 +219,12 @@ jobs:
           test -f "$d/home/testuser/.config/openbox/rc.xml"
           test -f "$d/home/testuser/.config/tint2/tint2rc"
           test -f "$d/home/testuser/.themes/Monarchy/openbox-3/themerc"
+          test -f "$d/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
+          test -f "$d/home/testuser/.config/fontconfig/conf.d/99-monarchy-fonts.conf"
+          test -f "$d/home/testuser/.config/gtk-3.0/settings.ini"
+          test -f "$d/home/testuser/.config/gtk-3.0/gtk.css"
+          test -f "$d/home/testuser/.gtkrc-2.0"
+          test -f "$d/home/testuser/.config/dunst/dunstrc"
 
           scripts/monarchy display scale 1.5 --user-home "$d/home/testuser"
           grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$d/home/testuser/.Xresources"
