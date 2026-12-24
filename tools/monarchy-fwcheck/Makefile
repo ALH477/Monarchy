@@ -26,7 +26,8 @@ all: build-from-c
 
 build-from-c: $(BIN)
 
-emit-c: $(GEN_C)
+emit-c: | gen
+	$(EXSC) aedifica --hospes x86_64-linux --emitte c $(SRC) -o $(GEN_C)
 
 riscv64: $(RVBIN)
 
@@ -35,8 +36,6 @@ ref: $(REF)
 $(BUILD) $(BUILD)/riscv64 gen:
 	mkdir -p $@
 
-$(GEN_C): $(SRC) | gen
-	$(EXSC) aedifica --hospes x86_64-linux --emitte c $< -o $@
 
 $(BIN): $(GEN_C) $(HOSPES) | $(BUILD)
 	$(CC) $(CFLAGS) $< $(HOSPES) -o $@

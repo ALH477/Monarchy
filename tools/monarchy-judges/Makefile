@@ -39,7 +39,8 @@ all: build-from-c
 
 build-from-c: $(BINS)
 
-emit-c: $(GENCS)
+emit-c: | $(GEN)
+	@for j in $(JUDGES); do $(EXSC) aedifica --hospes x86_64-linux --emitte c "src/$j.exsc" -o "$(GEN)/$j.gen.c" || exit 1; done
 
 riscv64: $(RVBINS)
 
@@ -48,8 +49,6 @@ ref: $(REFS)
 $(BUILD) $(RVDIR) $(GEN):
 	mkdir -p $@
 
-$(GEN)/%.gen.c: src/%.exsc | $(GEN)
-	$(EXSC) aedifica --hospes x86_64-linux --emitte c $< -o $@
 
 $(BUILD)/%: $(GEN)/%.gen.c $(HOSPES) | $(BUILD)
 	$(CC) $(CFLAGS) $< $(HOSPES) -o $@
