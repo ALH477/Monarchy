@@ -1,4 +1,4 @@
-# MonarchyOS v0.1.0-rc1: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
+# MonarchyOS v0.1.0-rc2: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
 
 You are helping the owner of MonarchyOS (github.com/ALH477/Monarchy) run the
 first ever boot of the released SD image on real hardware. Work step by step,
@@ -41,22 +41,22 @@ Do not change the image or the repo during the run. Write down failures exactly
 
 ## Step 0: Download and verify (on the laptop)
 ```sh
-mkdir -p ~/monarchy-rc1 && cd ~/monarchy-rc1
-gh release download v0.1.0-rc1 -R ALH477/Monarchy \
-  -p 'monarchy-v0.1.0-rc1-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+mkdir -p ~/monarchy-rc2 && cd ~/monarchy-rc2
+gh release download v0.1.0-rc2 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc2-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
 gpg --import GPG-KEY
 gpg --verify SHA256SUMS.asc SHA256SUMS
 #   expect: Good signature from "MonarchyOS Release Signing Key (ALH477/Monarchy)"
 #   fingerprint FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0
 sha256sum -c SHA256SUMS --ignore-missing
-#   expect: monarchy-v0.1.0-rc1-fml13v01-riscv64.img.xz: OK
-#   (sha256 534a0db38388e23f2027275a39008a42998ac2198bb2904d9241672b8a38a559)
+#   expect: monarchy-v0.1.0-rc2-fml13v01-riscv64.img.xz: OK
+#   (sha256 c31a246bcbee747b108ca01b2f29f4eb4a7f6ec96b115501a472ee55ac6cf086)
 ```
 
 ## Step 1: Flash the microSD card (DESTRUCTIVE: confirm the device first)
 ```sh
 lsblk -o NAME,SIZE,MODEL,TRAN    # identify the SD card; NEVER guess
-xz -dc monarchy-v0.1.0-rc1-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+xz -dc monarchy-v0.1.0-rc2-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
 sync
 ```
 Have the owner confirm /dev/sdX is the SD card (size and model) before running dd.

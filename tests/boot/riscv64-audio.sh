@@ -64,8 +64,14 @@ if [ -n "$MODULES" ] && [ -d "$MODULES" ]; then
   MOD_ARGS=(--modules "$MODULES")
 fi
 
-echo "== 3. Building riscv64 SD image =="
-"$REPO_ROOT/image/monarchy-sd-image.sh" --minimal-rootfs --kernel "$WORK/Image" "${MOD_ARGS[@]}" --packages "$PKG_DIR" --root-mb 160 --output "$IMG" >"$WORK/sd-build.log" 2>&1
+if [ -n "${MONARCHY_TEST_IMAGE:-}" ]; then
+  [ -r "$MONARCHY_TEST_IMAGE" ] || { echo "riscv64-audio.sh: MONARCHY_TEST_IMAGE not readable: $MONARCHY_TEST_IMAGE" >&2; exit 1; }
+  echo "== 3. Using prebuilt image: $MONARCHY_TEST_IMAGE =="
+  cp "$MONARCHY_TEST_IMAGE" "$IMG"
+else
+  echo "== 3. Building riscv64 SD image =="
+  "$REPO_ROOT/image/monarchy-sd-image.sh" --minimal-rootfs --kernel "$WORK/Image" "${MOD_ARGS[@]}" --packages "$PKG_DIR" --root-mb 160 --output "$IMG" >"$WORK/sd-build.log" 2>&1
+fi
 
 cat > "$WORK/audio-rc.local" <<'EOF'
 #!/bin/sh
@@ -110,8 +116,13 @@ else
   cat /run/monarchy-jackd.log 2>/dev/null || true
 fi
 
+dpid=""
 if [ -s /run/monarchy-demod-rt.pid ] && kill -0 "$(cat /run/monarchy-demod-rt.pid)" 2>/dev/null; then
   dpid="$(cat /run/monarchy-demod-rt.pid)"
+else
+  dpid="$(pidof demod-rt 2>/dev/null | awk '{print $1}' || true)"
+fi
+if [ -n "$dpid" ] && kill -0 "$dpid" 2>/dev/null; then
   dcpus="$(awk '/^Cpus_allowed_list:/{print $2}' "/proc/${dpid}/status" 2>/dev/null || echo ?)"
   ok "demod-rt running pid=${dpid} cpus=${dcpus}"
 else

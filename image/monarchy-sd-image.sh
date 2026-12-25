@@ -569,6 +569,16 @@ if [ -f "${REPO_ROOT}/artwork/splash/monarchyos-splash.ppm.gz" ]; then
   chmod 0644 "${ROOTFS}/usr/share/monarchy/splash/monarchyos-splash.ppm.gz" "${ROOTFS}/usr/share/monarchy/splash/fbsplash.cfg"
 fi
 
+# MonarchyOS shield logo and hicolor icon theme.
+if [ -d "${REPO_ROOT}/artwork/icons/hicolor" ]; then
+  mkdir -p "${ROOTFS}/usr/share/icons/hicolor" "${ROOTFS}/usr/share/monarchy/icons"
+  cp -a "${REPO_ROOT}/artwork/icons/hicolor/." "${ROOTFS}/usr/share/icons/hicolor/"
+  for _ic in "${REPO_ROOT}"/artwork/icons/monarchyos*.svg; do
+    [ -f "$_ic" ] && cp "$_ic" "${ROOTFS}/usr/share/monarchy/icons/$(basename "$_ic")"
+  done
+  chmod -R a+rX "${ROOTFS}/usr/share/icons/hicolor" "${ROOTFS}/usr/share/monarchy/icons"
+fi
+
 # MonarchyOS release signing public key, for verifying releases and packages.
 if [ -f "${REPO_ROOT}/GPG-KEY" ]; then
   mkdir -p "${ROOTFS}/usr/share/monarchy"

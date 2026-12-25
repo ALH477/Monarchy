@@ -63,7 +63,13 @@ if [ -z "$PKG_DIR" ]; then
   PKG_DIR="$WORK/pkgs"
 fi
 IMG="$WORK/monarchy-riscv64-claim.img"
-"$REPO_ROOT/image/monarchy-sd-image.sh" --minimal-rootfs --kernel "$WORK/Image" --packages "$PKG_DIR" --root-mb 96 --output "$IMG" >"$WORK/sd-build.log" 2>&1
+if [ -n "${MONARCHY_TEST_IMAGE:-}" ]; then
+  [ -r "$MONARCHY_TEST_IMAGE" ] || { echo "riscv64-claim.sh: MONARCHY_TEST_IMAGE not readable: $MONARCHY_TEST_IMAGE" >&2; exit 1; }
+  echo "== Using prebuilt image: $MONARCHY_TEST_IMAGE =="
+  cp "$MONARCHY_TEST_IMAGE" "$IMG"
+else
+  "$REPO_ROOT/image/monarchy-sd-image.sh" --minimal-rootfs --kernel "$WORK/Image" --packages "$PKG_DIR" --root-mb 96 --output "$IMG" >"$WORK/sd-build.log" 2>&1
+fi
 
 # Inject in-VM claim verification script into /etc/rc.d/rc.local using debugfs (rootless!)
 cat > "$WORK/claim-rc.local" <<'EOF'
