@@ -107,6 +107,8 @@ sudo dd if=monarchy-fml13v01.img of=/dev/sdX bs=4M status=progress conv=fsync
 3. Install your SSH public key in `~/.ssh/authorized_keys`, then remove `/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf` and restart `/etc/rc.d/rc.sshd`.
 4. To select the official 6.6.20 fallback kernel instead of the default 6.18.71 RT+Display kernel, pick `MonarchyOS Official Display Fallback` in the U-Boot `extlinux` menu (3-second timeout).
 
+- **Firewall (fail-closed by default):** The RISC-V image bundles cross-built `nftables` 1.1.7 (converted via `scripts/monarchy-nix2txz.sh`, zero `/nix/store` paths) alongside `/etc/protocols` and built-in `CONFIG_NF_TABLES=y` in both the 6.18.71 `PREEMPT_RT` and 6.6.20 kernels. If `nft` is missing or unusable, `rc.firewall` writes `/run/monarchy-firewall.failed` and `rc.inet1` keeps external interfaces down (loopback only) unless `MONARCHY_ALLOW_UNFIREWALLED=yes` is explicitly set for bring-up.
+
 ---
 
 ## 5. Local DeMoD audio & real-time tuning

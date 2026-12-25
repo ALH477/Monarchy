@@ -144,5 +144,31 @@ else
   bad "rc.inet1 did not refuse when firewall fail marker present: $inet_refused_out"
 fi
 
+# 5. rc.firewall missing-nft detection + rc.inet1 fail-closed refusal
+mkdir -p "$WORK/empty-bin" "$WORK/fw-missing-run"
+for cmd in sh dirname rm printf mkdir cat; do
+  cpath="$(command -v "$cmd" 2>/dev/null || true)"
+  [ -n "$cpath" ] && ln -sf "$cpath" "$WORK/empty-bin/$cmd"
+done
+fw_missing_out="$(PATH="$WORK/empty-bin" \
+  MONARCHY_FIREWALL_CONF="$REPO_ROOT/etc/monarchy/firewall.conf" \
+  MONARCHY_FW_MARKER="$WORK/fw-missing-run/fw.loaded" \
+  MONARCHY_FW_FAIL_MARKER="$WORK/fw-missing-run/fw.failed" \
+  "$REPO_ROOT/etc/rc.d/rc.firewall" start 2>&1 || true)"
+if printf '%s' "$fw_missing_out" | grep -q "nftables ('nft') not found" && [ -f "$WORK/fw-missing-run/fw.failed" ]; then
+  ok "rc.firewall fails closed when nft is missing and writes fail marker"
+else
+  bad "rc.firewall missing-nft detection failed: $fw_missing_out"
+fi
+
+inet_missing_out="$(MONARCHY_BOARD_CONF="$REPO_ROOT/boards/framework13-riscv/board.conf" \
+  MONARCHY_FW_FAIL_MARKER="$WORK/fw-missing-run/fw.failed" \
+  "$REPO_ROOT/etc/rc.d/rc.inet1" start 2>&1 || true)"
+if printf '%s' "$inet_missing_out" | grep -q 'REFUSED: firewall failed to load'; then
+  ok "rc.inet1 refuses external interfaces when nft is missing (fail closed)"
+else
+  bad "rc.inet1 did not refuse when nft was missing: $inet_missing_out"
+fi
+
 echo "Summary: passed=$pass failed=$fail"
 [ "$fail" -eq 0 ]

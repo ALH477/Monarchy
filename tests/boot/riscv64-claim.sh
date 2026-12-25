@@ -25,6 +25,7 @@ fi
 # Locate kernel Image (copy to WORK, never modify source)
 if [ -z "$KERNEL" ]; then
   for cand in \
+    "/tmp/monarchy-periph/kbuild-6.18-rt-display/arch/riscv/boot/Image" \
     "/tmp/monarchy-judges/Image-6.18-rt" \
     "/tmp/monarchy-riscv-work/kbuild-6.18-rt-virt/arch/riscv/boot/Image" \
     "/tmp/monarchy-periph/kbuild-6.18-rt-periph/arch/riscv/boot/Image"; do
@@ -56,7 +57,7 @@ echo '== 3. Building good riscv64 SD image with all 11 judges =='
 PKG_DIR="${MONARCHY_RISCV_PKGS:-}"
 if [ -z "$PKG_DIR" ]; then
   mkdir -p "$WORK/pkgs"
-  for p in /tmp/monarchy-riscv-work/virt-618/pkgs/busybox-*.txz; do
+  for p in /tmp/monarchy-riscv-work/virt-618/pkgs/busybox-*.txz /tmp/monarchy-periph/txz/nftables-*.txz; do
     [ -f "$p" ] && cp "$p" "$WORK/pkgs/"
   done
   PKG_DIR="$WORK/pkgs"
@@ -79,16 +80,11 @@ echo "KERNEL: $(uname -a)"
 case "$(uname -a)" in *riscv64*) ok "Running on riscv64 kernel" ;; *) bad "Not riscv64" ;; esac
 case "$(uname -v)" in *PREEMPT_RT*) ok "PREEMPT_RT kernel active" ;; *) bad "Not PREEMPT_RT" ;; esac
 
-# Install a recording nft wrapper if real nft is absent in minimal rootfs so rc.firewall ruleset is verified
-if ! command -v nft >/dev/null 2>&1; then
-  cat > /usr/sbin/nft <<'NFTEOF'
-#!/bin/sh
-if [ "$1" = "list" ]; then [ -s /run/mock-nft.ruleset ] && cat /run/mock-nft.ruleset && exit 0; exit 1; fi
-if [ "$1" = "-c" ]; then cat >/dev/null; exit 0; fi
-if [ "$1" = "-f" ]; then cat > /run/mock-nft.ruleset; exit 0; fi
-exit 0
-NFTEOF
-  chmod 0755 /usr/sbin/nft
+# Real nftables is mandatory for the claim proof (no mock wrapper).
+if command -v nft >/dev/null 2>&1 && nft --version; then
+  ok "Real nftables binary present and functional ($(nft --version))"
+else
+  bad "Real nftables binary missing or unusable"
 fi
 
 # --- Phase 1: Good configs applied & LKG saved ---
@@ -104,8 +100,8 @@ else
   bad "Phase 1: rc.rtaudio did not apply or save LKG (sched_rt_runtime_us=$(cat /proc/sys/kernel/sched_rt_runtime_us 2>/dev/null || echo ?))"
 fi
 
-if /etc/rc.d/rc.firewall start && [ -f /var/lib/monarchy/lkg/firewall.conf ]; then
-  ok "Phase 1: rc.firewall judged and applied good firewall.conf and saved LKG"
+if /etc/rc.d/rc.firewall start && [ -f /var/lib/monarchy/lkg/firewall.conf ] && nft list table inet monarchy | grep -q 'policy drop'; then
+  ok "Phase 1: real nftables rc.firewall judged and loaded inet monarchy (policy drop) and saved LKG"
 else
   bad "Phase 1: rc.firewall failed on good firewall.conf"
 fi
@@ -159,11 +155,32 @@ if /etc/rc.d/rc.firewall start; then
   bad "Phase 2: rc.firewall should exit non-zero on poisoned firewall.conf"
 else
   if nft list table inet monarchy | grep -q 'policy drop'; then
-    ok "Phase 2: poisoned firewall.conf rejected; default-deny nftables ruleset stayed in force"
+    ok "Phase 2: poisoned firewall.conf rejected; real nftables inet monarchy (policy drop) stayed in force"
   else
-    bad "Phase 2: firewall default-deny ruleset missing!"
+    bad "Phase 2: real nftables default-deny ruleset missing!"
   fi
 fi
+
+# Prove missing nft fails closed: writes /run/monarchy-firewall.failed and rc.inet1 refuses external interfaces
+mv /usr/bin/nft /usr/bin/nft.hidden
+mv /opt/monarchy/nftables/bin/nft /opt/monarchy/nftables/bin/nft.hidden 2>/dev/null || true
+rm -f /run/monarchy-firewall.failed
+if /etc/rc.d/rc.firewall start; then
+  bad "Phase 2: rc.firewall should fail when nft is missing"
+else
+  if [ -f /run/monarchy-firewall.failed ]; then
+    ip link set eth0 down 2>/dev/null || true
+    if /etc/rc.d/rc.inet1 start; then
+      bad "Phase 2: rc.inet1 should refuse external interfaces when nft is missing"
+    else
+      ok "Phase 2: missing nft wrote /run/monarchy-firewall.failed and rc.inet1 kept external interfaces down (fail closed)"
+    fi
+  else
+    bad "Phase 2: missing nft did not write /run/monarchy-firewall.failed"
+  fi
+fi
+mv /opt/monarchy/nftables/bin/nft.hidden /opt/monarchy/nftables/bin/nft 2>/dev/null || true
+mv /usr/bin/nft.hidden /usr/bin/nft
 
 rm -f /var/lib/monarchy/lkg/demod.conf /usr/share/monarchy/defaults/demod.conf
 printf "DEMOD_RT_CPUS=\"2-3\"\nDEMOD_RT_CORE=\"4\"\n" > /etc/monarchy/demod.conf
@@ -194,6 +211,8 @@ timeout 120 "$QEMU_BIN" \
   -kernel "$WORK/Image" \
   -drive "file=$IMG,format=raw,id=hd0,if=none" \
   -device virtio-blk-device,drive=hd0 \
+  -netdev user,id=net0 \
+  -device virtio-net-device,netdev=net0 \
   -append "console=ttyS0,115200n8 earlycon=sbi root=/dev/vda2 rootwait rw isolcpus=domain,managed_irq,2,3 nohz_full=2,3 rcu_nocbs=2,3 rcu_nocb_poll irqaffinity=0,1 skew_tick=1 nowatchdog" \
   > "$LOG_OUT" 2>&1 || true
 

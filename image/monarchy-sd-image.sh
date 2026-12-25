@@ -167,6 +167,25 @@ group:  files
 shadow: files
 hosts:  files dns
 EOF
+  cat > "$r/etc/protocols" <<'EOF'
+# /etc/protocols -- Internet (IP) protocols (minimal IANA subset for nftables)
+ip          0   IP          # internet protocol, pseudo protocol number
+icmp        1   ICMP        # internet control message protocol
+igmp        2   IGMP        # Internet Group Management
+tcp         6   TCP         # transmission control protocol
+udp        17   UDP         # user datagram protocol
+ipv6       41   IPv6        # IPv6 encapsulation
+gre        47   GRE         # Generic Routing Encapsulation
+esp        50   IPSEC-ESP   # Encap Security Payload
+ah         51   IPSEC-AH    # Authentication Header
+ipv6-icmp  58   IPv6-ICMP icmpv6 # ICMP for IPv6
+sctp      132   SCTP        # Stream Control Transmission Protocol
+udplite   136   UDPLite     # UDP-Lite
+EOF
+  cat > "$r/etc/hosts" <<'EOF'
+127.0.0.1   localhost monarchy-riscv
+::1         localhost monarchy-riscv
+EOF
 
   cat > "$r/etc/shells" <<EOF
 /bin/sh
@@ -257,7 +276,7 @@ EOF
   cat > "$r/etc/rc.d/rc.M" <<'EOF'
 #!/bin/sh
 # /etc/rc.d/rc.M -- multi-user initialization
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/nftables/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
 if [ -x /etc/rc.d/rc.sysctl-monarchy ]; then /etc/rc.d/rc.sysctl-monarchy start || true; fi
 if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start || true; fi
 if [ -x /etc/rc.d/rc.inet1 ]; then /etc/rc.d/rc.inet1 start || true; fi

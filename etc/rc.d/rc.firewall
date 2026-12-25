@@ -58,8 +58,8 @@ mark_fw_loaded() {
 
 need_nft() {
     if ! command -v nft >/dev/null 2>&1; then
-        rm -f "$FW_LOADED_MARKER" 2>/dev/null || true
-        die "nftables ('nft') not found. Install the nftables package (Slackware: installpkg nftables)."
+        mark_fw_failed "nft binary not found on PATH"
+        die "FATAL: nftables ('nft') not found. Install the nftables package (Slackware: installpkg nftables)."
     fi
     _nft_err="$(nft --version 2>&1 >/dev/null)" || {
         mark_fw_failed "nft --version failed: $_nft_err"

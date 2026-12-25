@@ -143,39 +143,36 @@ All runtime appliers share `scripts/monarchy-judge-lib.sh` (installed to
 
 ## Residual risks and honest caveats
 
-1. **Unusable `nft` binary (e.g. missing `libxtables.so.12`):**
+1. **Missing or unusable `nft` binary (fail-closed by default):**
    The first real Slackware64 15.0 boot test caught a real claim-breaking bug:
    Slackware 15.0's `nft` links against `libxtables.so.12` (provided by the
    `iptables` package), which was missing from `packages/security.list`.
-   When `nft` could not start, even the built-in default-deny fallback failed
-   and the firewall was left off.
-   - **Mitigation:** `iptables` is now included in `packages/security.list`.
-     In addition, `rc.firewall` now runs `nft --version` before loading rules;
-     if `nft` is installed on `PATH` but fails to execute or fails to load a
-     ruleset, `rc.firewall` logs `FATAL`, removes
-     `/run/monarchy-firewall.loaded`, and writes
-     `/run/monarchy-firewall.failed`. When `rc.inet1` sees
-     `/run/monarchy-firewall.failed` (and `MONARCHY_ALLOW_UNFIREWALLED` is
-     not `yes`), it keeps external network interfaces down (loopback only).
-   - **Remaining caveat:** On a minimal RISC-V rootfs where `nftables` is not
-     installed at all (`nft` absent from `PATH`), `rc.firewall` exits
-     non-zero without writing the failure marker so the admin can still reach
-     the board over DHCP/SSH to install packages. Set
-     `MONARCHY_REQUIRE_FIREWALL=yes` if you want missing `nft` to block
-     networking too.
-2. **RISC-V minimal boot proof uses a mock `nft`:**
-   The RISC-V QEMU proof (`tests/boot/riscv64-claim.sh`) runs on the real
-   Linux 6.18.71 `PREEMPT_RT` kernel with all 11 static `riscv64` judges,
-   real `sysctl`, and real `sshd` drop-in judging, but uses a recording
-   `nft` wrapper because the minimal BusyBox rootfs does not yet bundle a
-   cross-built `nftables` `.txz`. Real `nftables` ruleset loading is proven
-   on real Slackware64 15.0 (`tests/boot/slackware64-claim.sh`).
-3. **Hardware verification pending:**
-   Both boot proofs run in QEMU (`qemu-system-riscv64` and
-   `qemu-system-x86_64`). Physical FML13V01 hardware testing (display, HDMI,
+   The first real RISC-V `nftables` boot test caught a second real bug: the
+   minimal RISC-V rootfs lacked `/etc/protocols`, causing `nft` to fail
+   resolving `ipv6-icmp`.
+   - **Mitigation:** `iptables` is included in `packages/security.list`, the
+     RISC-V SD image builder now ships `/etc/protocols` and cross-built
+     `nftables` 1.1.7 with built-in `CONFIG_NF_TABLES=y` in the 6.18.71
+     `PREEMPT_RT` and 6.6.20 kernels.
+   - **Fail-closed enforcement:** `rc.firewall` checks that `nft` is present
+     on `PATH` and that `nft --version` succeeds before loading rules. If
+     `nft` is **missing**, **unusable**, or fails to load a ruleset,
+     `rc.firewall` logs `FATAL`, removes `/run/monarchy-firewall.loaded`,
+     and writes `/run/monarchy-firewall.failed`. When `rc.inet1` sees
+     `/run/monarchy-firewall.failed`, it keeps external network interfaces
+     down (loopback only) and exits non-zero.
+   - **Explicit bring-up opt-out:** Only when an administrator explicitly sets
+     `MONARCHY_ALLOW_UNFIREWALLED=yes` in `rc.inet1`'s environment will
+     external interfaces be brought up without a loaded firewall. Both
+     missing-`nft` and unusable-`nft` fail-closed paths are proven in
+     `tests/judges/test-appliers.sh` and `tests/boot/riscv64-claim.sh`.
+2. **Hardware verification pending:**
+   Both boot proofs run in QEMU (`qemu-system-riscv64` on Linux 6.18.71
+   `PREEMPT_RT` with real `nftables` 1.1.7, and `qemu-system-x86_64` on
+   real Slackware64 15.0). Physical FML13V01 hardware testing (display, HDMI,
    live USB audio, `cyclictest` jitter) is the next gate before dropping the
    pre-release label.
-4. **C11 static vs freestanding builds:**
+3. **C11 static vs freestanding builds:**
    On x86-64, freestanding `fasmg` builds have zero libc and pass the
    3-syscall audit directly. On `riscv64` (and on x86-64 hosts without
    `exsc`/`fasmg`), judges are built as static C11 binaries from the
