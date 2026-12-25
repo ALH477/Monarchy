@@ -28,6 +28,7 @@ bin_for() {
     rtaudio)        printf "%s/tools/monarchy-judges/build/monarchy-rtaudiocheck" "$REPO_ROOT" ;;
     limits)         printf "%s/tools/monarchy-judges/build/monarchy-limitscheck" "$REPO_ROOT" ;;
     board)          printf "%s/tools/monarchy-judges/build/monarchy-boardcheck" "$REPO_ROOT" ;;
+    audio)          printf "%s/tools/monarchy-judges/build/monarchy-audiocheck" "$REPO_ROOT" ;;
   esac
 }
 
@@ -44,6 +45,7 @@ cfg_for() {
     rtaudio)        printf "/etc/monarchy/rtaudio.conf" ;;
     limits)         printf "/etc/security/limits.d/99-monarchy-audio.conf" ;;
     board)          printf "/etc/monarchy/board.conf" ;;
+    audio)          printf "/etc/monarchy/audio.conf" ;;
   esac
 }
 
@@ -73,7 +75,7 @@ it is applied by a dedicated pure-Exsecutor judge binary. Each judge:
 |---|---|---:|---:|
 HDR
 
-  for kind in conf firewall sshd sshd-firstboot sysctl doas cmdline demod rtaudio limits board; do
+  for kind in conf firewall sshd sshd-firstboot sysctl doas cmdline demod rtaudio limits board audio; do
     bin="$(bin_for "$kind")"
     bname="$(basename "$bin")"
     ac=$(find "$REPO_ROOT/tests/judges/$kind/accept" -maxdepth 1 -type f | wc -l | tr -d " ")
@@ -81,7 +83,7 @@ HDR
     printf '| `%s` | `%s` | %s | %s |\n' "$bname" "$(cfg_for "$kind")" "$ac" "$rc"
   done
 
-  for kind in conf firewall sshd sshd-firstboot sysctl doas cmdline demod rtaudio limits board; do
+  for kind in conf firewall sshd sshd-firstboot sysctl doas cmdline demod rtaudio limits board audio; do
     bin="$(bin_for "$kind")"
     bname="$(basename "$bin")"
     printf '\n## `%s` (`%s`)\n\n' "$bname" "$(cfg_for "$kind")"

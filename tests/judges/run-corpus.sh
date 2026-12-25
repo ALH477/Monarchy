@@ -20,6 +20,7 @@ bin_for() {
     rtaudio)        printf "%s/tools/monarchy-judges/build/monarchy-rtaudiocheck" "$REPO_ROOT" ;;
     limits)         printf "%s/tools/monarchy-judges/build/monarchy-limitscheck" "$REPO_ROOT" ;;
     board)          printf "%s/tools/monarchy-judges/build/monarchy-boardcheck" "$REPO_ROOT" ;;
+    audio)          printf "%s/tools/monarchy-judges/build/monarchy-audiocheck" "$REPO_ROOT" ;;
     *) echo "unknown kind: $1" >&2; exit 2 ;;
   esac
 }
@@ -77,7 +78,7 @@ check_one() {
   total_pass=$((total_pass + 1))
 }
 
-for kind in conf firewall sshd sshd-firstboot sysctl doas cmdline demod rtaudio limits board; do
+for kind in conf firewall sshd sshd-firstboot sysctl doas cmdline demod rtaudio limits board audio; do
   bin="$(bin_for "$kind")"
   ref="${bin}.ref"
   rv="$(rvbin_for "$kind")"
@@ -115,6 +116,7 @@ shipped_checks=(
   "rtaudio:etc/monarchy/rtaudio.conf"
   "limits:etc/security/limits.d/99-monarchy-audio.conf"
   "board:etc/monarchy/board.conf"
+  "audio:etc/monarchy/audio.conf"
   "sshd-firstboot:etc/ssh/sshd_config.d/50-monarchy-firstboot.conf"
 )
 for pair in "${shipped_checks[@]}"; do

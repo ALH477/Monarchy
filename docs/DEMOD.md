@@ -83,3 +83,10 @@ Five DeMoD components (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod
   the caller already specified `--core`, so `demod-rt` pins cleanly to isolated
   core `2` while `taskset -c 2-3` bounds the process to `DEMOD_RT_CPUS`.
 - **Latency verification:** see `boards/framework13-riscv/LATENCY.md`.
+
+## Boot-time USB audio auto-routing & latest DeMoD build (`ef0506c`)
+
+- **Upstream DeMoD commit:** `ALH477/DeMoD` `main` at `ef0506c38867b72db5abaed2cab5ec0eb9d2e2b4` (includes merged PR #7 golden capture harness and PR #10 pure-Exsecutor JSON codec; Exsecutor orchestrator PRs 3–9 are still in progress, so no standalone Exsecutor orchestrator binary exists yet).
+- **RISC-V `jack2` server package:** cross-built lean `jack2-1.9.22` (ALSA driver + `jackd`, `jack_connect`, `jack_lsp`, `jack_wait`, `jack_cpu_load`, `alsa.conf`; no D-Bus, no FireWire, no PulseAudio) with zero `/nix/store` leaks.
+- **Standalone IPC init:** until `demod-orchestrator` is available on `riscv64`, `demod-rt` ships a small `demod-ipc-init` helper (built from upstream `audio-stack/ipc/include/demod_shm.h`) that `rc.audio` runs before `demod-rt-pinned` when `/dev/shm/demod-params` does not yet exist.
+- **Automatic routing (`rc.audio` + `demod-autolink`):** at boot and on USB hotplug (`mdev` / `udev`), `/etc/rc.d/rc.audio` discovers the USB interface, launches `jackd` as the non-root audio user on housekeeping CPUs `0-1` at `SCHED_FIFO` 70, starts `demod-rt` on isolated core 2, and runs `demod-autolink --backend jack --once` to connect `system:capture_1/2 -> demod-rt:in_L/R` and `demod-rt:out_L/R -> system:playback_1/2` without overriding manual routing. See [`docs/AUDIO.md`](AUDIO.md).

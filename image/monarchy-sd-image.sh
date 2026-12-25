@@ -246,6 +246,12 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mkdir -p /dev/pts /dev/shm /run /var/empty
 mount -t devpts devpts /dev/pts 2>/dev/null || true
 mount -t tmpfs -o mode=0755 tmpfs /run 2>/dev/null || true
+mount -t tmpfs -o mode=1777 tmpfs /dev/shm 2>/dev/null || chmod 1777 /dev/shm 2>/dev/null || true
+chmod 1777 /tmp 2>/dev/null || true
+if [ -x /sbin/mdev ]; then
+  if [ -w /proc/sys/kernel/hotplug ]; then echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true; fi
+  /sbin/mdev -s 2>/dev/null || true
+fi
 mkdir -p /run/wrappers/bin
 ln -sf /usr/bin/passwd /run/wrappers/bin/passwd
 if [ -x /opt/monarchy/openssh/bin/unix_chkpwd ]; then
@@ -276,12 +282,13 @@ EOF
   cat > "$r/etc/rc.d/rc.M" <<'EOF'
 #!/bin/sh
 # /etc/rc.d/rc.M -- multi-user initialization
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/nftables/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/jack2/bin:/opt/monarchy/nftables/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
 if [ -x /etc/rc.d/rc.sysctl-monarchy ]; then /etc/rc.d/rc.sysctl-monarchy start || true; fi
 if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start || true; fi
 if [ -x /etc/rc.d/rc.inet1 ]; then /etc/rc.d/rc.inet1 start || true; fi
 if [ -x /etc/rc.d/rc.sshd ]; then /etc/rc.d/rc.sshd start || true; fi
 if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start || true; fi
+if [ -x /etc/rc.d/rc.audio ]; then /etc/rc.d/rc.audio start || true; fi
 if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start || true; fi
 if [ -x /etc/rc.d/rc.banner ]; then /etc/rc.d/rc.banner; fi
 if [ -x /etc/rc.d/rc.local ]; then /etc/rc.d/rc.local; fi
@@ -294,12 +301,12 @@ EOF
 EOF
   chmod 0755 "$r/etc/rc.d/rc.local"
 
-  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf board.conf; do
+  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf board.conf audio.conf; do
     if [ -f "${REPO_ROOT}/etc/monarchy/${f}" ]; then
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
     fi
   done
-  for rc in rc.inet1 rc.sysctl-monarchy rc.firewall rc.sshd rc.sshd-monarchy rc.rtaudio rc.demod rc.banner; do
+  for rc in rc.inet1 rc.sysctl-monarchy rc.firewall rc.sshd rc.sshd-monarchy rc.rtaudio rc.audio rc.demod rc.banner; do
     if [ -f "${REPO_ROOT}/etc/rc.d/${rc}" ]; then
       cp "${REPO_ROOT}/etc/rc.d/${rc}" "$r/etc/rc.d/${rc}"
       chmod 0755 "$r/etc/rc.d/${rc}"
@@ -311,6 +318,9 @@ EOF
       chmod 0755 "$r/usr/bin/${sc}"
     fi
   done
+  if [ -f "${REPO_ROOT}/etc/mdev.conf" ]; then
+    cp "${REPO_ROOT}/etc/mdev.conf" "$r/etc/mdev.conf"
+  fi
   if [ -f "${REPO_ROOT}/etc/sysctl.d/99-monarchy-security.conf" ]; then
     mkdir -p "$r/etc/sysctl.d"
     cp "${REPO_ROOT}/etc/sysctl.d/99-monarchy-security.conf" "$r/etc/sysctl.d/99-monarchy-security.conf"
@@ -322,7 +332,7 @@ EOF
   fi
   # Install build-time-judged shipped defaults for first-boot LKG fallback
   mkdir -p "$r/usr/share/monarchy/defaults" "$r/var/lib/monarchy/lkg"
-  for _df in     "etc/monarchy/monarchy.conf:monarchy.conf"     "etc/monarchy/firewall.conf:firewall.conf"     "etc/monarchy/demod.conf:demod.conf"     "etc/monarchy/rtaudio.conf:rtaudio.conf"     "etc/monarchy/board.conf:board.conf"     "etc/sysctl.d/99-monarchy-security.conf:99-monarchy-security.conf"     "etc/ssh/sshd_config.d/99-monarchy.conf:99-monarchy.conf"     "etc/ssh/sshd_config.d/50-monarchy-firstboot.conf:50-monarchy-firstboot.conf"     "etc/security/limits.d/99-monarchy-audio.conf:99-monarchy-audio.conf"     "etc/doas.conf.example:doas.conf"; do
+  for _df in     "etc/monarchy/monarchy.conf:monarchy.conf"     "etc/monarchy/firewall.conf:firewall.conf"     "etc/monarchy/demod.conf:demod.conf"     "etc/monarchy/rtaudio.conf:rtaudio.conf"     "etc/monarchy/board.conf:board.conf"     "etc/monarchy/audio.conf:audio.conf"     "etc/sysctl.d/99-monarchy-security.conf:99-monarchy-security.conf"     "etc/ssh/sshd_config.d/99-monarchy.conf:99-monarchy.conf"     "etc/ssh/sshd_config.d/50-monarchy-firstboot.conf:50-monarchy-firstboot.conf"     "etc/security/limits.d/99-monarchy-audio.conf:99-monarchy-audio.conf"     "etc/doas.conf.example:doas.conf"; do
     _src="${REPO_ROOT}/${_df%%:*}"
     _dst="$r/usr/share/monarchy/defaults/${_df#*:}"
     if [ -f "$_src" ]; then cp "$_src" "$_dst"; fi

@@ -280,6 +280,15 @@ monarchy audio devices
 If sound is too quiet, `alsamixer` (included with Slackware) lets you
 raise each channel.
 
+**USB audio interfaces (plug in and power on).** Plug in a class-compliant USB
+audio interface before booting (or hotplug it later) and MonarchyOS discovers it
+automatically via `/etc/rc.d/rc.audio`, starts `jackd` at low latency
+(`48000 Hz / 64x2 = 2.67 ms` by default), launches `demod-rt` on isolated DSP
+core 2, and connects its inputs and outputs without overriding manual routing.
+Check the login banner `Audio:` line or run `/etc/rc.d/rc.audio status` and
+`JACK_PROMISCUOUS_SERVER=audio jack_lsp -c`. See `docs/AUDIO.md` to pin a
+specific interface or adjust buffer size.
+
 **Display.** Make text larger on high-resolution screens, or use a second
 monitor:
 

@@ -1,0 +1,506 @@
+// tools/monarchy-judges/src/monarchy-audiocheck.exsc
+// Pure-Exsecutor judge for /etc/monarchy/audio.conf.
+// SPDX-License-Identifier: BSD-2-Clause
+
+structura AuState {
+    kline: acies<u32, 10>
+}
+
+functio au_wsp(c: u8) -> u8 {
+    si c eq 32 { redde 1; }
+    si c eq 9 { redde 1; }
+    redde 0;
+}
+
+functio au_digit(c: u8) -> u8 {
+    si c ge 48 { si c le 57 { redde 1; } }
+    redde 0;
+}
+
+functio au_hex(c: u8) -> u8 {
+    si au_digit(c) eq 1 { redde 1; }
+    si c ge 65 { si c le 70 { redde 1; } }
+    si c ge 97 { si c le 102 { redde 1; } }
+    redde 0;
+}
+
+functio au_alpha(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde 1; } }
+    si c ge 97 { si c le 122 { redde 1; } }
+    redde 0;
+}
+
+functio au_key_char(c: u8) -> u8 {
+    si au_alpha(c) eq 1 { redde 1; }
+    si au_digit(c) eq 1 { redde 1; }
+    si c eq 95 { redde 1; }
+    redde 0;
+}
+
+functio au_meta(c: u8) -> u8 {
+    si c eq 36 { redde 1; }   // $
+    si c eq 96 { redde 1; }   // `
+    si c eq 92 { redde 1; }   // \
+    si c eq 59 { redde 1; }   // ;
+    si c eq 124 { redde 1; }  // |
+    si c eq 38 { redde 1; }   // &
+    si c eq 60 { redde 1; }   // <
+    si c eq 62 { redde 1; }   // >
+    si c eq 40 { redde 1; }   // (
+    si c eq 41 { redde 1; }   // )
+    si c eq 123 { redde 1; }  // {
+    si c eq 125 { redde 1; }  // }
+    si c eq 39 { redde 1; }   // '
+    redde 0;
+}
+
+functio au_puts(s: Scriptor, t: textus) -> mensura {
+    redde s.scribe(t);
+}
+
+functio au_putnum(s: Scriptor, n: mensura) -> mensura {
+    mutabilis w: mensura = 0;
+    si n ge 10 {
+        w = w + au_putnum(s, n / 10);
+    }
+    w = w + s.scribe_octeto(((n residuum 10) + 48) sicut u8);
+    redde w;
+}
+
+functio au_error(s: Scriptor, line: mensura, col: mensura, msg: textus) -> mensura {
+    mutabilis w: mensura = au_puts(s, "monarchy-audiocheck: line ");
+    w = w + au_putnum(s, line);
+    si col gt 0 {
+        w = w + au_puts(s, ", column ");
+        w = w + au_putnum(s, col);
+    }
+    w = w + au_puts(s, ": ");
+    w = w + au_puts(s, msg);
+    w = w + s.scribe_octeto(10);
+    redde w;
+}
+
+functio au_line_end(buf: acies<u8, 65536>, pos: mensura, len: mensura) -> mensura {
+    mutabilis p: mensura = pos;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge len { go = 0; }
+        aliter {
+            si buf[p] eq 10 { go = 0; }
+            aliter { p = p + 1; }
+        }
+    }
+    redde p;
+}
+
+functio au_parse_uint(buf: acies<u8, 65536>, a: mensura, b: mensura) -> mensura {
+    si a ge b { redde 1000000000; }
+    si b - a gt 9 { redde 1000000000; }
+    si b - a gt 1 {
+        si buf[a] eq 48 { redde 1000000000; }
+    }
+    mutabilis acc: mensura = 0;
+    per i in a..b {
+        si au_digit(buf[i]) eq 0 { redde 1000000000; }
+        acc = acc * 10 + ((buf[i] - 48) sicut mensura);
+    }
+    redde acc;
+}
+
+functio au_valid_yesno(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 3 {
+        si buf[a] eq 121 { si buf[a + 1] eq 101 { si buf[a + 2] eq 115 { redde 1; } } }
+    }
+    si n eq 2 {
+        si buf[a] eq 110 { si buf[a + 1] eq 111 { redde 1; } }
+    }
+    redde 0;
+}
+
+functio au_is_root(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si buf[a] ne 114 { redde 0; }
+    si buf[a + 1] ne 111 { redde 0; }
+    si buf[a + 2] ne 111 { redde 0; }
+    si buf[a + 3] ne 116 { redde 0; }
+    redde 1;
+}
+
+functio au_valid_user(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    firma n: mensura = b - a;
+    si n eq 0 { redde 1; }
+    si n gt 32 { redde 0; }
+    si au_is_root(buf, a, n) eq 1 { redde 0; }
+    firma c0: u8 = buf[a];
+    mutabilis ok0: u8 = 0;
+    si c0 ge 97 { si c0 le 122 { ok0 = 1; } }
+    si c0 eq 95 { ok0 = 1; }
+    si ok0 eq 0 { redde 0; }
+    per i in (a + 1)..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si c ge 97 { si c le 122 { ok = 1; } }
+        si c ge 48 { si c le 57 { ok = 1; } }
+        si c eq 95 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    redde 1;
+}
+
+// Valid AUDIO_DEVICE_MATCH:
+//   "" (empty: first USB audio card)
+//   "usbid XXXX:YYYY" (15 bytes, 4 hex digits : 4 hex digits)
+//   ALSA card id: [A-Za-z0-9._-]{1,32}
+functio au_valid_device_match(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    firma n: mensura = b - a;
+    si n eq 0 { redde 1; }
+    // Check "usbid " prefix
+    si n ge 6 {
+        si buf[a] eq 117 {
+            si buf[a + 1] eq 115 {
+                si buf[a + 2] eq 98 {
+                    si buf[a + 3] eq 105 {
+                        si buf[a + 4] eq 100 {
+                            si buf[a + 5] eq 32 {
+                                si n ne 15 { redde 0; }
+                                si buf[a + 10] ne 58 { redde 0; }
+                                per j in 0..4 {
+                                    si au_hex(buf[a + 6 + j]) eq 0 { redde 0; }
+                                    si au_hex(buf[a + 11 + j]) eq 0 { redde 0; }
+                                }
+                                redde 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Otherwise ALSA card id: 1..32 chars from [A-Za-z0-9._-]
+    si n gt 32 { redde 0; }
+    per i in a..b {
+        firma c: u8 = buf[i];
+        mutabilis ok: u8 = 0;
+        si au_alpha(c) eq 1 { ok = 1; }
+        si au_digit(c) eq 1 { ok = 1; }
+        si c eq 95 { ok = 1; }
+        si c eq 45 { ok = 1; }
+        si c eq 46 { ok = 1; }
+        si ok eq 0 { redde 0; }
+    }
+    redde 1;
+}
+
+// Parse CPU list for JACK on 4-core JH7110:
+// returns 0 on syntax/range error, 1 if valid and all CPUs in 0..1 (disjoint from isolated 2..3),
+// returns 2 if valid syntax in 0..3 but touches isolated DSP cores 2..3.
+functio au_check_jack_cpus(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si a ge b { redde 0; }
+    mutabilis i: mensura = a;
+    mutabilis cnt: mensura = 0;
+    mutabilis touches_isol: u8 = 0;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 128 {
+        firma s1: mensura = i;
+        mutabilis g1: u8 = 1;
+        dum g1 eq 1 terminus 16 {
+            si i ge b { g1 = 0; }
+            aliter {
+                si au_digit(buf[i]) eq 1 { i = i + 1; }
+                aliter { g1 = 0; }
+            }
+        }
+        firma lo: mensura = au_parse_uint(buf, s1, i);
+        si lo gt 3 { redde 0; }
+        mutabilis hi: mensura = lo;
+        si i lt b {
+            si buf[i] eq 45 {
+                i = i + 1;
+                firma s2: mensura = i;
+                mutabilis g2: u8 = 1;
+                dum g2 eq 1 terminus 16 {
+                    si i ge b { g2 = 0; }
+                    aliter {
+                        si au_digit(buf[i]) eq 1 { i = i + 1; }
+                        aliter { g2 = 0; }
+                    }
+                }
+                hi = au_parse_uint(buf, s2, i);
+                si hi gt 3 { redde 0; }
+                si hi lt lo { redde 0; }
+            }
+        }
+        mutabilis c: mensura = lo;
+        dum c le hi terminus 5 {
+            cnt = cnt + 1;
+            si c ge 2 { touches_isol = 1; }
+            c = c + 1;
+        }
+        si i ge b { go = 0; }
+        aliter {
+            si buf[i] ne 44 { redde 0; }
+            i = i + 1;
+            si i ge b { redde 0; }
+        }
+    }
+    si cnt eq 0 { redde 0; }
+    si touches_isol eq 1 { redde 2; }
+    redde 1;
+}
+
+// Match "AUDIO_" prefix (6 bytes)
+functio au_has_prefix(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n lt 7 { redde 0; }
+    si buf[a + 0] ne 65 { redde 0; }
+    si buf[a + 1] ne 85 { redde 0; }
+    si buf[a + 2] ne 68 { redde 0; }
+    si buf[a + 3] ne 73 { redde 0; }
+    si buf[a + 4] ne 79 { redde 0; }
+    si buf[a + 5] ne 95 { redde 0; }
+    redde 1;
+}
+
+functio au_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si au_has_prefix(buf, a, n) eq 0 { redde 255; }
+    firma s: mensura = a + 6;
+    firma r: mensura = n - 6;
+    // 0: AUTO (4)
+    si r eq 4 {
+        si buf[s] eq 65 { si buf[s+1] eq 85 { si buf[s+2] eq 84 { si buf[s+3] eq 79 { redde 0; } } } }
+        // 2: RATE (4)
+        si buf[s] eq 82 { si buf[s+1] eq 65 { si buf[s+2] eq 84 { si buf[s+3] eq 69 { redde 2; } } } }
+        // 7: USER (4)
+        si buf[s] eq 85 { si buf[s+1] eq 83 { si buf[s+2] eq 69 { si buf[s+3] eq 82 { redde 7; } } } }
+    }
+    // 3: PERIOD (6)
+    si r eq 6 {
+        si buf[s] eq 80 { si buf[s+1] eq 69 { si buf[s+2] eq 82 { si buf[s+3] eq 73 { si buf[s+4] eq 79 { si buf[s+5] eq 68 { redde 3; } } } } } }
+    }
+    // 4: NPERIODS (8)
+    si r eq 8 {
+        si buf[s] eq 78 { si buf[s+1] eq 80 { si buf[s+2] eq 69 { si buf[s+3] eq 82 { si buf[s+4] eq 73 { si buf[s+5] eq 79 { si buf[s+6] eq 68 { si buf[s+7] eq 83 { redde 4; } } } } } } } }
+    }
+    // 5: JACK_PRIO (9), 6: JACK_CPUS (9), 9: WAIT_SECS (9)
+    si r eq 9 {
+        si buf[s] eq 74 {
+            si buf[s+1] eq 65 { si buf[s+2] eq 67 { si buf[s+3] eq 75 { si buf[s+4] eq 95 {
+                si buf[s+5] eq 80 { si buf[s+6] eq 82 { si buf[s+7] eq 73 { si buf[s+8] eq 79 { redde 5; } } } }
+                si buf[s+5] eq 67 { si buf[s+6] eq 80 { si buf[s+7] eq 85 { si buf[s+8] eq 83 { redde 6; } } } }
+            } } } }
+        }
+        si buf[s] eq 87 { si buf[s+1] eq 65 { si buf[s+2] eq 73 { si buf[s+3] eq 84 { si buf[s+4] eq 95 { si buf[s+5] eq 83 { si buf[s+6] eq 69 { si buf[s+7] eq 67 { si buf[s+8] eq 83 { redde 9; } } } } } } } } }
+    }
+    // 8: AUTOCONNECT (11)
+    si r eq 11 {
+        si buf[s] eq 65 { si buf[s+1] eq 85 { si buf[s+2] eq 84 { si buf[s+3] eq 79 { si buf[s+4] eq 67 { si buf[s+5] eq 79 { si buf[s+6] eq 78 { si buf[s+7] eq 78 { si buf[s+8] eq 69 { si buf[s+9] eq 67 { si buf[s+10] eq 84 { redde 8; } } } } } } } } } } }
+    }
+    // 1: DEVICE_MATCH (12)
+    si r eq 12 {
+        si buf[s] eq 68 { si buf[s+1] eq 69 { si buf[s+2] eq 86 { si buf[s+3] eq 73 { si buf[s+4] eq 67 { si buf[s+5] eq 69 { si buf[s+6] eq 95 { si buf[s+7] eq 77 { si buf[s+8] eq 65 { si buf[s+9] eq 84 { si buf[s+10] eq 67 { si buf[s+11] eq 72 { redde 1; } } } } } } } } } } } }
+    }
+    redde 255;
+}
+
+functio au_valid_rate(rate: mensura) -> u8 {
+    si rate eq 44100 { redde 1; }
+    si rate eq 48000 { redde 1; }
+    si rate eq 88200 { redde 1; }
+    si rate eq 96000 { redde 1; }
+    si rate eq 176400 { redde 1; }
+    si rate eq 192000 { redde 1; }
+    redde 0;
+}
+
+functio au_valid_period(per_val: mensura) -> u8 {
+    si per_val eq 16 { redde 1; }
+    si per_val eq 32 { redde 1; }
+    si per_val eq 64 { redde 1; }
+    si per_val eq 128 { redde 1; }
+    si per_val eq 256 { redde 1; }
+    si per_val eq 512 { redde 1; }
+    si per_val eq 1024 { redde 1; }
+    redde 0;
+}
+
+functio au_assign(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, st: &mutabilis AuState) -> mensura {
+    firma bol: mensura = b[0];
+    mutabilis p: mensura = b[1];
+    firma eol: mensura = b[2];
+    firma line: mensura = b[3];
+
+    per q in p..eol {
+        si buf[q] lt 32 { si buf[q] ne 9 { firma w = au_error(s, line, q - bol + 1, "control character not allowed"); redde 1; } }
+        si buf[q] ge 127 { firma w = au_error(s, line, q - bol + 1, "non-ASCII byte not allowed"); redde 1; }
+    }
+    firma kstart: mensura = p;
+    mutabilis go: u8 = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si au_key_char(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    firma kend: mensura = p;
+    si kend eq kstart { firma w = au_error(s, line, p - bol + 1, "expected KEY=\"value\""); redde 1; }
+    si p ge eol { firma w = au_error(s, line, p - bol + 1, "expected '=' after key"); redde 1; }
+    si buf[p] ne 61 { firma w = au_error(s, line, p - bol + 1, "expected '=' after key"); redde 1; }
+    p = p + 1;
+    si p ge eol { firma w = au_error(s, line, p - bol + 1, "expected quoted value"); redde 1; }
+    si buf[p] ne 34 { firma w = au_error(s, line, p - bol + 1, "value must be double-quoted"); redde 1; }
+    p = p + 1;
+    firma vstart: mensura = p;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si buf[p] eq 34 { go = 0; } aliter { p = p + 1; } }
+    }
+    si p ge eol { firma w = au_error(s, line, vstart - bol, "unterminated double-quoted value"); redde 1; }
+    firma vend: mensura = p;
+    p = p + 1;
+    go = 1;
+    dum go eq 1 terminus 65537 {
+        si p ge eol { go = 0; } aliter { si au_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+    }
+    si p lt eol {
+        si buf[p] ne 35 { firma w = au_error(s, line, p - bol + 1, "unexpected trailing token after closing quote"); redde 1; }
+    }
+    per q in vstart..vend {
+        si au_meta(buf[q]) eq 1 { firma w = au_error(s, line, q - bol + 1, "shell metacharacter not allowed"); redde 1; }
+    }
+
+    firma kid: u8 = au_match_key(buf, kstart, kend - kstart);
+    si kid eq 255 { firma w = au_error(s, line, kstart - bol + 1, "unknown key in audio.conf"); redde 1; }
+    firma kidx: mensura = kid sicut mensura;
+    si (*st).kline[kidx] gt 0 { firma w = au_error(s, line, kstart - bol + 1, "duplicate key"); redde 1; }
+    (*st).kline[kidx] = line sicut u32;
+
+    firma vlen: mensura = vend - vstart;
+    si kid eq 0 {
+        si au_valid_yesno(buf, vstart, vlen) eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_AUTO must be \"yes\" or \"no\""); redde 1; }
+        redde 0;
+    }
+    si kid eq 1 {
+        si au_valid_device_match(buf, vstart, vend) eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_DEVICE_MATCH must be empty, an ALSA card id, or \"usbid VID:PID\""); redde 1; }
+        redde 0;
+    }
+    si kid eq 2 {
+        firma rate: mensura = au_parse_uint(buf, vstart, vend);
+        si au_valid_rate(rate) eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_RATE must be 44100, 48000, 88200, 96000, 176400, or 192000"); redde 1; }
+        redde 0;
+    }
+    si kid eq 3 {
+        firma per_val: mensura = au_parse_uint(buf, vstart, vend);
+        si au_valid_period(per_val) eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_PERIOD must be a power of two in 16..1024"); redde 1; }
+        redde 0;
+    }
+    si kid eq 4 {
+        firma nper: mensura = au_parse_uint(buf, vstart, vend);
+        si nper ne 2 { si nper ne 3 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_NPERIODS must be 2 or 3"); redde 1; } }
+        redde 0;
+    }
+    si kid eq 5 {
+        firma prio: mensura = au_parse_uint(buf, vstart, vend);
+        si prio lt 1 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_JACK_PRIO must be in 1..79"); redde 1; }
+        si prio gt 79 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_JACK_PRIO must be <= 79 (strictly below demod-rt prio 80)"); redde 1; }
+        redde 0;
+    }
+    si kid eq 6 {
+        firma chk: u8 = au_check_jack_cpus(buf, vstart, vend);
+        si chk eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_JACK_CPUS must be a valid CPU list within 0..3"); redde 1; }
+        si chk eq 2 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_JACK_CPUS must be disjoint from isolated DSP cores 2-3"); redde 1; }
+        redde 0;
+    }
+    si kid eq 7 {
+        si au_valid_user(buf, vstart, vend) eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_USER must be empty or a valid non-root username"); redde 1; }
+        redde 0;
+    }
+    si kid eq 8 {
+        si au_valid_yesno(buf, vstart, vlen) eq 0 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_AUTOCONNECT must be \"yes\" or \"no\""); redde 1; }
+        redde 0;
+    }
+    // kid eq 9: AUDIO_WAIT_SECS
+    firma ws: mensura = au_parse_uint(buf, vstart, vend);
+    si ws gt 30 { firma w = au_error(s, line, vstart - bol + 1, "AUDIO_WAIT_SECS must be in 0..30"); redde 1; }
+    redde 0;
+}
+
+functio au_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
+    mutabilis st: AuState = AuState { kline: [0; 10] };
+    mutabilis b: acies<mensura, 4> = [0; 4];
+    mutabilis errors: mensura = 0;
+    mutabilis assigns: mensura = 0;
+    mutabilis pos: mensura = 0;
+    mutabilis line: mensura = 1;
+    dum pos lt len terminus 65537 {
+        firma eol: mensura = au_line_end(buf, pos, len);
+        firma bol: mensura = pos;
+        mutabilis p: mensura = bol;
+        mutabilis go: u8 = 1;
+        dum go eq 1 terminus 65537 {
+            si p ge eol { go = 0; } aliter { si au_wsp(buf[p]) eq 0 { go = 0; } aliter { p = p + 1; } }
+        }
+        mutabilis bad: mensura = 0;
+        mutabilis badcol: mensura = 0;
+        per q in bol..eol {
+            si bad eq 0 {
+                si buf[q] eq 0 { bad = 1; badcol = q - bol + 1; }
+                si buf[q] eq 13 { bad = 2; badcol = q - bol + 1; }
+            }
+        }
+        si bad eq 1 { firma w = au_error(s, line, badcol, "NUL byte"); errors = errors + 1; }
+        aliter {
+            si bad eq 2 { firma w = au_error(s, line, badcol, "carriage return (CRLF not allowed)"); errors = errors + 1; }
+            aliter {
+                si p lt eol {
+                    si buf[p] ne 35 {
+                        b[0] = bol; b[1] = p; b[2] = eol; b[3] = line;
+                        firma e = au_assign(s, buf, b, st);
+                        errors = errors + e;
+                        si e eq 0 { assigns = assigns + 1; }
+                    }
+                }
+            }
+        }
+        si eol lt len { pos = eol + 1; } aliter { pos = len; }
+        line = line + 1;
+    }
+    si assigns eq 0 {
+        si errors eq 0 {
+            firma w = au_error(s, 1, 0, "empty audio.conf (no assignments)");
+            errors = errors + 1;
+        }
+    }
+    mutabilis w: mensura = 0;
+    si errors eq 0 {
+        w = au_puts(s, "monarchy-audiocheck: OK (");
+        w = w + au_putnum(s, assigns);
+        w = w + au_puts(s, " assignments)");
+        w = w + s.scribe_octeto(10);
+    } aliter {
+        w = au_puts(s, "monarchy-audiocheck: ");
+        w = w + au_putnum(s, errors);
+        si errors eq 1 { w = w + au_puts(s, " error"); }
+        aliter { w = w + au_puts(s, " errors"); }
+        w = w + s.scribe_octeto(10);
+    }
+    redde errors;
+}
+
+publica functio initium(m: Mundus) -> u8 {
+    firma a = m.ambitus();
+    sub ambitus = a;
+    firma l = Lector.ab_introitu(a);
+    firma s = Scriptor.ad_exitum(a);
+    mutabilis buf: acies<u8, 65536> = [0; 65536];
+    mutabilis len: mensura = 0;
+    mutabilis c: u16 = l.lege_octeto();
+    dum c lt 256 terminus 65538 {
+        si len ge 65536 {
+            firma w = s.scribe("monarchy-audiocheck: input larger than 65536 bytes; not validated");
+            firma w2 = s.scribe_octeto(10);
+            redde 2;
+        }
+        buf[len] = c sicut u8;
+        len = len + 1;
+        c = l.lege_octeto();
+    }
+    si au_validate(s, buf, len) gt 0 { redde 1; }
+    redde 0;
+}

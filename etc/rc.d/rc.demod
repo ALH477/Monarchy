@@ -49,6 +49,13 @@ run_as_user() {
     echo "rc.demod: DEMOD_ENGINE=remote; local engine disabled."
     return 0
   fi
+  if [ "$action" = "start" ] && [ -r /run/monarchy-demod-rt.pid ]; then
+    _apid="$(cat /run/monarchy-demod-rt.pid 2>/dev/null || true)"
+    if [ -n "$_apid" ] && kill -0 "$_apid" 2>/dev/null; then
+      echo "rc.demod: demod-rt already started by rc.audio (pid ${_apid}); skipping duplicate engine."
+      return 0
+    fi
+  fi
   if [ -z "$DEMOD_USER" ]; then
     echo "rc.demod: DEMOD_USER is not set in ${CONF}; start per-user with demod-user-start."
     return 0

@@ -616,6 +616,11 @@ if [ -d "${STAGE_PREFIX}/lib/jack" ]; then
   NEED_ENV_WRAPPER="yes"
   ENV_LINES+=("export JACK_DRIVER_DIR=\"\${JACK_DRIVER_DIR:-${PREFIX}/lib/jack}\"")
 fi
+if [ -f "${STAGE_PREFIX}/share/alsa/alsa.conf" ]; then
+  NEED_ENV_WRAPPER="yes"
+  ENV_LINES+=("export ALSA_CONFIG_DIR=\"\${ALSA_CONFIG_DIR:-${PREFIX}/share/alsa}\"")
+  ENV_LINES+=("export ALSA_CONFIG_PATH=\"\${ALSA_CONFIG_PATH:-${PREFIX}/share/alsa/alsa.conf}\"")
+fi
 if [ -d "${STAGE_PREFIX}/lib/gconv" ]; then
   NEED_ENV_WRAPPER="yes"
   ENV_LINES+=("export GCONV_PATH=\"\${GCONV_PATH:-${PREFIX}/lib/gconv}\"")

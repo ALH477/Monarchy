@@ -28,6 +28,7 @@ it is applied by a dedicated pure-Exsecutor judge binary. Each judge:
 | `monarchy-rtaudiocheck` | `/etc/monarchy/rtaudio.conf` | 1 | 7 |
 | `monarchy-limitscheck` | `/etc/security/limits.d/99-monarchy-audio.conf` | 2 | 6 |
 | `monarchy-boardcheck` | `/etc/monarchy/board.conf` | 1 | 5 |
+| `monarchy-audiocheck` | `/etc/monarchy/audio.conf` | 3 | 10 |
 
 ## `monarchy-confcheck` (`/etc/monarchy/monarchy.conf`)
 
@@ -1079,5 +1080,139 @@ Judge output (exit 1):
 ```text
 monarchy-boardcheck: line 1, column 1: unknown key in board.conf
 monarchy-boardcheck: 1 error
+```
+
+
+## `monarchy-audiocheck` (`/etc/monarchy/audio.conf`)
+
+### Reject: `01-unknown-key`
+
+Input:
+```text
+AUDIO_AUTO="yes"
+AUDIO_PULSE="yes"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 2, column 1: unknown key in audio.conf
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `02-bad-rate`
+
+Input:
+```text
+AUDIO_RATE="22050"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 13: AUDIO_RATE must be 44100, 48000, 88200, 96000, 176400, or 192000
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `03-non-pow2-period`
+
+Input:
+```text
+AUDIO_PERIOD="96"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 15: AUDIO_PERIOD must be a power of two in 16..1024
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `04-bad-nperiods`
+
+Input:
+```text
+AUDIO_NPERIODS="4"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 17: AUDIO_NPERIODS must be 2 or 3
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `05-prio-too-high`
+
+Input:
+```text
+AUDIO_JACK_PRIO="80"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 18: AUDIO_JACK_PRIO must be <= 79 (strictly below demod-rt prio 80)
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `06-cpu-isolated`
+
+Input:
+```text
+AUDIO_JACK_CPUS="2-3"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 18: AUDIO_JACK_CPUS must be disjoint from isolated DSP cores 2-3
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `07-cpu-out-of-range`
+
+Input:
+```text
+AUDIO_JACK_CPUS="0-4"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 18: AUDIO_JACK_CPUS must be a valid CPU list within 0..3
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `08-root-user`
+
+Input:
+```text
+AUDIO_USER="root"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 13: AUDIO_USER must be empty or a valid non-root username
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `09-bad-usbid`
+
+Input:
+```text
+AUDIO_DEVICE_MATCH="usbid 123:zzzz"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 21: AUDIO_DEVICE_MATCH must be empty, an ALSA card id, or \"usbid VID:PID\"
+monarchy-audiocheck: 1 error
+```
+
+### Reject: `10-shell-injection`
+
+Input:
+```text
+AUDIO_DEVICE_MATCH="Scarlett$(id)"
+```
+
+Judge output (exit 1):
+```text
+monarchy-audiocheck: line 1, column 29: shell metacharacter not allowed
+monarchy-audiocheck: 1 error
 ```
 

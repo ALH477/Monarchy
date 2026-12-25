@@ -162,6 +162,23 @@ DeMoD engine smoke test:
 # expect it to report core 2 (not core 4) when started via demod-rt-pinned
 ```
 
+
+## Step 8: USB audio auto-routing (plug in interface before boot)
+Plug a class-compliant USB audio interface into a USB-C port before powering on
+(or hotplug it after boot), then verify:
+```sh
+cat /proc/asound/cards
+cat /proc/asound/card0/stream0 | head -n 20
+/etc/rc.d/rc.audio status                 # expect USB audio '<name>' (hw:N) 48000 Hz / 64x2 = 2.67 ms, demod-rt wired 2 in / 2 out
+grep Audio: /etc/issue                    # expect login banner Audio line
+JACK_PROMISCUOUS_SERVER=audio jack_lsp -c # expect system:capture_1/2 -> demod-rt:in_L/R and demod-rt:out_L/R -> system:playback_1/2
+JACK_PROMISCUOUS_SERVER=audio jack_cpu_load | head -n 5
+tail -n 20 /run/monarchy-jackd.log        # check for xruns
+```
+Also test hotplug: unplug the USB interface (verify `/etc/rc.d/rc.audio status`
+reports stopped), then plug it back in (verify `jackd` and `demod-rt` come back
+up and re-wire automatically).
+
 ## Results table (fill in)
 | Step | Kernel entry | Result (PASS/FAIL/SKIP) | Evidence / notes |
 |---|---|---|---|
@@ -180,6 +197,7 @@ DeMoD engine smoke test:
 | 7 cyclictest idle (min/avg/max us, CPUs 2-3) | 6.18 RT | | |
 | 7 cyclictest under load | 6.18 RT | | |
 | 7 demod-rt on core 2 | 6.18 RT | | |
+| 8 USB audio boot auto-routing (`rc.audio`, `jack_lsp -c`, xruns, hotplug) | 6.18 RT | | |
 
 When done, give the owner the filled table plus the raw logs (full serial boot log
 for each kernel, dmesg, cyclictest output) so Monarchy Distro can fix any

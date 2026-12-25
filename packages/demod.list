@@ -6,6 +6,7 @@
 # Slackware base / audio runtime
 alsa-lib
 alsa-utils
+jack2
 pipewire
 wireplumber
 SDL2

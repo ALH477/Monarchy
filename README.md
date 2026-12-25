@@ -16,7 +16,7 @@ RISC-V (`riscv64`, Framework 13 DC-ROMA FML13V01 / JH7110) is Monarchy's
 primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
 
 - **Threat model & inventory:** [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md)
-- **Generated catalog of rejected cases (11 judges, 120 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
+- **Generated catalog of rejected cases (12 judges, 135 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
 - **RISC-V 64-bit `PREEMPT_RT` boot proof (PASS=12 FAIL=0):** [`tests/boot/evidence/riscv64-claim.log`](tests/boot/evidence/riscv64-claim.log)
 - **Real Slackware64 15.0 x86-64 boot proof (PASS=9 FAIL=0):** [`tests/boot/evidence/slackware64-15.0-claim.log`](tests/boot/evidence/slackware64-15.0-claim.log)
 
@@ -45,7 +45,7 @@ desktop/                                 Openbox + Crown Bar (tint2) + rofi/dmen
 docs/EXSECUTOR.md                        Exsecutor toolchain, backends & integrated systems
 docs/SECURITY.md                         Security architecture and guidance
 docs/THREAT-MODEL.md                     Config-judge claim, threat model & inventory
-docs/JUDGES.md                           Generated catalog of cases rejected by all 11 judges
+docs/JUDGES.md                           Generated catalog of cases rejected by all 12 judges
 etc/monarchy/monarchy.conf               Central plain-text Monarchy settings
 etc/monarchy/firewall.conf               Plain-text firewall configuration
 etc/rc.d/rc.firewall                     nftables stateful firewall (start|stop|restart|status)
@@ -212,6 +212,7 @@ plain-text and Slackware-native:
 - **Board support & RT kernel (`boards/framework13-riscv/`, `kernel/riscv64/`, `vm/monarchy-riscv-virt.sh`):** Mainline Linux >= 6.13 fragment for the DeepComputing FML13V01 (StarFive JH7110, 4 cores, 8 GB RAM) with `CONFIG_PREEMPT_RT=y`, `CONFIG_NO_HZ_FULL=y`, `CONFIG_RCU_NOCB_CPU=y`, and `CONFIG_CPU_ISOLATION=y` plus `extlinux.conf` isolating CPUs 2–3. Full Linux 6.13 `Image` (22 MiB) boot-tested in QEMU `-M virt` (`SMP PREEMPT_RT`, `isolated=2-3`, `nohz_full=2-3`, `rc.S`/`rc.M` init, and `taskset -c 2-3 chrt -f 80` execution); physical FML13V01 hardware testing remains pending.
 - **Rootless SD-card image (`image/monarchy-sd-image.sh`):** Builds a GPT SD image (FAT32 boot + ext4 root) in seconds without root privileges (with `--packages <dir>` to install Slackware `.txz` packages rootlessly), plus `scripts/monarchy-cross.sh` for explicit `riscv64` cross-compilation.
 - **Nix-to-Slackware `.txz` converter (`scripts/monarchy-nix2txz.sh`, [`docs/NIX2TXZ.md`](docs/NIX2TXZ.md)):** Converts `riscv64` (or `x86_64`) Nix store closures into relocated, `/nix/store`-free Slackware `.txz` packages with ELF arch checks, cross-triple libdirs, secondary-bin wrapper staging, `$ORIGIN` rpaths, SPA/PipeWire/JACK/Lua wrappers, and a hard `/nix/store` leak gate. Verified on real `riscv64` DeMoD closures (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod-mixer`).
+- **Boot-time USB audio auto-routing (`docs/AUDIO.md`, `/etc/rc.d/rc.audio`, `/etc/monarchy/audio.conf`, `monarchy-audiocheck`):** automatic USB audio discovery at boot and hotplug (`mdev`/`udev`), non-root `jackd` on housekeeping CPUs `0-1`, `demod-rt` on isolated core 2, and non-destructive `demod-autolink` port wiring.
 - **DeMoD audio suite (`docs/DEMOD.md`, `slackbuilds/demod-*`, `slackbuilds/dsp-ctl/`):** SlackBuilds, `/etc/monarchy/demod.conf`, `/etc/rc.d/rc.demod`, `/etc/security/limits.d/99-monarchy-audio.conf`, core-pinned `demod-rt-pinned` (`taskset` + `chrt -f`), `demod-user-start`, and optional `demod-autolink`.
 
 ## Verifying releases

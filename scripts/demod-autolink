@@ -1,44 +1,178 @@
-#!/usr/bin/env bash
-# scripts/demod-autolink -- optional PipeWire autolink for local demod-rt.
-# Links demod-rt:out_L/R to the default PipeWire sink ONLY when demod-rt:out_L
-# has no outgoing link; never overrides manual routing.
-set -euo pipefail
+#!/bin/sh
+# scripts/demod-autolink -- automatic JACK / PipeWire port wiring for demod-rt.
+#
+# JACK backend:
+#   Connects system:capture_1/2 -> demod-rt:in_L/R (when capture ports exist)
+#   and demod-rt:out_L/R -> system:playback_1/2 (when playback ports exist).
+# PipeWire backend:
+#   Links demod-rt:out_L/R to the default PipeWire sink.
+#
+# In both backends, ONLY ports with zero existing connections are wired;
+# manual routing is never overridden.
+# SPDX-License-Identifier: BSD-2-Clause
+set -eu
 
-if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-  echo "Usage: demod-autolink [--once]"
-  exit 0
-fi
+BACKEND="auto"
+ONCE="no"
 
-for cmd in pw-link wpctl; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "demod-autolink: missing required PipeWire tool: ${cmd}" >&2
-    exit 1
-  fi
+usage() {
+  echo "Usage: demod-autolink [--once] [--backend auto|jack|pipewire]"
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --once) ONCE="yes"; shift ;;
+    --backend)
+      [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+      BACKEND="$2"
+      shift 2
+      ;;
+    --backend=*)
+      BACKEND="${1#*=}"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "demod-autolink: unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
 done
 
-default_sink() {
+case "$BACKEND" in
+  auto|jack|pipewire) ;;
+  *)
+    echo "demod-autolink: invalid backend: $BACKEND (expected auto|jack|pipewire)" >&2
+    exit 2
+    ;;
+esac
+
+# --- JACK backend -----------------------------------------------------------
+
+jack_has_port() {
+  _ports="$1"
+  _target="$2"
+  printf '%s\n' "$_ports" | grep -qx "$_target"
+}
+
+# Returns 0 if _port already has at least one connection in jack_lsp -c output.
+# jack_lsp -c prints each port at column 0 and its connections indented with spaces.
+jack_port_connected() {
+  _conn_dump="$1"
+  _port="$2"
+  printf '%s\n' "$_conn_dump" | awk -v p="$_port" '
+    $0 == p { in_p = 1; next }
+    in_p && /^[ \t]/ { found = 1; exit 0 }
+    in_p { in_p = 0 }
+    END { exit (found ? 0 : 1) }
+  '
+}
+
+sync_jack() {
+  _ports="$(jack_lsp 2>/dev/null || true)"
+  [ -n "$_ports" ] || return 0
+  _conns="$(jack_lsp -c 2>/dev/null || true)"
+
+  # Capture -> demod-rt inputs (only when both ports exist and demod-rt input is unconnected)
+  if jack_has_port "$_ports" "demod-rt:in_L" && jack_has_port "$_ports" "system:capture_1"; then
+    if ! jack_port_connected "$_conns" "demod-rt:in_L"; then
+      jack_connect "system:capture_1" "demod-rt:in_L" >/dev/null 2>&1 || true
+    fi
+  fi
+  if jack_has_port "$_ports" "demod-rt:in_R" && jack_has_port "$_ports" "system:capture_2"; then
+    if ! jack_port_connected "$_conns" "demod-rt:in_R"; then
+      jack_connect "system:capture_2" "demod-rt:in_R" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  # demod-rt outputs -> Playback (only when both ports exist and demod-rt output is unconnected)
+  if jack_has_port "$_ports" "demod-rt:out_L" && jack_has_port "$_ports" "system:playback_1"; then
+    if ! jack_port_connected "$_conns" "demod-rt:out_L"; then
+      jack_connect "demod-rt:out_L" "system:playback_1" >/dev/null 2>&1 || true
+    fi
+  fi
+  if jack_has_port "$_ports" "demod-rt:out_R" && jack_has_port "$_ports" "system:playback_2"; then
+    if ! jack_port_connected "$_conns" "demod-rt:out_R"; then
+      jack_connect "demod-rt:out_R" "system:playback_2" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+# --- PipeWire backend -------------------------------------------------------
+
+pw_default_sink() {
   wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node\.name = "\([^"]*\)".*/\1/p' | head -n 1
 }
 
-already_linked() {
+pw_already_linked() {
   pw-link -l 2>/dev/null | grep -A1 '^demod-rt:out_L$' | grep -q '|->'
 }
 
-sync_links() {
+sync_pipewire() {
   pw-link -o 2>/dev/null | grep -qx 'demod-rt:out_L' || return 0
-  already_linked && return 0
-  local sink
-  sink="$(default_sink)"
-  [ -n "$sink" ] || return 0
-  pw-link "demod-rt:out_L" "${sink}:playback_FL" 2>/dev/null || return 0
-  pw-link "demod-rt:out_R" "${sink}:playback_FR" 2>/dev/null || true
-  echo "demod-autolink: demod-rt -> ${sink}"
+  pw_already_linked && return 0
+  _sink="$(pw_default_sink)"
+  [ -n "$_sink" ] || return 0
+  pw-link "demod-rt:out_L" "${_sink}:playback_FL" 2>/dev/null || return 0
+  pw-link "demod-rt:out_R" "${_sink}:playback_FR" 2>/dev/null || true
+  echo "demod-autolink: linked demod-rt -> ${_sink}"
 }
 
-sync_links
-if [ "${1:-}" = "--once" ]; then
+detect_backend() {
+  if [ "$BACKEND" != "auto" ]; then
+    printf '%s\n' "$BACKEND"
+    return 0
+  fi
+  if command -v jack_lsp >/dev/null 2>&1 && command -v jack_connect >/dev/null 2>&1; then
+    if jack_lsp >/dev/null 2>&1; then
+      printf 'jack\n'
+      return 0
+    fi
+  fi
+  if command -v pw-link >/dev/null 2>&1 && command -v wpctl >/dev/null 2>&1; then
+    printf 'pipewire\n'
+    return 0
+  fi
+  if command -v jack_lsp >/dev/null 2>&1 && command -v jack_connect >/dev/null 2>&1; then
+    printf 'jack\n'
+    return 0
+  fi
+  return 1
+}
+
+ACTIVE_BACKEND="$(detect_backend || true)"
+if [ -z "$ACTIVE_BACKEND" ]; then
+  echo "demod-autolink: no JACK (jack_lsp/jack_connect) or PipeWire (pw-link/wpctl) tools found" >&2
+  exit 1
+fi
+
+case "$ACTIVE_BACKEND" in
+  jack)
+    if ! command -v jack_lsp >/dev/null 2>&1 || ! command -v jack_connect >/dev/null 2>&1; then
+      echo "demod-autolink: missing required JACK tools (jack_lsp, jack_connect)" >&2
+      exit 1
+    fi
+    sync_once() { sync_jack; }
+    ;;
+  pipewire)
+    if ! command -v pw-link >/dev/null 2>&1 || ! command -v wpctl >/dev/null 2>&1; then
+      echo "demod-autolink: missing required PipeWire tools (pw-link, wpctl)" >&2
+      exit 1
+    fi
+    sync_once() { sync_pipewire; }
+    ;;
+esac
+
+if [ "$ONCE" = "yes" ]; then
+  sync_once
   exit 0
 fi
-pw-link -m -o 2>/dev/null | while IFS= read -r _; do
-  sync_links
+
+while true; do
+  sync_once || true
+  sleep 2
 done

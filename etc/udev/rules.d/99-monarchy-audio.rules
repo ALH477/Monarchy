@@ -1,0 +1,5 @@
+# /etc/udev/rules.d/99-monarchy-audio.rules -- USB audio hotplug for Slackware udev
+# SPDX-License-Identifier: BSD-2-Clause
+
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC[0-9]*", ATTRS{bInterfaceClass}=="01", RUN+="/etc/rc.d/rc.audio hotplug add"
+ACTION=="remove", SUBSYSTEM=="sound", KERNEL=="controlC[0-9]*", ENV{ID_BUS}=="usb", RUN+="/etc/rc.d/rc.audio hotplug remove"

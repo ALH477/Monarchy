@@ -32,7 +32,7 @@ DVD packages + `huge.s` kernel).
    protections, reverse-path filtering, and blocking security-weakening boot
    parameters such as `mitigations=off`, `nokaslr`, or `init=/bin/sh`.
 5. **Real-time & system availability** (`/etc/monarchy/rtaudio.conf`,
-   `/etc/monarchy/demod.conf`, `/etc/security/limits.d/99-monarchy-rt.conf`,
+   `/etc/monarchy/audio.conf`, `/etc/monarchy/demod.conf`, `/etc/security/limits.d/99-monarchy-rt.conf`,
    `/etc/monarchy/monarchy.conf`):
    blocking `sched_rt_runtime_us=-1` (which lets a runaway RT thread wedge the
    machine), blocking out-of-range RT priorities or non-existent CPU cores
@@ -86,21 +86,21 @@ Every judge is written in pure Exsecutor (`*.exsc`, zero external libraries,
 no heap allocator, no regex engine, no shell invocation):
 
 - **Small, readable source:** 372 to 1,677 lines of Exsecutor per judge
-  (8,804 lines total across all 11 judges, plus a single 154-line C11 I/O host
+  (9,311 lines total across all 12 judges, plus a single 154-line C11 I/O host
   `tools/monarchy-judges/src/hospes_judge.c` used when cross-compiling to
   `riscv64` or building via C11).
 - **Three-syscall surface:** On x86-64, the freestanding `fasmg` builds have
   **no `PT_INTERP`**, **no dynamic section**, and **no libc**; static linear-sweep
-  disassembly (`tools/syscall-audit.sh`) verifies that every one of the 11
+  disassembly (`tools/syscall-audit.sh`) verifies that every one of the 12
   binaries contains only three Linux syscalls: `read (0)`, `write (1)`, and
   `exit_group (231)`. They cannot open files, spawn processes, allocate
   sockets, or touch the network — they read `stdin`, write diagnostics to
   `stderr`, and exit `0` (accept) or `1` (reject).
-- **Cross-architecture parity:** All 120 accept/reject corpus cases (including
-  oversized-input rejection and all 11 shipped repository configs) are tested
+- **Cross-architecture parity:** All 135 accept/reject corpus cases (including
+  oversized-input rejection and all 12 shipped repository configs) are tested
   for identical exit code and stderr output across three builds: C11 x86-64,
-  freestanding `fasmg` x86-64 (`ref_parity=120`), and static `riscv64` under
-  `qemu-riscv64` (`rv64_parity=120`).
+  freestanding `fasmg` x86-64 (`ref_parity=135`), and static `riscv64` under
+  `qemu-riscv64` (`rv64_parity=135`).
 - **Generated rejection catalog:** `docs/JUDGES.md` is generated directly from
   `tests/judges/` so documented rejections cannot drift from tested behavior.
 
@@ -132,7 +132,7 @@ All runtime appliers share `scripts/monarchy-judge-lib.sh` (installed to
       - `rc.firewall` keeps any already-loaded `inet monarchy` table, or
         loads its built-in default-deny inbound/forward ruleset.
       - `rc.sshd-monarchy` / `rc.sshd` refuses to start `sshd`.
-      - `rc.sysctl-monarchy`, `rc.rtaudio`, `rc.demod`, and
+      - `rc.sysctl-monarchy`, `rc.rtaudio`, `rc.audio`, `rc.demod`, and
         `demod-user-start` refuse to apply and exit non-zero.
       - `rc.inet1` falls back to safe built-in defaults (no USB gadget,
         standard wired DHCP patterns).
@@ -179,7 +179,7 @@ All runtime appliers share `scripts/monarchy-judge-lib.sh` (installed to
    committed `gen/*.gen.c` + `hospes_judge.c`, which link static `libc`
    startup code in addition to `read`/`write`/`exit_group`. Their validation
    logic is bit-for-bit emitted from the same `.exsc` source and verified by
-   120/120 parity tests.
+   135/135 parity tests.
 
 ---
 
@@ -198,9 +198,11 @@ All runtime appliers share `scripts/monarchy-judge-lib.sh` (installed to
 | `/etc/monarchy/rtaudio.conf` | `monarchy-rtaudiocheck` | 1,056 | `etc/rc.d/rc.rtaudio` | Falls back to LKG -> default; if none valid, refuses tuning (exit 1) | `run-corpus.sh`, `test-appliers.sh`, `riscv64-claim.sh`, `slackware64-claim.sh` |
 | `/etc/security/limits.d/99-monarchy-rt.conf` | `monarchy-limitscheck` | 372 | `monarchy-postinstall.sh`, `monarchy-harden.sh` | Refuses install/apply (exit 1) | `run-corpus.sh` (limits) |
 | `/etc/monarchy/board.conf` (`boards/*/board.conf`) | `monarchy-boardcheck` | 505 | `etc/rc.d/rc.inet1`, `etc/rc.d/rc.banner`, `image/monarchy-sd-image.sh` | Falls back to LKG -> default -> safe built-in defaults | `run-corpus.sh`, `test-appliers.sh` |
+| `/etc/monarchy/audio.conf` | `monarchy-audiocheck` | 507 | `etc/rc.d/rc.audio` | Falls back to LKG -> default; cross-file checks `AUDIO_JACK_PRIO < DEMOD_RT_PRIO` & CPU disjointness; refuses if none valid (exit 1) | `run-corpus.sh`, `audio-routing-test.sh`, `riscv64-audio.sh` |
 
 ## Evidence
 
 - Generated rejection catalog: [`docs/JUDGES.md`](JUDGES.md)
 - RISC-V 64-bit `PREEMPT_RT` boot proof log: [`tests/boot/evidence/riscv64-claim.log`](../tests/boot/evidence/riscv64-claim.log)
+- RISC-V 64-bit USB audio auto-routing boot proof log: [`tests/boot/evidence/riscv64-audio.log`](../tests/boot/evidence/riscv64-audio.log)
 - Real Slackware64 15.0 boot proof log: [`tests/boot/evidence/slackware64-15.0-claim.log`](../tests/boot/evidence/slackware64-15.0-claim.log)

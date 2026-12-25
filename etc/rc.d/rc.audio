@@ -1,0 +1,673 @@
+#!/bin/sh
+# /etc/rc.d/rc.audio -- MonarchyOS boot-time USB audio discovery, JACK startup,
+# and automatic DeMoD engine routing (Slackware BSD-style, BusyBox POSIX sh).
+#
+# Reads /etc/monarchy/audio.conf (validated fail-closed by monarchy-audiocheck).
+# Boot order in rc.M: rc.rtaudio -> rc.audio -> rc.demod -> rc.banner
+# Hotplug: invoked by BusyBox mdev (/etc/mdev.conf) or udev (99-monarchy-audio.rules)
+# as: /etc/rc.d/rc.audio hotplug [add|remove]
+#
+# Environment overrides for unit tests:
+#   MONARCHY_AUDIO_CONF    path to audio.conf (default: /etc/monarchy/audio.conf)
+#   MONARCHY_DEMOD_CONF    path to demod.conf (default: /etc/monarchy/demod.conf)
+#   MONARCHY_RTAUDIO_CONF  path to rtaudio.conf (default: /etc/monarchy/rtaudio.conf)
+#   MONARCHY_PROC_ROOT     procfs root (default: /proc)
+#   MONARCHY_SYSFS_ROOT    sysfs root (default: /sys)
+#   MONARCHY_RUN_DIR       runtime dir for pid/card/status (default: /run)
+#   MONARCHY_AUDIO_NO_SU   if "1", run commands directly instead of su (tests)
+#
+# SPDX-License-Identifier: BSD-2-Clause
+set -eu
+
+CONF="${MONARCHY_AUDIO_CONF:-/etc/monarchy/audio.conf}"
+DEMOD_CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+RTAUDIO_CONF="${MONARCHY_RTAUDIO_CONF:-/etc/monarchy/rtaudio.conf}"
+PROC_ROOT="${MONARCHY_PROC_ROOT:-/proc}"
+SYSFS_ROOT="${MONARCHY_SYSFS_ROOT:-/sys}"
+RUN_DIR="${MONARCHY_RUN_DIR:-/run}"
+NO_SU="${MONARCHY_AUDIO_NO_SU:-0}"
+
+PIDFILE="${RUN_DIR}/monarchy-audio.pid"
+DEMOD_PIDFILE="${RUN_DIR}/monarchy-demod-rt.pid"
+CARDFILE="${RUN_DIR}/monarchy-audio.card"
+STATUSFILE="${RUN_DIR}/monarchy-audio.status"
+LOCKDIR="${RUN_DIR}/monarchy-audio.lock"
+JACK_LOG="${RUN_DIR}/monarchy-jackd.log"
+DEMOD_LOG="${RUN_DIR}/monarchy-demod-rt.log"
+
+# Shipped defaults (overridden by judged audio.conf)
+AUDIO_AUTO="yes"
+AUDIO_DEVICE_MATCH=""
+AUDIO_RATE="48000"
+AUDIO_PERIOD="64"
+AUDIO_NPERIODS="2"
+AUDIO_JACK_PRIO="70"
+AUDIO_JACK_CPUS="0-1"
+AUDIO_USER=""
+AUDIO_AUTOCONNECT="yes"
+AUDIO_WAIT_SECS="5"
+
+# Locate mandatory fail-closed judge library
+_JLIB="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+if [ ! -r "$_JLIB" ]; then
+  _SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+  if [ -r "${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh" ]; then
+    _JLIB="${_SELF_DIR}/../../scripts/monarchy-judge-lib.sh"
+  elif [ -r "${_SELF_DIR}/monarchy-judge-lib.sh" ]; then
+    _JLIB="${_SELF_DIR}/monarchy-judge-lib.sh"
+  fi
+fi
+if [ -r "$_JLIB" ]; then
+  # shellcheck disable=SC1090
+  . "$_JLIB"
+else
+  echo "$0: REFUSED: mandatory judge library missing (${_JLIB})" >&2
+  exit 1
+fi
+
+log() {
+  printf 'rc.audio: %s\n' "$*"
+}
+
+# --- Config validation (fail-closed) ----------------------------------------
+
+expand_cpuset() {
+  _list="$1"
+  _old_ifs="$IFS"
+  IFS=","
+  # shellcheck disable=SC2086
+  set -- $_list
+  IFS="$_old_ifs"
+  for _part in "$@"; do
+    case "$_part" in
+      *-*)
+        _lo="${_part%-*}"
+        _hi="${_part#*-}"
+        _c="$_lo"
+        while [ "$_c" -le "$_hi" ]; do
+          printf '%s ' "$_c"
+          _c=$((_c + 1))
+        done
+        ;;
+      *)
+        printf '%s ' "$_part"
+        ;;
+    esac
+  done
+}
+
+cpusets_overlap() {
+  _a="$(expand_cpuset "$1")"
+  _b="$(expand_cpuset "$2")"
+  for _ca in $_a; do
+    for _cb in $_b; do
+      if [ "$_ca" = "$_cb" ]; then
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+load_and_verify_config() {
+  if [ -r "$CONF" ]; then
+    if monarchy_judge_select rc.audio monarchy-audiocheck audio.conf "$CONF"; then
+      # shellcheck disable=SC1090
+      . "$MONARCHY_JUDGED_CONF"
+      if [ "$MONARCHY_JUDGED_SOURCE" = "live" ]; then
+        monarchy_judge_save_lkg audio.conf "$CONF"
+      fi
+    else
+      monarchy_judge_log rc.audio "REFUSED: will not apply unjudged/invalid $CONF"
+      return 1
+    fi
+  else
+    if monarchy_judge_select rc.audio monarchy-audiocheck audio.conf "$CONF"; then
+      # shellcheck disable=SC1090
+      . "$MONARCHY_JUDGED_CONF"
+    else
+      monarchy_judge_log rc.audio "REFUSED: no valid audio.conf (live, LKG, or default)"
+      return 1
+    fi
+  fi
+
+  # Cross-file priority-band consistency check: AUDIO_JACK_PRIO < DEMOD_RT_PRIO
+  _demod_prio="80"
+  if [ -r "$DEMOD_CONF" ]; then
+    _dp="$(grep -E '^DEMOD_RT_PRIO=' "$DEMOD_CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+    case "$_dp" in
+      ''|*[!0-9]*) ;;
+      *) _demod_prio="$_dp" ;;
+    esac
+  fi
+  if [ "$AUDIO_JACK_PRIO" -ge "$_demod_prio" ]; then
+    monarchy_judge_log rc.audio "REFUSED: AUDIO_JACK_PRIO (${AUDIO_JACK_PRIO}) must be strictly below DEMOD_RT_PRIO (${_demod_prio})"
+    return 1
+  fi
+
+  # Cross-file CPU disjointness check against RTAUDIO_ISOL_CPUS
+  _isol_cpus="2-3"
+  if [ -r "$RTAUDIO_CONF" ]; then
+    _ic="$(grep -E '^RTAUDIO_ISOL_CPUS=' "$RTAUDIO_CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+    [ -n "$_ic" ] && _isol_cpus="$_ic"
+  fi
+  if cpusets_overlap "$AUDIO_JACK_CPUS" "$_isol_cpus"; then
+    monarchy_judge_log rc.audio "REFUSED: AUDIO_JACK_CPUS (${AUDIO_JACK_CPUS}) overlaps RTAUDIO_ISOL_CPUS (${_isol_cpus})"
+    return 1
+  fi
+
+  return 0
+}
+
+# --- Audio user resolution --------------------------------------------------
+
+resolve_audio_user() {
+  _u="$AUDIO_USER"
+  if [ -z "$_u" ] && [ -r "$DEMOD_CONF" ]; then
+    _u="$(grep -E '^DEMOD_USER=' "$DEMOD_CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
+  fi
+  if [ -z "$_u" ] && [ -r /etc/monarchy/ssh-firstboot-user ]; then
+    _u="$(cat /etc/monarchy/ssh-firstboot-user 2>/dev/null || true)"
+  fi
+  if [ -z "$_u" ] && [ "$NO_SU" != "1" ]; then
+    if grep -q '^monarch:' /etc/passwd 2>/dev/null; then
+      _u="monarch"
+    fi
+  fi
+  if [ "$NO_SU" = "1" ] && [ -z "$_u" ]; then
+    _u="$(id -un 2>/dev/null || echo monarch)"
+  fi
+  if [ -z "$_u" ] || [ "$_u" = "root" ]; then
+    return 1
+  fi
+  printf '%s\n' "$_u"
+}
+
+run_as_audio_user() {
+  _user="$1"
+  _cmd="$2"
+  _env="JACK_NO_AUDIO_RESERVATION=1 JACK_PROMISCUOUS_SERVER=audio PATH=${PATH}"
+  if [ "$NO_SU" = "1" ]; then
+    sh -c "${_env} ${_cmd}"
+  else
+    su -s /bin/sh "$_user" -c "${_env} ${_cmd}"
+  fi
+}
+
+# --- USB audio card discovery & capability parsing --------------------------
+
+is_usb_card() {
+  _cnum="$1"
+  _cdir="${PROC_ROOT}/asound/card${_cnum}"
+  [ -d "$_cdir" ] || return 1
+  if [ -f "${_cdir}/usbid" ] || [ -f "${_cdir}/stream0" ]; then
+    return 0
+  fi
+  if [ -r "${PROC_ROOT}/asound/cards" ]; then
+    if grep -E "^[[:space:]]*${_cnum}[[:space:]]+\[" "${PROC_ROOT}/asound/cards" 2>/dev/null | grep -qi 'USB-Audio'; then
+      return 0
+    fi
+  fi
+  if [ -L "${SYSFS_ROOT}/class/sound/card${_cnum}/device" ]; then
+    if readlink -f "${SYSFS_ROOT}/class/sound/card${_cnum}/device" 2>/dev/null | grep -qi '/usb'; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+card_id() {
+  _cnum="$1"
+  if [ -r "${PROC_ROOT}/asound/card${_cnum}/id" ]; then
+    tr -d '\r\n' < "${PROC_ROOT}/asound/card${_cnum}/id"
+    return 0
+  fi
+  printf 'card%s' "$_cnum"
+}
+
+card_display_name() {
+  _cnum="$1"
+  _s0="${PROC_ROOT}/asound/card${_cnum}/stream0"
+  if [ -r "$_s0" ]; then
+    _line1="$(head -n 1 "$_s0" 2>/dev/null | sed 's/ at usb-.*//' | sed 's/[[:space:]]*$//')"
+    if [ -n "$_line1" ]; then
+      printf '%s' "$_line1"
+      return 0
+    fi
+  fi
+  card_id "$_cnum"
+}
+
+find_usb_card() {
+  _cards_dir="${PROC_ROOT}/asound"
+  [ -d "$_cards_dir" ] || return 1
+
+  _n=0
+  while [ "$_n" -le 15 ]; do
+    if is_usb_card "$_n"; then
+      if [ -z "$AUDIO_DEVICE_MATCH" ]; then
+        printf '%s\n' "$_n"
+        return 0
+      fi
+      case "$AUDIO_DEVICE_MATCH" in
+        "usbid "*)
+          _want_id="$(printf '%s' "${AUDIO_DEVICE_MATCH#usbid }" | tr '[:upper:]' '[:lower:]')"
+          if [ -r "${_cards_dir}/card${_n}/usbid" ]; then
+            _have_id="$(tr -d ' \t\r\n' < "${_cards_dir}/card${_n}/usbid" | tr '[:upper:]' '[:lower:]')"
+            if [ "$_have_id" = "$_want_id" ]; then
+              printf '%s\n' "$_n"
+              return 0
+            fi
+          fi
+          ;;
+        *)
+          _cid="$(card_id "$_n")"
+          if [ "$_cid" = "$AUDIO_DEVICE_MATCH" ]; then
+            printf '%s\n' "$_n"
+            return 0
+          fi
+          ;;
+      esac
+    fi
+    _n=$((_n + 1))
+  done
+  return 1
+}
+
+select_card_rate() {
+  _cnum="$1"
+  _want="$2"
+  _s0="${PROC_ROOT}/asound/card${_cnum}/stream0"
+  if [ ! -r "$_s0" ]; then
+    printf '%s\n' "$_want"
+    return 0
+  fi
+
+  _rate_lines="$(grep -E '^[[:space:]]*Rates:' "$_s0" 2>/dev/null || true)"
+  if [ -z "$_rate_lines" ]; then
+    printf '%s\n' "$_want"
+    return 0
+  fi
+
+  _cont_ok="$(printf '%s\n' "$_rate_lines" | awk -v w="$_want" '
+    /continuous/ {
+      if (match($0, /[0-9]+[[:space:]]*-[[:space:]]*[0-9]+/)) {
+        s = substr($0, RSTART, RLENGTH)
+        gsub(/[[:space:]]/, "", s)
+        split(s, a, "-")
+        if (w + 0 >= a[1] + 0 && w + 0 <= a[2] + 0) { print "yes"; exit }
+      }
+    }
+  ')"
+  if [ "$_cont_ok" = "yes" ]; then
+    printf '%s\n' "$_want"
+    return 0
+  fi
+
+  _discrete="$(printf '%s\n' "$_rate_lines" | sed 's/.*Rates://; s/([^)]*)//g; s/,/ /g' | tr -s ' \t' '\n' | grep -E '^[0-9]+$' | sort -nu || true)"
+  if [ -z "$_discrete" ]; then
+    printf '%s\n' "$_want"
+    return 0
+  fi
+
+  if printf '%s\n' "$_discrete" | grep -qx "$_want"; then
+    printf '%s\n' "$_want"
+    return 0
+  fi
+
+  for _cand in 48000 44100 96000 88200 192000 176400; do
+    if printf '%s\n' "$_discrete" | grep -qx "$_cand"; then
+      printf '%s\n' "$_cand"
+      return 1
+    fi
+  done
+
+  printf '%s\n' "$_discrete" | head -n 1
+  return 1
+}
+
+detect_card_mode() {
+  _cnum="$1"
+  _s0="${PROC_ROOT}/asound/card${_cnum}/stream0"
+  if [ ! -r "$_s0" ]; then
+    printf 'duplex\n'
+    return 0
+  fi
+  _has_pb="no"
+  _has_cap="no"
+  grep -q '^Playback:' "$_s0" 2>/dev/null && _has_pb="yes"
+  grep -q '^Capture:' "$_s0" 2>/dev/null && _has_cap="yes"
+  if [ "$_has_pb" = "yes" ] && [ "$_has_cap" = "yes" ]; then
+    printf 'duplex\n'
+  elif [ "$_has_pb" = "yes" ]; then
+    printf 'playback\n'
+  elif [ "$_has_cap" = "yes" ]; then
+    printf 'capture\n'
+  else
+    printf 'duplex\n'
+  fi
+}
+
+format_latency_ms() {
+  _rate="$1"
+  _period="$2"
+  _nperiods="$3"
+  _ms_x100=$(( (_period * _nperiods * 100000 + _rate / 2) / _rate ))
+  printf '%d.%02d' $((_ms_x100 / 100)) $((_ms_x100 % 100))
+}
+
+# --- Process & locking helpers ----------------------------------------------
+
+pid_alive() {
+  _pf="$1"
+  [ -r "$_pf" ] || return 1
+  _p="$(cat "$_pf" 2>/dev/null || true)"
+  [ -n "$_p" ] || return 1
+  kill -0 "$_p" 2>/dev/null
+}
+
+acquire_lock() {
+  mkdir -p "$RUN_DIR" 2>/dev/null || true
+  _tries=0
+  while ! mkdir "$LOCKDIR" 2>/dev/null; do
+    if [ -r "${LOCKDIR}/pid" ]; then
+      _lp="$(cat "${LOCKDIR}/pid" 2>/dev/null || true)"
+      if [ -n "$_lp" ] && ! kill -0 "$_lp" 2>/dev/null; then
+        rm -rf "$LOCKDIR"
+        continue
+      fi
+    fi
+    _tries=$((_tries + 1))
+    if [ "$_tries" -ge 20 ]; then
+      return 1
+    fi
+    sleep 1
+  done
+  printf '%s\n' "$$" > "${LOCKDIR}/pid"
+}
+
+release_lock() {
+  rm -rf "$LOCKDIR" 2>/dev/null || true
+}
+
+# --- Core start / stop / status / hotplug -----------------------------------
+
+stop_audio_unlocked() {
+  _stopped="no"
+  if pid_alive "$DEMOD_PIDFILE"; then
+    _dpid="$(cat "$DEMOD_PIDFILE")"
+    kill "$_dpid" 2>/dev/null || true
+    _stopped="yes"
+  fi
+  rm -f "$DEMOD_PIDFILE"
+
+  if pid_alive "$PIDFILE"; then
+    _jpid="$(cat "$PIDFILE")"
+    kill "$_jpid" 2>/dev/null || true
+    _w=0
+    while kill -0 "$_jpid" 2>/dev/null && [ "$_w" -lt 5 ]; do
+      sleep 1
+      _w=$((_w + 1))
+    done
+    if kill -0 "$_jpid" 2>/dev/null; then
+      kill -9 "$_jpid" 2>/dev/null || true
+      sleep 1
+    fi
+    _stopped="yes"
+  fi
+  rm -f "$PIDFILE" "$CARDFILE" "$STATUSFILE"
+  if [ "$_stopped" = "yes" ]; then
+    log "stopped jackd and demod-rt"
+  fi
+}
+
+count_demod_links() {
+  _user="$1"
+  _conns="$(run_as_audio_user "$_user" "jack_lsp -c" 2>/dev/null || true)"
+  _in_cnt=0
+  _out_cnt=0
+  for _p in demod-rt:in_L demod-rt:in_R; do
+    if printf '%s\n' "$_conns" | awk -v p="$_p" '
+      $0 == p { in_p = 1; next }
+      in_p && /^[ \t]/ { found = 1; exit 0 }
+      in_p { in_p = 0 }
+      END { exit (found ? 0 : 1) }
+    '; then
+      _in_cnt=$((_in_cnt + 1))
+    fi
+  done
+  for _p in demod-rt:out_L demod-rt:out_R; do
+    if printf '%s\n' "$_conns" | awk -v p="$_p" '
+      $0 == p { in_p = 1; next }
+      in_p && /^[ \t]/ { found = 1; exit 0 }
+      in_p { in_p = 0 }
+      END { exit (found ? 0 : 1) }
+    '; then
+      _out_cnt=$((_out_cnt + 1))
+    fi
+  done
+  printf '%s %s\n' "$_in_cnt" "$_out_cnt"
+}
+
+start_audio_unlocked() {
+  _wait_override="${1:-}"
+  if [ "$AUDIO_AUTO" != "yes" ]; then
+    log "AUDIO_AUTO=no; skipping automatic USB audio startup"
+    return 0
+  fi
+
+  if ! find_usb_card >/dev/null 2>&1; then
+    if command -v modprobe >/dev/null 2>&1; then
+      modprobe snd-usb-audio 2>/dev/null || true
+    fi
+  fi
+
+  _max_wait="$AUDIO_WAIT_SECS"
+  [ -n "$_wait_override" ] && _max_wait="$_wait_override"
+  _waited=0
+  _card=""
+  while true; do
+    _card="$(find_usb_card || true)"
+    [ -n "$_card" ] && break
+    if [ "$_waited" -ge "$_max_wait" ]; then
+      break
+    fi
+    sleep 1
+    _waited=$((_waited + 1))
+  done
+
+  if [ -z "$_card" ]; then
+    rm -f "$STATUSFILE"
+    log "no USB audio device found; skipping jackd"
+    return 0
+  fi
+
+  if pid_alive "$PIDFILE" && [ -r "$CARDFILE" ] && [ "$(cat "$CARDFILE")" = "$_card" ]; then
+    _auser="$(resolve_audio_user || true)"
+    if [ "$AUDIO_AUTOCONNECT" = "yes" ] && [ -n "$_auser" ] && command -v demod-autolink >/dev/null 2>&1; then
+      run_as_audio_user "$_auser" "demod-autolink --backend jack --once" || true
+    fi
+    return 0
+  fi
+
+  if pid_alive "$PIDFILE"; then
+    stop_audio_unlocked
+  fi
+
+  if ! command -v jackd >/dev/null 2>&1; then
+    log "jackd not found in PATH; cannot start JACK on hw:${_card}"
+    return 1
+  fi
+
+  _auser="$(resolve_audio_user || true)"
+  if [ -z "$_auser" ]; then
+    log "REFUSED: no non-root audio user available (set AUDIO_USER in audio.conf)"
+    return 1
+  fi
+
+  if [ "$NO_SU" != "1" ] && [ -d /dev/snd ]; then
+    chgrp -R audio /dev/snd 2>/dev/null || true
+    chmod -R g+rw /dev/snd 2>/dev/null || true
+  fi
+
+  _cname="$(card_display_name "$_card")"
+  _eff_rate=""
+  if _eff_rate="$(select_card_rate "$_card" "$AUDIO_RATE")"; then
+    :
+  else
+    log "rate ${AUDIO_RATE} Hz unsupported by '${_cname}' (hw:${_card}); falling back to ${_eff_rate} Hz"
+  fi
+  _mode="$(detect_card_mode "$_card")"
+
+  case "$_mode" in
+    playback) _alsa_dev="-P hw:${_card}" ;;
+    capture)  _alsa_dev="-C hw:${_card}" ;;
+    *)        _alsa_dev="-d hw:${_card}" ;;
+  esac
+
+  mkdir -p "$RUN_DIR" 2>/dev/null || true
+  _jack_cmd="jackd -R -P${AUDIO_JACK_PRIO} -d alsa ${_alsa_dev} -r ${_eff_rate} -p ${AUDIO_PERIOD} -n ${AUDIO_NPERIODS}"
+  if command -v taskset >/dev/null 2>&1 && taskset -c "$AUDIO_JACK_CPUS" true 2>/dev/null; then
+    _jack_cmd="taskset -c ${AUDIO_JACK_CPUS} ${_jack_cmd}"
+  fi
+
+  if [ "$NO_SU" != "1" ]; then
+    : > "$JACK_LOG"
+    : > "$PIDFILE"
+    chown "$_auser" "$JACK_LOG" "$PIDFILE" 2>/dev/null || true
+  fi
+  run_as_audio_user "$_auser" "${_jack_cmd} >'${JACK_LOG}' 2>&1 & echo \$! >'${PIDFILE}'"
+  printf '%s\n' "$_card" > "$CARDFILE"
+
+  if command -v jack_wait >/dev/null 2>&1; then
+    if ! run_as_audio_user "$_auser" "jack_wait -w -t 10" >/dev/null 2>&1; then
+      log "jackd failed to become ready on hw:${_card} (see ${JACK_LOG})"
+      stop_audio_unlocked
+      return 1
+    fi
+  else
+    sleep 1
+  fi
+
+  _demod_running="no"
+  if pid_alive "$DEMOD_PIDFILE"; then
+    _demod_running="yes"
+  elif pidof demod-rt >/dev/null 2>&1; then
+    _demod_running="yes"
+  fi
+
+  if [ "$_demod_running" = "no" ] && command -v demod-rt-pinned >/dev/null 2>&1; then
+    if [ ! -e /dev/shm/demod-params ] && command -v demod-ipc-init >/dev/null 2>&1; then
+      run_as_audio_user "$_auser" "demod-ipc-init" >/dev/null 2>&1 || true
+    fi
+    if [ "$NO_SU" != "1" ]; then
+      : > "$DEMOD_LOG"
+      : > "$DEMOD_PIDFILE"
+      chown "$_auser" "$DEMOD_LOG" "$DEMOD_PIDFILE" 2>/dev/null || true
+    fi
+    run_as_audio_user "$_auser" "demod-rt-pinned >'${DEMOD_LOG}' 2>&1 & echo \$! >'${DEMOD_PIDFILE}'"
+    _pw=0
+    while [ "$_pw" -lt 6 ]; do
+      if run_as_audio_user "$_auser" "jack_lsp" 2>/dev/null | grep -qx 'demod-rt:out_L'; then
+        break
+      fi
+      sleep 1
+      _pw=$((_pw + 1))
+    done
+  fi
+
+  if [ "$AUDIO_AUTOCONNECT" = "yes" ] && command -v demod-autolink >/dev/null 2>&1; then
+    run_as_audio_user "$_auser" "demod-autolink --backend jack --once" || true
+  fi
+
+  _counts="$(count_demod_links "$_auser")"
+  _in_n="${_counts%% *}"
+  _out_n="${_counts##* }"
+  _lat="$(format_latency_ms "$_eff_rate" "$AUDIO_PERIOD" "$AUDIO_NPERIODS")"
+
+  _summary="USB audio '${_cname}' (hw:${_card}) ${_eff_rate} Hz / ${AUDIO_PERIOD}x${AUDIO_NPERIODS} = ${_lat} ms, jackd on CPUs ${AUDIO_JACK_CPUS} prio ${AUDIO_JACK_PRIO}, demod-rt wired ${_in_n} in / ${_out_n} out"
+  printf '%s\n' "$_summary" > "$STATUSFILE"
+  log "$_summary"
+}
+
+hotplug_audio() {
+  _ev="${1:-${ACTION:-}}"
+  load_and_verify_config || return 1
+  acquire_lock || { log "hotplug: busy, skipping"; return 0; }
+  trap 'release_lock' EXIT
+
+  if [ "$_ev" = "remove" ]; then
+    if [ -r "$CARDFILE" ]; then
+      _old_card="$(cat "$CARDFILE")"
+      if ! is_usb_card "$_old_card"; then
+        log "USB audio card hw:${_old_card} removed; stopping jackd"
+        stop_audio_unlocked
+        if find_usb_card >/dev/null 2>&1; then
+          start_audio_unlocked 0
+        fi
+      fi
+    fi
+  else
+    if [ -r "$CARDFILE" ]; then
+      _cur="$(cat "$CARDFILE")"
+      if ! is_usb_card "$_cur"; then
+        log "USB audio card hw:${_cur} removed; stopping jackd"
+        stop_audio_unlocked
+      fi
+    fi
+    start_audio_unlocked 0
+  fi
+
+  release_lock
+  trap - EXIT
+}
+
+status_audio() {
+  if pid_alive "$PIDFILE"; then
+    if [ -r "$STATUSFILE" ]; then
+      log "running (pid $(cat "$PIDFILE")): $(cat "$STATUSFILE")"
+    else
+      log "running (pid $(cat "$PIDFILE"))"
+    fi
+    return 0
+  fi
+  log "stopped"
+  return 1
+}
+
+case "${1:-}" in
+  start)
+    load_and_verify_config
+    acquire_lock || { log "lock busy"; exit 1; }
+    trap 'release_lock' EXIT
+    start_audio_unlocked
+    release_lock
+    trap - EXIT
+    ;;
+  stop)
+    acquire_lock || { log "lock busy"; exit 1; }
+    trap 'release_lock' EXIT
+    stop_audio_unlocked
+    release_lock
+    trap - EXIT
+    ;;
+  restart)
+    load_and_verify_config
+    acquire_lock || { log "lock busy"; exit 1; }
+    trap 'release_lock' EXIT
+    stop_audio_unlocked
+    start_audio_unlocked
+    release_lock
+    trap - EXIT
+    ;;
+  status)
+    status_audio
+    ;;
+  hotplug)
+    hotplug_audio "${2:-}"
+    ;;
+  *)
+    echo "Usage: /etc/rc.d/rc.audio {start|stop|restart|status|hotplug [add|remove]}" >&2
+    exit 2
+    ;;
+esac

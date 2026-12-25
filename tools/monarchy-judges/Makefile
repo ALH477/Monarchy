@@ -21,7 +21,8 @@ SYSCALL_AUDIT ?= $(EXSECUTOR_DIR)/tools/syscall-audit.sh
 CFLAGS        ?= -std=c11 -O2 -Wall -Wextra -ffp-contract=off -fno-fast-math
 RISCV_CFLAGS  ?= $(CFLAGS) -static
 
-JUDGES := 	monarchy-sshdcheck 	monarchy-sshd-firstboot-check 	monarchy-sysctlcheck 	monarchy-doascheck 	monarchy-cmdlinecheck 	monarchy-demodcheck 	monarchy-rtaudiocheck 	monarchy-limitscheck 	monarchy-boardcheck
+JUDGES := 	monarchy-sshdcheck 	monarchy-sshd-firstboot-check 	monarchy-sysctlcheck 	monarchy-doascheck 	monarchy-cmdlinecheck 	monarchy-demodcheck 	monarchy-rtaudiocheck 	monarchy-limitscheck 	monarchy-boardcheck \
+	monarchy-audiocheck
 
 HOSPES := src/hospes_judge.c
 BUILD  := build
@@ -40,7 +41,7 @@ all: build-from-c
 build-from-c: $(BINS)
 
 emit-c: | $(GEN)
-	@for j in $(JUDGES); do $(EXSC) aedifica --hospes x86_64-linux --emitte c "src/$j.exsc" -o "$(GEN)/$j.gen.c" || exit 1; done
+	@for j in $(JUDGES); do $(EXSC) aedifica --hospes x86_64-linux --emitte c "src/$$j.exsc" -o "$(GEN)/$$j.gen.c" || exit 1; done
 
 riscv64: $(RVBINS)
 

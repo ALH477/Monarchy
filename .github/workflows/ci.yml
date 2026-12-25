@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
+          scripts="scripts/*.sh scripts/monarchy scripts/demod-autolink etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -33,7 +33,7 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --version
-          shellcheck scripts/*.sh scripts/monarchy etc/rc.d/* screensavers/bin/* \
+          shellcheck scripts/*.sh scripts/monarchy scripts/demod-autolink etc/rc.d/* screensavers/bin/* \
             screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh \
             kernel/*.sh tools/*/slackbuild/*.SlackBuild \
             tools/*/tests/*.sh \
@@ -54,7 +54,7 @@ jobs:
               print("XML OK:", path)
           '
 
-      - name: Build all 11 Exsecutor config judges (C11) and run corpus + applier tests
+      - name: Build all 12 Exsecutor config judges (C11) and run corpus + applier + audio tests
         run: |
           set -e
           for d in tools/monarchy-confcheck tools/monarchy-fwcheck tools/monarchy-judges; do
@@ -62,6 +62,7 @@ jobs:
           done
           bash tests/judges/run-corpus.sh
           bash tests/judges/test-appliers.sh
+          bash tests/audio-routing-test.sh
 
       - name: Harden smoke test (apply + check)
         run: |

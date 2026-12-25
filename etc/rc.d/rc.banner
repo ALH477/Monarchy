@@ -53,6 +53,9 @@ fi
   echo "=================================================================="
   echo "  Host:   ${HOST}    Kernel: ${KVER}"
   echo "  IPv4:   ${IPS}"
+  if [ -s /run/monarchy-audio.status ]; then
+    echo "  Audio:  $(cat /run/monarchy-audio.status)"
+  fi
   echo "  SSH:    ssh ${SSH_USER}@<ip>  (port 22; password change forced on 1st login)"
   if [ -s "$FP_FILE" ]; then
     echo "  SSH Host Key Fingerprints:"
