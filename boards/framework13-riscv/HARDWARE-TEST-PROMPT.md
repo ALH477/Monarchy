@@ -1,4 +1,4 @@
-# MonarchyOS v0.1.0-rc2: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
+# MonarchyOS v0.1.0-rc3: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
 
 You are helping the owner of MonarchyOS (github.com/ALH477/Monarchy) run the
 first ever boot of the released SD image on real hardware. Work step by step,
@@ -41,22 +41,22 @@ Do not change the image or the repo during the run. Write down failures exactly
 
 ## Step 0: Download and verify (on the laptop)
 ```sh
-mkdir -p ~/monarchy-rc2 && cd ~/monarchy-rc2
-gh release download v0.1.0-rc2 -R ALH477/Monarchy \
-  -p 'monarchy-v0.1.0-rc2-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+mkdir -p ~/monarchy-rc3 && cd ~/monarchy-rc3
+gh release download v0.1.0-rc3 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc3-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
 gpg --import GPG-KEY
 gpg --verify SHA256SUMS.asc SHA256SUMS
 #   expect: Good signature from "MonarchyOS Release Signing Key (ALH477/Monarchy)"
 #   fingerprint FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0
 sha256sum -c SHA256SUMS --ignore-missing
-#   expect: monarchy-v0.1.0-rc2-fml13v01-riscv64.img.xz: OK
-#   (sha256 c31a246bcbee747b108ca01b2f29f4eb4a7f6ec96b115501a472ee55ac6cf086)
+#   expect: monarchy-v0.1.0-rc3-fml13v01-riscv64.img.xz: OK
+#   (sha256 f41d5e49c5bd582ca9b0f8546f07bc7265af4d51ac54595a4058968badd0dad9)
 ```
 
 ## Step 1: Flash the microSD card (DESTRUCTIVE: confirm the device first)
 ```sh
 lsblk -o NAME,SIZE,MODEL,TRAN    # identify the SD card; NEVER guess
-xz -dc monarchy-v0.1.0-rc2-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+xz -dc monarchy-v0.1.0-rc3-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
 sync
 ```
 Have the owner confirm /dev/sdX is the SD card (size and model) before running dd.
@@ -168,6 +168,39 @@ tr '\0' ' ' < "/proc/${DPID}/cmdline"; echo  # expect --core 2
 ls -la "/run/user/$(id -u monarch)/demod/control.sock"
 ```
 
+Control-socket latency check (rc3 ships the DeMoD #19 orchestrator fix; in QEMU
+full-system emulation rc3 answered ping with p50 1.6 ms and max 31.7 ms, versus
+about 7.2 s on rc2). `dsp-ctl` talks to `/run/demod/control.sock`, so point that
+path at the running orchestrator's socket first (as root):
+```sh
+MUID="$(id -u monarch)"
+mkdir -p /run/demod
+ln -sfn "/run/user/${MUID}/demod/control.sock" /run/demod/control.sock
+dsp-ctl ping                                  # expect an ok reply
+for i in 1 2 3 4 5; do time dsp-ctl ping; done  # record the real (wall) time of each
+for i in 1 2 3; do time dsp-ctl health; done
+dsp-ctl health
+```
+Record each time. Replies should be well under a second; multi-second replies
+are a bug worth reporting with the output of `nproc`, `ps -eo pid,psr,cls,rtprio,args | grep -E 'jackd|demod'`,
+and the orchestrator log below.
+
+Pitch-responsiveness check (the fix skips stale audio hops by design, so confirm
+pitch detection still keeps up on real hardware). The orchestrator's 5-second
+status reporter writes `pitch:` lines to its log:
+```sh
+ORCH_LOG=/home/monarch/.local/state/demod/orchestrator.log
+tail -n 5 "$ORCH_LOG"                     # idle: expect "pitch: none (detections=N)" with N increasing
+```
+Feed a steady tone (for example a tuner app tone, about 440 Hz) or a sung/played
+note into the USB audio interface input for about 10 seconds, then:
+```sh
+grep 'pitch:' "$ORCH_LOG" | tail -n 6
+```
+Expect lines like `pitch: 440Hz A4 (conf=NN%) detections=N` while the tone plays,
+and `pitch: none` again after it stops. Record the detected frequency and note,
+and roughly how long after the tone started the first detection appeared.
+
 
 ## Step 8: USB audio auto-routing (plug in interface before boot)
 Plug a class-compliant USB audio interface into a USB-C port before powering on
@@ -203,6 +236,8 @@ up and re-wire automatically).
 | 7 cyclictest idle (min/avg/max us, CPUs 2-3) | 6.18 RT | | |
 | 7 cyclictest under load | 6.18 RT | | |
 | 7 demod-rt on core 2 | 6.18 RT | | |
+| 7 control-socket latency (time dsp-ctl ping / health) | 6.18 RT | | |
+| 7 pitch responsiveness (tone into USB input, pitch: lines) | 6.18 RT | | |
 | 8 USB audio boot auto-routing (`rc.audio`, `jack_lsp -c`, xruns, hotplug) | 6.18 RT | | |
 
 When done, give the owner the filled table plus the raw logs (full serial boot log
