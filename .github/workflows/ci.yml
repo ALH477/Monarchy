@@ -355,3 +355,21 @@ jobs:
           /sbin/sfdisk -l "$img" | grep -Fq "Linux filesystem"
           rm -f "$img"
           bash tests/sd-image-ssh-test.sh
+
+      - name: Release signing key matches pinned fingerprint
+        run: |
+          set -e
+          command -v gpg >/dev/null || { sudo apt-get update && sudo apt-get install -y gnupg; }
+          committed="$(gpg --batch --show-keys --with-colons GPG-KEY | awk -F: '$1 == "fpr" { print $10; exit }')"
+          pinned="$(grep -v '^[[:space:]]*#' etc/monarchy/release-key.fpr | grep -v '^[[:space:]]*$' | head -n 1 | tr -d '[:space:]')"
+          echo "GPG-KEY: $committed"
+          echo "pinned:  $pinned"
+          test -n "$committed"
+          test "$committed" = "$pinned"
+          if grep -q 'PRIVATE KEY' GPG-KEY; then
+            echo "GPG-KEY contains secret key material"
+            exit 1
+          fi
+
+      - name: GPG release signing tests (throwaway key)
+        run: bash tests/signing-test.sh

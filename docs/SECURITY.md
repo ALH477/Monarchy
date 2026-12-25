@@ -310,3 +310,59 @@ ssh-copy-id monarch@<ip>
 rm -f /etc/ssh/sshd_config.d/50-monarchy-firstboot.conf
 /etc/rc.d/rc.sshd restart
 ```
+
+## Release signing key
+
+MonarchyOS releases and Slackware packages are signed with one OpenPGP key:
+
+| | |
+| --- | --- |
+| UID | `MonarchyOS Release Signing Key (ALH477/Monarchy)` |
+| Algorithm | Ed25519 (sign and certify) |
+| Fingerprint | `FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0` |
+| Created | 2026-12-25 (UTC) |
+| Expires | 2029-12-24 |
+| Public key | [`GPG-KEY`](../GPG-KEY) (repository root, Slackware convention) |
+| Pinned fingerprint | [`etc/monarchy/release-key.fpr`](../etc/monarchy/release-key.fpr) |
+
+### Policy
+
+- **Algorithm:** Ed25519 only.
+- **Lifetime:** three years. Before expiry the owner extends the expiry date
+  or rotates to a new key (below), and publishes the updated `GPG-KEY`.
+- **Secret key:** kept only in the owner's signing key home. An encrypted
+  backup of the secret key is kept offline by the owner.
+- **Revocation certificate:** generated with the key and kept offline by the
+  owner, never in the repository or on a release.
+- **Passphrase:** kept in the owner's vault. Signing tools read it only from
+  the environment variable `MONARCHY_GPG_PASSPHRASE` and pass it to `gpg`
+  through `--passphrase-fd`; it is never put on a command line or logged.
+- **Pinning:** `scripts/monarchy-sign.sh` signs only with a key whose
+  fingerprint equals the pinned fingerprint, and `verify` accepts only a
+  signature made by that key. CI checks that the committed `GPG-KEY` matches
+  the pin.
+- **What is signed:** `SHA256SUMS` of each release (detached `SHA256SUMS.asc`)
+  and individual Slackware packages (detached `<package>.txz.asc`, the
+  Slackware convention).
+- **On installed systems:** the public key is installed at
+  `/usr/share/monarchy/GPG-KEY`.
+
+### Rotation
+
+1. Generate a new Ed25519 key with a three-year expiry, plus its revocation
+   certificate, and store the backup and revocation certificate offline.
+2. If the old key is still trusted, sign the new public key with it so users
+   can follow the transition.
+3. Replace `GPG-KEY` and the fingerprint in `etc/monarchy/release-key.fpr`,
+   this file and the README, in one commit.
+4. Announce the new fingerprint through the repository and release notes.
+5. Sign new releases with the new key. Older releases stay verifiable with
+   the old public key.
+
+### Revocation
+
+If the secret key is lost or compromised, the owner imports the offline
+revocation certificate, publishes the revoked public key as `GPG-KEY` and on
+the releases page, and announces that signatures made after the compromise
+must not be trusted. A new key is then created and published as in Rotation.
+Releases published before the compromise can be re-signed with the new key.

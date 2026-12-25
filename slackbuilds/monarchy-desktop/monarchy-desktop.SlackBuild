@@ -58,6 +58,10 @@ cp -a "$SRCROOT"/scripts/* "$SHARE/scripts/"
 for f in README.md LICENSE; do
   [[ -f "$SRCROOT/$f" ]] && cp -a "$SRCROOT/$f" "$SHARE/"
 done
+# Release signing public key at /usr/share/monarchy/GPG-KEY.
+if [[ -f "$SRCROOT/GPG-KEY" ]]; then
+  install -m 0644 "$SRCROOT/GPG-KEY" "$SHARE/GPG-KEY"
+fi
 rm -rf "$SHARE/screensavers/build" "$SHARE"/tools/*/build
 find "$SHARE" -name '.git*' -prune -exec rm -rf {} +
 chmod -R u+w,go-w,a+rX "$SHARE"

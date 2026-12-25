@@ -31,6 +31,7 @@ PRUNE_DEV="yes"
 KEEP_ALL_BINS="no"
 ALLOW_STORE_STRINGS=()
 PATCHELF_BIN="${PATCHELF:-}"
+SIGN="no"
 
 usage() {
   cat <<'EOF'
@@ -68,6 +69,9 @@ Optional:
   --allow-store-string <rel> Allow-list a specific relative file path in the /nix/store gate
                              (repeatable; prints a warning with justification)
   --patchelf <path>          Path to patchelf binary (default: auto-detect)
+  --sign                     Also write <output>.asc with scripts/monarchy-sign.sh
+                             package (needs MONARCHY_GPG_PASSPHRASE and the
+                             signing key home in GNUPGHOME; see docs/RELEASING.md)
   -h, --help                 Show this help
   -V, --version-tool         Show converter version
 EOF
@@ -104,6 +108,7 @@ while [ $# -gt 0 ]; do
     --makepkg)            USE_MAKEPKG="yes"; shift ;;
     --allow-store-string) ALLOW_STORE_STRINGS+=("${2:?--allow-store-string requires a path}"); shift 2 ;;
     --patchelf)           PATCHELF_BIN="${2:?--patchelf requires a path}"; shift 2 ;;
+    --sign)               SIGN="yes"; shift ;;
     -h|--help)            usage; exit 0 ;;
     -V|--version-tool)    echo "monarchy-nix2txz.sh ${VERSION_TOOL}"; exit 0 ;;
     *)                    die "unknown option: $1 (try --help)" ;;
@@ -114,6 +119,12 @@ done
 [ -n "$PKG_NAME" ]    || die "--name is required"
 [ -n "$PKG_VERSION" ] || die "--version is required"
 [ -e "$INPUT" ]       || die "input not found: $INPUT"
+
+if [ "$SIGN" = "yes" ]; then
+  [ -n "${MONARCHY_GPG_PASSPHRASE:-}" ]     || die "--sign requires MONARCHY_GPG_PASSPHRASE in the environment"
+  [ -n "${GNUPGHOME:-}" ]     || die "--sign requires GNUPGHOME (the signing key home) in the environment"
+  [ -x "$(dirname "${BASH_SOURCE[0]}")/monarchy-sign.sh" ]     || die "--sign needs scripts/monarchy-sign.sh next to this script"
+fi
 
 case "$PKG_NAME" in
   */*|*[[:space:]]*) die "invalid --name: $PKG_NAME" ;;
@@ -791,3 +802,8 @@ fi
 
 BYTES="$(wc -c < "$OUTPUT_ABS")"
 echo "monarchy-nix2txz: wrote ${OUTPUT_ABS} (${BYTES} bytes)"
+
+# --- Step 12: optional detached signature ----------------------------------
+if [ "$SIGN" = "yes" ]; then
+  "$(dirname "${BASH_SOURCE[0]}")/monarchy-sign.sh" package "$OUTPUT_ABS"
+fi

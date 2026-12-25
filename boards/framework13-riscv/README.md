@@ -117,3 +117,13 @@ sudo dd if=monarchy-fml13v01.img of=/dev/sdX bs=4M status=progress conv=fsync
 - **Runtime tuning:** `/etc/rc.d/rc.rtaudio` pins workqueues and `rcuo*` threads to CPUs 0–1 and raises USB/audio IRQ threads to `SCHED_FIFO` 75/72.
 - **QEMU harness:** `vm/monarchy-riscv-virt.sh` boots the SD image under `qemu-system-riscv64 -M virt` with 4 CPUs, xHCI USB, virtio-net SSH forwarding, and optional `virtio-gpu` framebuffer.
 - **Hardware latency procedure:** See [`boards/framework13-riscv/LATENCY.md`](LATENCY.md).
+
+---
+
+## 6. First hardware run
+
+[`HARDWARE-TEST-PROMPT.md`](HARDWARE-TEST-PROMPT.md) is a self-contained,
+context-loaded prompt for an assistant helping the owner test the released
+`v0.1.0-rc1` SD image on a physical FML13V01: download and signature checks,
+flashing, serial console, boot menu, display/HDMI, USB, SSH, firewall and
+judge checks, `cyclictest`, and a results table.

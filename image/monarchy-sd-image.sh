@@ -504,7 +504,8 @@ install_modules_tree() {
 if [ "$MINIMAL_ROOTFS" = "yes" ]; then
   ROOTFS="${WORK}/rootfs"
   build_minimal_rootfs "$ROOTFS"
-elif [ "${#PACKAGE_DIRS[@]}" -gt 0 ] || [ -n "$MODULES_DIR" ] || [ -n "$DISPLAY_MODULES_DIR" ]; then
+else
+  # Always stage a copy: the builder adds files (e.g. GPG-KEY) to the rootfs.
   STAGED_ROOTFS="${WORK}/rootfs"
   mkdir -p "$STAGED_ROOTFS"
   cp -a "${ROOTFS}/." "$STAGED_ROOTFS/"
@@ -529,6 +530,13 @@ if [ -x "${ROOTFS}/opt/monarchy/busybox/bin/busybox" ]; then
   done
   [ -e "${ROOTFS}/sbin/nologin" ] || ln -sf /bin/false "${ROOTFS}/sbin/nologin"
   [ -e "${ROOTFS}/bin/false" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/false"
+fi
+
+# MonarchyOS release signing public key, for verifying releases and packages.
+if [ -f "${REPO_ROOT}/GPG-KEY" ]; then
+  mkdir -p "${ROOTFS}/usr/share/monarchy"
+  cp "${REPO_ROOT}/GPG-KEY" "${ROOTFS}/usr/share/monarchy/GPG-KEY"
+  chmod 0644 "${ROOTFS}/usr/share/monarchy/GPG-KEY"
 fi
 
 if [ -n "$MODULES_DIR" ]; then install_modules_tree "$ROOTFS" "$MODULES_DIR"; fi

@@ -1,0 +1,186 @@
+# MonarchyOS v0.1.0-rc1: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
+
+You are helping the owner of MonarchyOS (github.com/ALH477/Monarchy) run the
+first ever boot of the released SD image on real hardware. Work step by step,
+ask the owner to read back console output, and record every result in the
+results table at the end. Never mark a step PASS without seeing the evidence.
+Do not change the image or the repo during the run. Write down failures exactly
+(paste logs) so they can be fixed afterwards.
+
+## What MonarchyOS is (context you need)
+- Slackware-style RISC-V distro: BusyBox userland, plain /etc/rc.d scripts, no systemd.
+- The core claim: every security-relevant config is checked by a small Exsecutor
+  "judge" before it applies. A rejected config never applies, and the last
+  good config (LKG, under /var/lib/monarchy/lkg) stays in force. There are 11 judges:
+  monarchy-confcheck, monarchy-fwcheck, monarchy-sshdcheck,
+  monarchy-sshd-firstboot-check, monarchy-sysctlcheck, monarchy-doascheck,
+  monarchy-cmdlinecheck, monarchy-demodcheck, monarchy-rtaudiocheck,
+  monarchy-limitscheck and monarchy-boardcheck.
+  Each reads a config on stdin and exits 0 (OK), 1 (rejected, with a line/column
+  message) or 2 (input too large).
+- Firewall: nftables table `inet monarchy`, inbound default-deny, TCP 22 open in the
+  first-boot profile. If the firewall can't load, /run/monarchy-firewall.failed is
+  written and rc.inet1 keeps external interfaces down (loopback only).
+- Real-time: CPUs 2-3 are isolated for DSP (isolcpus/nohz_full/rcu_nocbs), CPUs 0-1
+  do housekeeping. rc.rtaudio pins IRQs and sets the CPU governor. The DeMoD engine
+  (demod-rt) runs on core 2 at SCHED_FIFO 80.
+- Everything has passed in QEMU (riscv64 boot proof 14/14). NOTHING has run on this
+  physical board before this session.
+
+## Hardware facts (FML13V01)
+- SoC: StarFive JH7110, 4x SiFive U74 RV64GC up to 1.5 GHz, 8 GB LPDDR4.
+- Firmware: U-Boot SPL + OpenSBI on SPI flash, which loads /extlinux/extlinux.conf
+  from the SD card's FAT boot partition. The boot-mode DIP switches select SPI flash
+  vs SD firmware. Earlier research pointed to SW1=ON SW2=ON for SPI flash boot, per
+  the U-Boot docs for this board. Confirm against DeepComputing's documentation before
+  touching the switches.
+- Serial console: UART0 at 115200 8N1, no flow control. Earlier research located it
+  on the lower-right USB-C port's SBU pins at 3.3 V, which needs a suitable debug
+  adapter. Confirm this with DeepComputing's docs. Never connect 5 V or RS-232 levels.
+  If there's no serial adapter, skip the serial-only steps and rely on the screen and SSH.
+
+## Step 0: Download and verify (on the laptop)
+```sh
+mkdir -p ~/monarchy-rc1 && cd ~/monarchy-rc1
+gh release download v0.1.0-rc1 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc1-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+gpg --import GPG-KEY
+gpg --verify SHA256SUMS.asc SHA256SUMS
+#   expect: Good signature from "MonarchyOS Release Signing Key (ALH477/Monarchy)"
+#   fingerprint FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0
+sha256sum -c SHA256SUMS --ignore-missing
+#   expect: monarchy-v0.1.0-rc1-fml13v01-riscv64.img.xz: OK
+#   (sha256 534a0db38388e23f2027275a39008a42998ac2198bb2904d9241672b8a38a559)
+```
+
+## Step 1: Flash the microSD card (DESTRUCTIVE: confirm the device first)
+```sh
+lsblk -o NAME,SIZE,MODEL,TRAN    # identify the SD card; NEVER guess
+xz -dc monarchy-v0.1.0-rc1-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+sync
+```
+Have the owner confirm /dev/sdX is the SD card (size and model) before running dd.
+Expected layout: a 612 MiB image with a FAT32 boot partition and an ext4 root
+partition labelled MONARCHY_ROOT.
+
+## Step 2: Power on and watch the boot menu
+Connect serial if available, insert the card, power on.
+Expect the U-Boot extlinux menu "MonarchyOS (Framework 13 RISC-V / FML13V01)",
+with a 3-second timeout and 4 entries:
+1. monarchy-rt (default): Linux 6.18.71 PREEMPT_RT plus the DC8200/HDMI display drivers
+   forward-ported from DeepComputing's tree, with CPUs 2-3 isolated
+2. monarchy-display: DeepComputing's official 6.6.20 kernel (known-good display fallback)
+3. monarchy-rt-unpinned: same 6.18 kernel, no CPU isolation
+4. monarchy-rt-single: 6.18 kernel, init=/bin/sh rescue
+
+Record whether:
+- U-Boot finds extlinux.conf at all. If not, capture the full serial log; the
+  boot-switch setting or the U-Boot version is the suspect.
+- the kernel starts (earlycon=sbi output on serial)
+- the root filesystem mounts (look for "Run /sbin/init")
+
+Triage order if monarchy-rt fails:
+- If it hangs or panics, reboot and pick monarchy-display. If that boots, the problem
+  is in the 6.18 kernel or its forward-ported display patches; capture the log.
+- If the screen stays blank but serial shows a login, display is the issue. Continue
+  over serial or SSH and run the display checks below.
+- If neither entry boots, capture everything from U-Boot onward.
+
+## Step 3: Display
+On each kernel that boots, check:
+- the internal panel shows the framebuffer console and the login banner
+  ("MonarchyOS riscv64 -- Framework Laptop 13 (FML13V01 / JH7110)");
+- the backlight is on;
+- USB-C to HDMI: try each USB-C port with a passive DP-alt to HDMI adapter. Note
+  which port, if any, gives a picture. A DisplayLink USB adapter should also work
+  through the `udl` driver.
+```sh
+dmesg | grep -iE 'verisilicon|dc8200|hdmi|drm|backlight|panel'
+ls /sys/class/drm/
+cat /sys/class/drm/*/status 2>/dev/null
+```
+
+## Step 4: USB and peripherals
+Plug in a USB keyboard, a USB stick, a USB Ethernet adapter and (if available) a USB
+audio interface.
+```sh
+dmesg | grep -iE 'usb|xhci|cdns|hid|sd[a-z]|cdc_ether|r8152|ax88179|snd-usb'
+lsusb 2>/dev/null || ls /sys/bus/usb/devices/
+ip addr
+cat /proc/asound/cards
+```
+Also note Wi-Fi (`dmesg | grep -i iwlwifi`; AX210 if fitted) and NVMe (`ls /dev/nvme*`).
+
+## Step 5: First-boot SSH
+The banner on screen and serial shows the IPv4 address and the ED25519/RSA host key
+fingerprints.
+```sh
+ssh monarch@<board-ip>          # verify the fingerprint matches the banner
+# default password: monarchy  -> you MUST set a new one immediately
+ssh root@<board-ip>             # expect: refused
+```
+Then lock it down: add your public key to ~/.ssh/authorized_keys, remove
+/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf, run
+`/etc/rc.d/rc.sshd restart`, and confirm that password login is now refused.
+
+## Step 6: Prove the claim on hardware
+```sh
+nft list table inet monarchy                     # expect policy drop, tcp dport 22 accept
+ls /var/lib/monarchy/lkg/                        # last-known-good copies exist
+printf 'ALLOW_TCP_PORTS="22; nft flush ruleset"\n' | monarchy-fwcheck ; echo "exit=$?"   # expect exit=1
+printf 'PermitRootLogin yes\n' | monarchy-sshdcheck ; echo "exit=$?"                     # expect exit=1
+cat /proc/cmdline
+sysctl kernel.kptr_restrict kernel.randomize_va_space   # expect 2 and 2
+```
+Live rejection test. Back up first:
+```sh
+cp /etc/monarchy/firewall.conf /root/firewall.conf.bak
+printf 'ALLOW_TCP_PORTS="22; nft flush ruleset"\n' > /etc/monarchy/firewall.conf
+/etc/rc.d/rc.firewall restart        # expect REJECTED by monarchy-fwcheck, LKG applied
+nft list table inet monarchy         # expect: still policy drop
+cp /root/firewall.conf.bak /etc/monarchy/firewall.conf && /etc/rc.d/rc.firewall restart
+```
+
+## Step 7: Real-time checks (monarchy-rt entry only)
+```sh
+uname -a                                  # expect PREEMPT_RT
+cat /sys/devices/system/cpu/isolated      # expect 2-3
+cat /sys/devices/system/cpu/nohz_full     # expect 2-3
+/etc/rc.d/rc.rtaudio status
+cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor   # expect performance
+cat /sys/kernel/tracing/available_tracers                   # expect timerlat osnoise
+cyclictest -m -t2 -a 2-3 -p 90 -i 200 -h 400 -D 15m -q      # record min/avg/max per thread
+```
+For a loaded run, put load on CPUs 0-1 if stress-ng or hackbench is available (they
+may not be in the lean image), e.g. `taskset -c 0-1 stress-ng --cpu 2 --io 2 --vm 1 --vm-bytes 512M --timeout 30m`,
+and run cyclictest at the same time. Follow boards/framework13-riscv/LATENCY.md in
+the repo for the full procedure.
+
+DeMoD engine smoke test:
+```sh
+/usr/bin/demod-rt-pinned --help 2>&1 | head
+# expect it to report core 2 (not core 4) when started via demod-rt-pinned
+```
+
+## Results table (fill in)
+| Step | Kernel entry | Result (PASS/FAIL/SKIP) | Evidence / notes |
+|---|---|---|---|
+| 0 Verify signature + checksum | - | | |
+| 1 Flash | - | | |
+| 2 U-Boot finds extlinux / menu shows 4 entries | - | | |
+| 2 monarchy-rt boots to login | 6.18 RT | | |
+| 2 monarchy-display boots to login | 6.6.20 | | |
+| 3 Internal panel + backlight | | | |
+| 3 USB-C to HDMI (which port) | | | |
+| 4 USB keyboard / storage / Ethernet / audio | | | |
+| 4 Wi-Fi / NVMe | | | |
+| 5 SSH first login + forced change; root refused | | | |
+| 6 Firewall policy drop; judge rejections; LKG kept | | | |
+| 7 PREEMPT_RT + isolation + governor | 6.18 RT | | |
+| 7 cyclictest idle (min/avg/max us, CPUs 2-3) | 6.18 RT | | |
+| 7 cyclictest under load | 6.18 RT | | |
+| 7 demod-rt on core 2 | 6.18 RT | | |
+
+When done, give the owner the filled table plus the raw logs (full serial boot log
+for each kernel, dmesg, cyclictest output) so Monarchy Distro can fix any
+failures and drop the pre-release label.

@@ -68,6 +68,29 @@ By default each `.txz` is self-contained under its `--prefix` (e.g. `/opt/demod/
 2. Pass `--shared-runtime /opt/demod/runtime --exclude-libs-from /path/to/runtime/lib` when converting `demod-ui` and `demod-orchestrator`.
    Their binaries will set `PT_INTERP` to `/opt/demod/runtime/lib/ld-linux-riscv64-lp64d.so.1` and `DT_RUNPATH` to `$ORIGIN/../lib:/opt/demod/runtime/lib`, omitting duplicate libraries.
 
+### Optional: signing the resulting package
+
+Pass `--sign` to write a Slackware-style detached signature `<package>.txz.asc`
+next to the `.txz`. It calls `scripts/monarchy-sign.sh package`, which signs
+only with the pinned MonarchyOS release key and verifies the signature right
+after creating it:
+
+```sh
+export GNUPGHOME=/home/box/.monarchy-gnupg     # the release signing key home
+# MONARCHY_GPG_PASSPHRASE must be set in the environment (never on the command line)
+scripts/monarchy-nix2txz.sh --input demod-rt-riscv64-closure.tar \
+  --name demod-rt --version 0.1.0 --arch riscv64 --output-dir ./txz-riscv64 --sign
+```
+
+`--sign` fails before converting anything if `MONARCHY_GPG_PASSPHRASE` or
+`GNUPGHOME` is missing. Verify a signed package with:
+
+```sh
+scripts/monarchy-sign.sh verify ./txz-riscv64/demod-rt-0.1.0-riscv64-1_monarchy.txz
+```
+
+See [RELEASING.md](RELEASING.md) for the full release procedure.
+
 ## 3. Install into a MonarchyOS RISC-V SD image
 
 Feed the `.txz` directory directly into the rootless SD-card image builder:

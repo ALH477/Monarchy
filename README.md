@@ -213,3 +213,41 @@ plain-text and Slackware-native:
 - **Rootless SD-card image (`image/monarchy-sd-image.sh`):** Builds a GPT SD image (FAT32 boot + ext4 root) in seconds without root privileges (with `--packages <dir>` to install Slackware `.txz` packages rootlessly), plus `scripts/monarchy-cross.sh` for explicit `riscv64` cross-compilation.
 - **Nix-to-Slackware `.txz` converter (`scripts/monarchy-nix2txz.sh`, [`docs/NIX2TXZ.md`](docs/NIX2TXZ.md)):** Converts `riscv64` (or `x86_64`) Nix store closures into relocated, `/nix/store`-free Slackware `.txz` packages with ELF arch checks, cross-triple libdirs, secondary-bin wrapper staging, `$ORIGIN` rpaths, SPA/PipeWire/JACK/Lua wrappers, and a hard `/nix/store` leak gate. Verified on real `riscv64` DeMoD closures (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod-mixer`).
 - **DeMoD audio suite (`docs/DEMOD.md`, `slackbuilds/demod-*`, `slackbuilds/dsp-ctl/`):** SlackBuilds, `/etc/monarchy/demod.conf`, `/etc/rc.d/rc.demod`, `/etc/security/limits.d/99-monarchy-audio.conf`, core-pinned `demod-rt-pinned` (`taskset` + `chrt -f`), `demod-user-start`, and optional `demod-autolink`.
+
+## Verifying releases
+
+Release downloads are signed with the **MonarchyOS Release Signing Key**
+(ed25519). The public key is [`GPG-KEY`](GPG-KEY) at the repository root, the
+Slackware convention, and is also attached to each release. Its fingerprint is:
+
+```text
+FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0
+```
+
+Download the release files together with `SHA256SUMS`, `SHA256SUMS.asc` and
+`GPG-KEY`, then, in that directory:
+
+```sh
+gpg --import GPG-KEY
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+`gpg --verify` must report a **Good signature** from
+`MonarchyOS Release Signing Key (ALH477/Monarchy)`, and the fingerprint it
+prints must match the one above. Compare it yourself; a key file downloaded
+from the same place as the release cannot vouch for itself. Then every file
+checked by `sha256sum -c` must report `OK`.
+
+The repository script does the same checks against the committed `GPG-KEY`
+and the pinned fingerprint in `etc/monarchy/release-key.fpr`, using a
+temporary keyring so your own GnuPG keyring is not changed:
+
+```sh
+scripts/monarchy-sign.sh verify /path/to/download-dir --ignore-missing
+```
+
+On an installed system the public key is also at
+`/usr/share/monarchy/GPG-KEY`. Key policy and the release procedure are in
+[docs/SECURITY.md](docs/SECURITY.md#release-signing-key) and
+[docs/RELEASING.md](docs/RELEASING.md).
