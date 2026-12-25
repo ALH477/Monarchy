@@ -1,4 +1,4 @@
-# MonarchyOS v0.1.0-rc3: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
+# MonarchyOS v0.1.0-rc4: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
 
 You are helping the owner of MonarchyOS (github.com/ALH477/Monarchy) run the
 first ever boot of the released SD image on real hardware. Work step by step,
@@ -41,22 +41,22 @@ Do not change the image or the repo during the run. Write down failures exactly
 
 ## Step 0: Download and verify (on the laptop)
 ```sh
-mkdir -p ~/monarchy-rc3 && cd ~/monarchy-rc3
-gh release download v0.1.0-rc3 -R ALH477/Monarchy \
-  -p 'monarchy-v0.1.0-rc3-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+mkdir -p ~/monarchy-rc4 && cd ~/monarchy-rc4
+gh release download v0.1.0-rc4 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
 gpg --import GPG-KEY
 gpg --verify SHA256SUMS.asc SHA256SUMS
 #   expect: Good signature from "MonarchyOS Release Signing Key (ALH477/Monarchy)"
 #   fingerprint FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0
 sha256sum -c SHA256SUMS --ignore-missing
-#   expect: monarchy-v0.1.0-rc3-fml13v01-riscv64.img.xz: OK
-#   (sha256 f41d5e49c5bd582ca9b0f8546f07bc7265af4d51ac54595a4058968badd0dad9)
+#   expect: monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz: OK
+#   (sha256 8b70b0c0ee814c953c8519b37e16e225249e33dd3678353623f05ebd47a1491a)
 ```
 
 ## Step 1: Flash the microSD card (DESTRUCTIVE: confirm the device first)
 ```sh
 lsblk -o NAME,SIZE,MODEL,TRAN    # identify the SD card; NEVER guess
-xz -dc monarchy-v0.1.0-rc3-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+xz -dc monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
 sync
 ```
 Have the owner confirm /dev/sdX is the SD card (size and model) before running dd.
@@ -168,9 +168,9 @@ tr '\0' ' ' < "/proc/${DPID}/cmdline"; echo  # expect --core 2
 ls -la "/run/user/$(id -u monarch)/demod/control.sock"
 ```
 
-Control-socket latency check (rc3 ships the DeMoD #19 orchestrator fix; in QEMU
-full-system emulation rc3 answered ping with p50 1.6 ms and max 31.7 ms, versus
-about 7.2 s on rc2). `dsp-ctl` talks to `/run/demod/control.sock`, so point that
+Control-socket latency check (rc3 shipped the DeMoD #19 orchestrator fix, and rc4
+keeps it with the orchestrator rebuilt from `.exsc` sources; in QEMU full-system
+emulation rc4 answered ping with p50 1.8 ms and max 31.7 ms, versus about 7.2 s on rc2). `dsp-ctl` talks to `/run/demod/control.sock`, so point that
 path at the running orchestrator's socket first (as root):
 ```sh
 MUID="$(id -u monarch)"
