@@ -70,3 +70,19 @@ just a logo slot.
 
 Artwork provided by the project owner (ALH477), same license as the repo
 unless stated otherwise. See [`LICENSE`](../LICENSE) (BSD-2-Clause).
+
+## Mathematical Christendom wallpapers
+
+Five 4K wallpapers generated entirely with Python (numpy, scipy, shapely,
+scikit-image, Pillow, skia-python): no machine-learning image models and no
+hand-traced figures. Sources, seeds and the maths behind each piece are in
+[`generators/christendom-math/`](generators/christendom-math/README.md);
+`make_all.py` regenerates them byte-for-byte.
+
+| Name | What it is |
+|---|---|
+| `west-east-roses` | D12 Gothic rose window (compass-and-straightedge tracery, Latin cross) beside a D16 Byzantine rosette in gold tesserae, split by a fractal fracture marked MLIV (1054). |
+| `cosmati` | Cosmatesque quincunx pavement: five roundels linked by an over-under guilloche with exact tangent strands, filled with recursive Sierpinski triangles. |
+| `andamento` | Byzantine gold mosaic: tesserae laid along distance-field streamlines around a Greek cross pattée. |
+| `dome-and-arch` | Gold line geometry: nested equilateral Gothic arches and a tracery lancet beside a 3D perspective dome on spherical pendentives. |
+| `sinai-voronoi` | Weighted Lloyd-relaxed Voronoi mosaic (about 11,500 cells) computed from a public-domain scan of the 6th-century Sinai *Christ Pantocrator* ([source](generators/christendom-math/SOURCES.md)). |
