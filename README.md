@@ -18,9 +18,41 @@ RISC-V (`riscv64`, Framework 13 DC-ROMA FML13V01 / JH7110) is Monarchy's
 primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
 
 - **Threat model & inventory:** [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md)
-- **Generated catalog of rejected cases (12 judges, 135 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
-- **RISC-V 64-bit `PREEMPT_RT` boot proof (PASS=12 FAIL=0):** [`tests/boot/evidence/riscv64-claim.log`](tests/boot/evidence/riscv64-claim.log)
+- **Generated catalog of rejected cases (12 judges, 137 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
+- **RISC-V 64-bit `PREEMPT_RT` boot proof (PASS=14 FAIL=0):** [`tests/boot/evidence/riscv64-claim.log`](tests/boot/evidence/riscv64-claim.log)
 - **Real Slackware64 15.0 x86-64 boot proof (PASS=9 FAIL=0):** [`tests/boot/evidence/slackware64-15.0-claim.log`](tests/boot/evidence/slackware64-15.0-claim.log)
+
+## Get Monarchy
+
+The current release is **[`v0.1.0-rc4`](https://github.com/ALH477/Monarchy/releases/tag/v0.1.0-rc4)**
+(pre-release, signed), an SD-card image for the **Framework Laptop 13 DC-ROMA
+RISC-V Mainboard (FML13V01, StarFive JH7110)**:
+
+- Linux 6.18.71 LTS `PREEMPT_RT` with forward-ported DC8200/HDMI display
+  drivers (default), plus DeepComputing's official 6.6.20 kernel as a boot-menu
+  fallback; CPUs 2–3 isolated for DSP.
+- The full **DeMoD** real-time audio stack: the Exsecutor `demod-orchestrator`
+  supervising `demod-rt` on core 2 at `SCHED_FIFO` 80, JACK, and automatic
+  USB audio routing at boot and hotplug.
+- All 12 Exsecutor judges, nftables default-deny firewall, first-boot SSH
+  (forced password change, no root login), and the shield boot splash.
+
+Every release is proven in QEMU against the exact published image (claim
+14/14, USB audio 8/8, full DeMoD stack 11/11, Slackware64 9/9) before it is
+signed. **It has not yet run on physical FML13V01 hardware**; the
+[hardware test prompt](boards/framework13-riscv/HARDWARE-TEST-PROMPT.md)
+walks through the first board run. Flash and verify:
+
+```sh
+gh release download v0.1.0-rc4 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+gpg --import GPG-KEY && gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+xz -dc monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync   # check sdX first!
+```
+
+On x86-64, use the official Slackware64 15.0 DVD with the release's tagfiles
+and static judges (see [installer/README.md](installer/README.md)).
 
 ## Philosophy
 
@@ -75,6 +107,11 @@ tools/monarchy-handbook/                 Exsecutor-based handbook reader with 24
 vm/                                      Plain QEMU/KVM Slackware test harness
 .github/workflows/ci.yml                 Shell syntax, ShellCheck, and smoke tests
 ```
+
+Also: `boards/` (FML13V01 support, latency and hardware-test guides), `image/`
+(rootless SD-image builder), `tools/monarchy-judges/` (the Exsecutor config
+judges), `tests/boot/` (boot proofs and evidence), `artwork/` (logo, icons,
+wallpapers and their generators), `GPG-KEY` (release signing key).
 
 Exsecutor (`github:ALH477/exsecutor`) is the main language of Monarchy.
 
@@ -174,14 +211,13 @@ scripts/monarchy-sb-verify.sh /usr/sbo/repo/system/foo
 
 ## Status
 
-Foundation stage. The repository holds the security baseline, Exsecutor
-screensavers, curated package lists, boot templates, a QEMU/KVM test
-harness, installer helpers, a kernel hardening baseline, and the Exsecutor
-config validator. These have been verified locally on a non-Slackware host; live
-Slackware testing is next (see [docs/ROADMAP.md](docs/ROADMAP.md)). A full
-installable ISO has not been built from a real Slackware ISO yet; the
-installer helpers prepare tagfiles and an overlay on top of a stock
-Slackware ISO.
+Pre-release (`v0.1.0-rc4`). Proven in emulation: the RISC-V image boots the
+6.18 `PREEMPT_RT` kernel, enforces all 12 judges fail-closed, routes USB audio
+and runs the full DeMoD stack; Monarchy applied to real Slackware64 15.0
+packages passes the same claim. **Next gate: the first physical FML13V01 run**
+(display/HDMI, USB, Wi-Fi, NVMe, and `cyclictest` latency on CPUs 2–3).
+Not yet available: a standalone x86-64 installer ISO and the X11 desktop in the
+RISC-V image. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Desktop & Control CLI
 
@@ -211,7 +247,7 @@ plain-text and Slackware-native:
 
 ## Framework 13 RISC-V (PREEMPT_RT) & DeMoD
 
-- **Board support & RT kernel (`boards/framework13-riscv/`, `kernel/riscv64/`, `vm/monarchy-riscv-virt.sh`):** Mainline Linux >= 6.13 fragment for the DeepComputing FML13V01 (StarFive JH7110, 4 cores, 8 GB RAM) with `CONFIG_PREEMPT_RT=y`, `CONFIG_NO_HZ_FULL=y`, `CONFIG_RCU_NOCB_CPU=y`, and `CONFIG_CPU_ISOLATION=y` plus `extlinux.conf` isolating CPUs 2–3. Full Linux 6.13 `Image` (22 MiB) boot-tested in QEMU `-M virt` (`SMP PREEMPT_RT`, `isolated=2-3`, `nohz_full=2-3`, `rc.S`/`rc.M` init, and `taskset -c 2-3 chrt -f 80` execution); physical FML13V01 hardware testing remains pending.
+- **Board support & RT kernel (`boards/framework13-riscv/`, `kernel/riscv64/`, `vm/monarchy-riscv-virt.sh`):** Linux 6.18.71 LTS tuned for the DeepComputing FML13V01 (StarFive JH7110, 4 cores, 8 GB RAM): `PREEMPT_RT`, `NO_HZ_FULL`, RCU offload and CPU isolation for cores 2–3, performance governor, forward-ported DC8200/Innosilicon HDMI display drivers (`kernel/riscv64/patches/display/`), and `rc.rtaudio` runtime tuning; audited by `rt-audit.sh` (132 RT, 43 peripheral, 7 display checks). A dual-kernel `extlinux.conf` adds DeepComputing's official 6.6.20 kernel as a fallback. See [`LATENCY.md`](boards/framework13-riscv/LATENCY.md) for the hardware latency procedure; physical testing is pending.
 - **Rootless SD-card image (`image/monarchy-sd-image.sh`):** Builds a GPT SD image (FAT32 boot + ext4 root) in seconds without root privileges (with `--packages <dir>` to install Slackware `.txz` packages rootlessly), plus `scripts/monarchy-cross.sh` for explicit `riscv64` cross-compilation.
 - **Nix-to-Slackware `.txz` converter (`scripts/monarchy-nix2txz.sh`, [`docs/NIX2TXZ.md`](docs/NIX2TXZ.md)):** Converts `riscv64` (or `x86_64`) Nix store closures into relocated, `/nix/store`-free Slackware `.txz` packages with ELF arch checks, cross-triple libdirs, secondary-bin wrapper staging, `$ORIGIN` rpaths, SPA/PipeWire/JACK/Lua wrappers, and a hard `/nix/store` leak gate. Verified on real `riscv64` DeMoD closures (`demod-orchestrator`, `demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod-mixer`).
 - **Boot-time USB audio auto-routing (`docs/AUDIO.md`, `/etc/rc.d/rc.audio`, `/etc/monarchy/audio.conf`, `monarchy-audiocheck`):** automatic USB audio discovery at boot and hotplug (`mdev`/`udev`), non-root `jackd` on housekeeping CPUs `0-1`, `demod-rt` on isolated core 2, and non-destructive `demod-autolink` port wiring.
