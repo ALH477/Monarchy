@@ -1,10 +1,13 @@
 #!/bin/sh
 # /etc/rc.d/rc.demod -- Slackware BSD-style init script for the local DeMoD engine.
 # Configured via /etc/monarchy/demod.conf (judged by monarchy-demodcheck).
+# Coordinates with /etc/rc.d/rc.audio so no duplicate orchestrator or demod-rt is spawned.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 
 CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
+RUN_DIR="${MONARCHY_RUN_DIR:-/run}"
+ORCH_USERFILE="${RUN_DIR}/monarchy-demod-orch.user"
 DEMOD_ENGINE="local"
 DEMOD_USER=""
 DEMOD_RT_CORE="2"
@@ -40,6 +43,34 @@ if [ -r "$CONF" ]; then
   fi
 fi
 
+find_running_orch_pid() {
+  if [ -r "$ORCH_USERFILE" ]; then
+    _ou="$(cat "$ORCH_USERFILE" 2>/dev/null || true)"
+    if [ -n "$_ou" ]; then
+      _ouid="$(id -u "$_ou" 2>/dev/null || true)"
+      _opf="/run/user/${_ouid}/demod/orchestrator.pid"
+      if [ -n "$_ouid" ] && [ -r "$_opf" ]; then
+        _op="$(cat "$_opf" 2>/dev/null || true)"
+        if [ -n "$_op" ] && kill -0 "$_op" 2>/dev/null; then
+          printf '%s
+' "$_op"
+          return 0
+        fi
+      fi
+    fi
+  fi
+  if command -v pidof >/dev/null 2>&1; then
+    _op="$(pidof demod-orchestrator 2>/dev/null || pidof demod-orchestrator-exsc 2>/dev/null || true)"
+    _op="${_op%% *}"
+    if [ -n "$_op" ]; then
+      printf '%s
+' "$_op"
+      return 0
+    fi
+  fi
+  return 1
+}
+
 run_as_user() {
   action="$1"
   if [ "$action" = "start" ] && [ -x /etc/rc.d/rc.rtaudio ]; then
@@ -49,14 +80,26 @@ run_as_user() {
     echo "rc.demod: DEMOD_ENGINE=remote; local engine disabled."
     return 0
   fi
-  if [ "$action" = "start" ] && [ -r /run/monarchy-demod-rt.pid ]; then
-    _apid="$(cat /run/monarchy-demod-rt.pid 2>/dev/null || true)"
-    if [ -n "$_apid" ] && kill -0 "$_apid" 2>/dev/null; then
-      echo "rc.demod: demod-rt already started by rc.audio (pid ${_apid}); skipping duplicate engine."
+  if [ "$action" = "start" ]; then
+    _opid="$(find_running_orch_pid || true)"
+    if [ -n "$_opid" ]; then
+      echo "rc.demod: demod-orchestrator already running (pid ${_opid}); skipping duplicate engine."
       return 0
     fi
+    if [ -r "${RUN_DIR}/monarchy-demod-rt.pid" ]; then
+      _apid="$(cat "${RUN_DIR}/monarchy-demod-rt.pid" 2>/dev/null || true)"
+      if [ -n "$_apid" ] && kill -0 "$_apid" 2>/dev/null; then
+        echo "rc.demod: demod-rt already started by rc.audio (pid ${_apid}); skipping duplicate engine."
+        return 0
+      fi
+    fi
   fi
-  if [ -z "$DEMOD_USER" ]; then
+
+  _target_user="$DEMOD_USER"
+  if [ -z "$_target_user" ] && [ -r "$ORCH_USERFILE" ]; then
+    _target_user="$(cat "$ORCH_USERFILE" 2>/dev/null || true)"
+  fi
+  if [ -z "$_target_user" ]; then
     echo "rc.demod: DEMOD_USER is not set in ${CONF}; start per-user with demod-user-start."
     return 0
   fi
@@ -64,7 +107,29 @@ run_as_user() {
     echo "rc.demod: /usr/bin/demod-user-start not found." >&2
     return 1
   fi
-  su -s /bin/sh "$DEMOD_USER" -c "DEMOD_RT_CORE='${DEMOD_RT_CORE:-2}' /usr/bin/demod-user-start ${action}"
+
+  _tuid="$(id -u "$_target_user" 2>/dev/null || true)"
+  _thome="$(awk -F: -v u="$_target_user" '$1 == u { print $6; exit }' /etc/passwd 2>/dev/null || true)"
+  [ -n "$_thome" ] || _thome="/home/${_target_user}"
+  _trun="/run/user/${_tuid:-1000}"
+  if [ "$(id -u)" -eq 0 ] && [ -n "$_tuid" ]; then
+    mkdir -p "$_trun" 2>/dev/null || true
+    chown "$_target_user" "$_trun" 2>/dev/null || true
+    chmod 0700 "$_trun" 2>/dev/null || true
+  fi
+
+  _env="HOME='${_thome}' XDG_RUNTIME_DIR='${_trun}' JACK_NO_AUDIO_RESERVATION=1 JACK_PROMISCUOUS_SERVER=audio DEMOD_RT_CORE='${DEMOD_RT_CORE:-2}'"
+  if [ "$(id -u)" -eq 0 ]; then
+    (
+      # shellcheck disable=SC3045 # BusyBox ash/Linux RT limits (no PAM in BusyBox su)
+      ulimit -r 95 2>/dev/null || true
+      # shellcheck disable=SC3045
+      ulimit -l unlimited 2>/dev/null || true
+      exec su -s /bin/sh "$_target_user" -c "${_env} /usr/bin/demod-user-start ${action}"
+    )
+  else
+    su -s /bin/sh "$_target_user" -c "${_env} /usr/bin/demod-user-start ${action}"
+  fi
 }
 
 case "${1:-}" in

@@ -8,7 +8,8 @@ On Monarchy — including the 4-core **Framework Laptop 13 RISC-V** (DeepComputi
 
 - **CPUs 0–1 (housekeeping):** OS, hardware IRQs (`irqaffinity=0,1`), `demod-orchestrator`, `demod-ui` (TERMINUS), and `demod-mixer`.
 - **CPUs 2–3 (isolated real-time):** `isolcpus=2,3 nohz_full=2,3 rcu_nocbs=2,3` on the kernel command line (`boards/framework13-riscv/extlinux.conf`), matched by `DEMOD_RT_CPUS="2-3"` and `DEMOD_RT_PRIO="80"` in `/etc/monarchy/demod.conf`.
-- **`scripts/demod-rt-pinned`:** Passed to `demod-orchestrator` as `--rt-binary /usr/bin/demod-rt-pinned`. Wraps `demod-rt` with `taskset -c "$DEMOD_RT_CPUS"` and `chrt -f "$DEMOD_RT_PRIO"`.
+- **Orchestrator supervision (`scripts/demod-user-start`):** Launches `demod-orchestrator` on `DEMOD_HOUSEKEEPING_CPUS` (`0-1`) with `--rt-binary /usr/bin/demod-rt`, `--rt-core "$DEMOD_RT_CORE"` (`2`), `--rt-priority "$DEMOD_RT_PRIO"` (`80`), and `--control-socket`. The orchestrator itself applies `sched_setaffinity(2)`, `sched_setscheduler(SCHED_FIFO, 80)`, and `mlockall(MCL_CURRENT|MCL_FUTURE)` before `execvp("demod-rt", ["--core", "2"])`.
+- **Standalone fallback (`scripts/demod-rt-pinned`):** Used when `demod-orchestrator` is not installed; wraps `demod-rt` with `taskset -c "$DEMOD_RT_CPUS"`, `chrt -f "$DEMOD_RT_PRIO"`, and `--core "$DEMOD_RT_CORE"`.
 - **RT scheduling limits:** `/etc/security/limits.d/99-monarchy-audio.conf` grants the `audio` group `rtprio 95`, `memlock unlimited`, and `nice -19`.
 - **Optional PipeWire autolink:** `scripts/demod-autolink` (enable with `DEMOD_AUTOLINK="yes"`) links `demod-rt:out_L/R` to `@DEFAULT_AUDIO_SINK@` via `pw-link` only when `demod-rt:out_L` has no outgoing link, never overriding manual routing.
 - **Optional remote mode:** Setting `DEMOD_ENGINE="remote"` and `DEMOD_REMOTE_ADDRESS="<host:port>"` in `/etc/monarchy/demod.conf` points `demod-ui` and `demod-mixer` at a remote DCF engine instead of starting a local engine.
@@ -20,13 +21,17 @@ On Monarchy — including the 4-core **Framework Laptop 13 RISC-V** (DeepComputi
 | `demod-quanta` | Pure C11 + Make (libc + libm only) | `slackbuilds/demod-quanta/` | **Verified:** all 14 CLIs cross-compiled with `riscv64-linux-gnu-gcc` and smoke-tested under `qemu-riscv64`. |
 | `dsp-ctl` | Rust (`clap`, `ratatui`, `crossterm`, `sysinfo`) | `slackbuilds/dsp-ctl/` | **Verified:** cross-compiled to `riscv64gc-unknown-linux-gnu` (1.2 MiB stripped) and smoke-tested under `qemu-riscv64`. |
 | `demod-mixer` | Pure Lua (`apps/mixer/`) | `slackbuilds/demod-mixer/` | **Ready (`noarch`):** architecture-independent Lua run by `demod-ui`. |
-| `demod-rt` | C11 + CMake + JACK / `pipewire-jack` | `slackbuilds/demod-rt/` | **IPC verified (21/21 tests pass under `qemu-riscv64`); full binary blocked on `riscv64` JACK/`pipewire-jack` sysroot.** |
-| `demod-ui` | C11 + Make + `SDL2` + `lua5.4` | `slackbuilds/demod-ui/` | **Blocked on `riscv64` `SDL2` + `lua5.4` sysroot.** |
-| `demod-orchestrator` | Haskell (Cabal + GHC) + C FFI helpers | `slackbuilds/demod-orchestrator/` | **C FFI (`demod_ffi_helpers.c`) cross-compiles to `riscv64`; Haskell binary needs GHC >= 9.12 (`riscv64` NCG) natively on the 8 GB board or a GHC cross-compiler.** |
+| `demod-rt` | C11 + CMake + JACK / `pipewire-jack` | `slackbuilds/demod-rt/` | **Verified:** cross-built via Nix `pkgsCross.riscv64`, relocated `.txz` (0 leaks), boot-tested under QEMU 6.18 `PREEMPT_RT` with real `jack2` + USB audio. |
+| `demod-ui` | C11 + Make + `SDL2` + `lua5.4` | `slackbuilds/demod-ui/` | **Verified:** cross-built via Nix `pkgsCross.riscv64`, relocated `.txz` (0 leaks). |
+| `demod-orchestrator` | Exsecutor core + portable C11/POSIX host (Haskell fallback on x86-64) | `slackbuilds/demod-orchestrator/` / Nix `demod-orchestrator-exsc-riscv64` | **Verified:** cross-built in 1 Nix derivation (`0` GHC), relocated `.txz` (1.4 MiB, 0 leaks), full-stack QEMU 6.18 `PREEMPT_RT` boot-tested (`PASS=11 FAIL=0`). |
 
-### Notes on `demod-orchestrator` (Haskell) on `riscv64`
+### Exsecutor `demod-orchestrator` on `riscv64` (and x86-64)
 
-GHC 9.12 (merged in GHC MR !13105) added a native `riscv64` code generator (NCG), and Debian `riscv64` ships a native `ghc` package. Because the Framework 13 RISC-V board has 8 GB of RAM, building `demod-orchestrator` natively on the board with GHC >= 9.12 + `cabal-install >= 3.14` (`--flag=-bt-midi`) is a viable path alongside building a GHC cross-compiler on x86-64. The control socket (`DeMoD/Control.hs`) speaks a stateful JSON-lines + STM + OSC + single-writer shared-memory protocol, so Monarchy does **not** ship a fake partial replacement.
+As of `ALH477/DeMoD` `main` commit `f08c414a8bc9c3f33e9cf429e3f17b5256a32e32` (merged PR #17), the Exsecutor implementation (`audio-stack/orchestrator-exsc/`: pure Exsecutor state machine + portable C11/POSIX host) is the default `demod-orchestrator` (Haskell moved to `demod-orchestrator-haskell` as a fallback on x86-64). It is feature-complete (Ulation pitch detection, `--synth` note tracker, Marketplace publisher, opt-in `BT_MIDI=1`), passes all 16 differential golden sessions against Haskell, and cross-compiles to `riscv64` in a single C11 derivation with no GHC:
+
+- **Nix attributes:** `packages.x86_64-linux.demod-orchestrator-exsc-riscv64` (cross via `pkgsCross.riscv64`) and `packages.riscv64-linux.demod-orchestrator` (native). Both install `bin/demod-orchestrator` and symlink `bin/demod-orchestrator-exsc`.
+- **Relocated `.txz` packaging:** 3 Nix closure paths (`libgcc`, `glibc`, `demod-orchestrator-exsc`, 32.6 MiB) convert via `scripts/monarchy-nix2txz.sh` into `demod-orchestrator-0.1.0-riscv64-1_monarchy.txz` (1.4 MiB, 22 ELFs, **0 `/nix/store` leaks**).
+- **Coordination & RT limits:** `rc.audio` and `rc.demod` raise `ulimit -r 95` and `ulimit -l unlimited` before `su` (BusyBox `su` has no PAM), so non-root `monarch` can run `jackd` and `demod-orchestrator` with real `SCHED_FIFO` 80, `sched_setaffinity(2)`, and `mlockall`. When `demod-orchestrator` is installed, `rc.audio` delegates engine startup to `demod-user-start` and `rc.demod` detects the running orchestrator so no duplicate engine is spawned; without an orchestrator installed, `rc.audio` falls back to `demod-ipc-init` + `demod-rt-pinned`.
 
 ### Packaging prebuilt NixOS `riscv64` closures into `.txz` (`scripts/monarchy-nix2txz.sh`)
 
@@ -84,9 +89,11 @@ Five DeMoD components (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod
   core `2` while `taskset -c 2-3` bounds the process to `DEMOD_RT_CPUS`.
 - **Latency verification:** see `boards/framework13-riscv/LATENCY.md`.
 
-## Boot-time USB audio auto-routing & latest DeMoD build (`ef0506c`)
+## Boot-time USB audio auto-routing & full DeMoD stack (`f08c414`)
 
-- **Upstream DeMoD commit:** `ALH477/DeMoD` `main` at `ef0506c38867b72db5abaed2cab5ec0eb9d2e2b4` (includes merged PR #7 golden capture harness and PR #10 pure-Exsecutor JSON codec; Exsecutor orchestrator PRs 3–9 are still in progress, so no standalone Exsecutor orchestrator binary exists yet).
+- **Upstream DeMoD commit:** `ALH477/DeMoD` `main` at `f08c414a8bc9c3f33e9cf429e3f17b5256a32e32` (Exsecutor `demod-orchestrator` is now the default on `main` via merged PR #17).
+- **Full-stack QEMU `riscv64` boot proof (`tests/boot/riscv64-demod-stack.sh`, `tests/boot/evidence/riscv64-demod-stack.log`):** Boots Linux 6.18.71 `PREEMPT_RT` with `qemu-xhci` + `usb-audio` and proves **11/11**: non-root `jackd` on CPUs `0-1`, non-root `demod-orchestrator` on CPUs `0-1` with `control.sock`, live JSON-lines `ping` (`ok:true, pong:true`) and `get_health` (`alive:true, status:"running", xruns:0`) replies, supervised `demod-rt` (`PPid` = orchestrator, `--core 2`, `Cpus_allowed_list=2`, `SCHED_FIFO` priority 80 via `chrt -p`), single engine instance, `jack_lsp -c` playback wiring, fail-closed LKG fallback on poisoned `demod.conf` (`DEMOD_RT_CORE=4`), and clean `rc.demod stop` shutdown.
+- **Untested on physical hardware:** Real JH7110 audio latency, duplex USB capture, and 64x2 buffer stability remain untested until run on the physical Framework 13 RISC-V (FML13V01) board (QEMU `usb-audio` is playback-only and uses a VM-only 1024x3 `audio.conf`).
 - **RISC-V `jack2` server package:** cross-built lean `jack2-1.9.22` (ALSA driver + `jackd`, `jack_connect`, `jack_lsp`, `jack_wait`, `jack_cpu_load`, `alsa.conf`; no D-Bus, no FireWire, no PulseAudio) with zero `/nix/store` leaks.
 - **Standalone IPC init:** until `demod-orchestrator` is available on `riscv64`, `demod-rt` ships a small `demod-ipc-init` helper (built from upstream `audio-stack/ipc/include/demod_shm.h`) that `rc.audio` runs before `demod-rt-pinned` when `/dev/shm/demod-params` does not yet exist.
 - **Automatic routing (`rc.audio` + `demod-autolink`):** at boot and on USB hotplug (`mdev` / `udev`), `/etc/rc.d/rc.audio` discovers the USB interface, launches `jackd` as the non-root audio user on housekeeping CPUs `0-1` at `SCHED_FIFO` 70, starts `demod-rt` on isolated core 2, and runs `demod-autolink --backend jack --once` to connect `system:capture_1/2 -> demod-rt:in_L/R` and `demod-rt:out_L/R -> system:playback_1/2` without overriding manual routing. See [`docs/AUDIO.md`](AUDIO.md).

@@ -2,6 +2,8 @@
 #
 # Slackware 15.0 / SBo prerequisites + Monarchy SlackBuilds (slackbuilds/demod-*
 # and slackbuilds/dsp-ctl). Local core-pinned engine is the default.
+# On riscv64 (and x86-64 from DeMoD main >= f08c414), demod-orchestrator is the
+# Exsecutor C11/POSIX implementation (no GHC required).
 
 # Slackware base / audio runtime
 alsa-lib
@@ -12,7 +14,7 @@ wireplumber
 SDL2
 util-linux
 
-# Monarchy DeMoD SlackBuilds (build from slackbuilds/)
+# Monarchy DeMoD SlackBuilds / relocated .txz packages
 demod-ui
 demod-mixer
 demod-quanta

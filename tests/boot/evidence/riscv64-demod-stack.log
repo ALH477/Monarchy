@@ -1,0 +1,430 @@
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 4
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : syscon-reboot
+Platform Shutdown Device  : syscon-poweroff
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 357 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 101 KB
+Firmware Heap Offset      : 0x4f000
+Firmware Heap Size        : 41 KB (total), 2 KB (reserved), 11 KB (used), 27 KB (free)
+Firmware Scratch Size     : 4096 B (total), 416 B (used), 3680 B (free)
+Runtime SBI Version       : 2.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 1
+Domain0 HARTs             : 0*,1*,2*,3*
+Domain0 Region00          : 0x0000000000100000-0x0000000000100fff M: (I,R,W) S/U: (R,W)
+Domain0 Region01          : 0x0000000010000000-0x0000000010000fff M: (I,R,W) S/U: (R,W)
+Domain0 Region02          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region03          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region04          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region05          : 0x000000000c400000-0x000000000c5fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region06          : 0x000000000c000000-0x000000000c3fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region07          : 0x0000000000000000-0xffffffffffffffff M: () S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x00000000bfe00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 1
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : sstc,zicntr,zihpm,zicboz,zicbom,sdtrig,svadu
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 2 bits
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Info       : 16 (0x0007fff8)
+Boot HART Debug Triggers  : 2 triggers
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+[    0.000000] Booting Linux on hartid 1
+[    0.000000] Linux version 6.18.71-gbe9ccf64f0b6 (box@grok-bot-vm-481289587) (riscv64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #4 SMP PREEMPT_RT Thu Dec 24 15:57:26 PST 2026
+[    0.000000] random: crng init done
+[    0.000000] Machine model: riscv-virtio,qemu
+[    0.000000] SBI specification v2.0 detected
+[    0.000000] SBI implementation ID=0x1 Version=0x10005
+[    0.000000] SBI TIME extension detected
+[    0.000000] SBI IPI extension detected
+[    0.000000] SBI RFENCE extension detected
+[    0.000000] SBI SRST extension detected
+[    0.000000] SBI DBCN extension detected
+[    0.000000] efi: UEFI not found.
+[    0.000000] cma: Reserved 16 MiB at 0x00000000bee00000
+[    0.000000] OF: reserved mem: 0x0000000080000000..0x000000008003ffff (256 KiB) nomap non-reusable mmode_resv1@80000000
+[    0.000000] OF: reserved mem: 0x0000000080040000..0x000000008005ffff (128 KiB) nomap non-reusable mmode_resv0@80040000
+[    0.000000] Zone ranges:
+[    0.000000]   DMA32    [mem 0x0000000080000000-0x00000000bfffffff]
+[    0.000000]   Normal   empty
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000080000000-0x000000008005ffff]
+[    0.000000]   node   0: [mem 0x0000000080060000-0x00000000bfffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000080000000-0x00000000bfffffff]
+[    0.000000] SBI HSM extension detected
+[    0.000000] riscv: base ISA extensions acdfhim
+[    0.000000] riscv: ELF capabilities acdfim
+[    0.000000] Queued spinlock using Ziccrse: enabled
+[    0.000000] percpu: Embedded 32 pages/cpu s92656 r8192 d30224 u131072
+[    0.000000] Kernel command line: console=ttyS0,115200n8 root=/dev/vda2 rw isolcpus=2-3 nohz_full=2-3 rcu_nocbs=2-3
+[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.000000] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.000000] software IO TLB: SWIOTLB bounce buffer size adjusted to 1MB
+[    0.000000] software IO TLB: area num 4.
+[    0.000000] software IO TLB: mapped [mem 0x00000000bcc80000-0x00000000bcd80000] (1MB)
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 262144
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU event tracing is enabled.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=4.
+[    0.000000] rcu: 	RCU priority boosting: priority 1 delay 500 ms.
+[    0.000000] rcu: 	RCU_SOFTIRQ processing moved to rcuc kthreads.
+[    0.000000] 	No expedited grace period (rcu_normal_after_boot).
+[    0.000000] 	Trampoline variant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 100 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=4
+[    0.000000] RCU Tasks: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.000000] RCU Tasks Trace: Setting shift to 2 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=4.
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+[    0.000000] riscv-intc: 64 local interrupts mapped
+[    0.000000] riscv: providing IPIs using SBI IPI extension
+[    0.000000] NO_HZ: Full dynticks CPUs: 2-3.
+[    0.000000] rcu: 	Offload RCU callbacks from CPUs: 2-3.
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+[    0.000000] clocksource: riscv_clocksource: mask: 0xffffffffffffffff max_cycles: 0x24e6a1710, max_idle_ns: 440795202120 ns
+[    0.000078] sched_clock: 64 bits at 10MHz, resolution 100ns, wraps every 4398046511100ns
+[    0.000241] riscv-timer: Timer interrupt in S-mode is available via sstc extension
+[    0.011481] Console: colour dummy device 80x25
+[    0.015119] Calibrating delay loop (skipped), value calculated using timer frequency.. 20.00 BogoMIPS (lpj=10000)
+[    0.015288] pid_max: default: 32768 minimum: 301
+[    0.018882] LSM: initializing lsm=capability,yama
+[    0.019793] Yama: becoming mindful.
+[    0.022259] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.022331] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.102140] riscv: ELF compat mode supported
+[    0.103778] ASID allocator using 16 bits (65536 entries)
+[    0.106196] rcu: Hierarchical SRCU implementation.
+[    0.106241] rcu: 	Max phase no-delay instances is 400.
+[    0.112852] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.116595] EFI services will not be available.
+[    0.118193] smp: Bringing up secondary CPUs ...
+[    0.142181] smp: Brought up 1 node, 4 CPUs
+[    0.152228] Memory: 960488K/1048576K available (12747K kernel code, 5973K rwdata, 6144K rodata, 2461K init, 465K bss, 67052K reserved, 16384K cma-reserved)
+[    0.163788] devtmpfs: initialized
+[    0.188776] posixtimers hash table entries: 2048 (order: 5, 81920 bytes, linear)
+[    0.189392] futex hash table entries: 1024 (65536 bytes on 1 NUMA nodes, total 64 KiB, linear).
+[    0.194708] pinctrl core: initialized pinctrl subsystem
+[    0.206677] DMI not present or invalid.
+[    0.210189] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.225790] DMA: preallocated 128 KiB GFP_KERNEL pool for atomic allocations
+[    0.227451] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA32 pool for atomic allocations
+[    0.228609] audit: initializing netlink subsys (disabled)
+[    0.232224] audit: type=2000 audit(0.176:1): state=initialized audit_enabled=0 res=1
+[    0.239931] thermal_sys: Registered thermal governor 'step_wise'
+[    0.240628] cpuidle: using governor ladder
+[    0.240918] cpuidle: using governor menu
+[    0.252370] cpu1: Ratio of byte access time to unaligned word access is 7.07, unaligned accesses are fast
+[    0.252380] cpu3: Ratio of byte access time to unaligned word access is 7.28, unaligned accesses are fast
+[    0.252391] cpu2: Ratio of byte access time to unaligned word access is 5.88, unaligned accesses are fast
+[    0.258637] cpu0: Ratio of byte access time to unaligned word access is 5.50, unaligned accesses are fast
+[    0.300027] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    0.300079] HugeTLB: 16380 KiB vmemmap can be freed for a 1.00 GiB page
+[    0.300105] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    0.300112] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    0.310987] ACPI: Interpreter disabled.
+[    0.311859] iommu: Default domain type: Translated
+[    0.311899] iommu: DMA domain TLB invalidation policy: strict mode
+[    0.318238] SCSI subsystem initialized
+[    0.323313] usbcore: registered new interface driver usbfs
+[    0.323726] usbcore: registered new interface driver hub
+[    0.323970] usbcore: registered new device driver usb
+[    0.327825] Advanced Linux Sound Architecture Driver Initialized.
+[    0.354666] vgaarb: loaded
+[    0.359171] clocksource: Switched to clocksource riscv_clocksource
+[    0.366171] pnp: PnP ACPI: disabled
+[    0.412488] NET: Registered PF_INET protocol family
+[    0.414139] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    0.422741] tcp_listen_portaddr_hash hash table entries: 512 (order: 3, 20480 bytes, linear)
+[    0.423056] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.423427] TCP bind hash table entries: 8192 (order: 8, 655360 bytes, linear)
+[    0.425690] TCP: Hash tables configured (established 8192 bind 8192)
+[    0.427081] UDP hash table entries: 512 (order: 5, 81920 bytes, linear)
+[    0.427513] UDP-Lite hash table entries: 512 (order: 5, 81920 bytes, linear)
+[    0.429553] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.435989] RPC: Registered named UNIX socket transport module.
+[    0.436047] RPC: Registered udp transport module.
+[    0.436059] RPC: Registered tcp transport module.
+[    0.436069] RPC: Registered tcp-with-tls transport module.
+[    0.436079] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    0.436260] PCI: CLS 0 bytes, default 64
+[    0.441485] Initialise system trusted keyrings
+[    0.445706] workingset: timestamp_bits=62 max_order=18 bucket_order=0
+[    0.454515] NFS: Registering the id_resolver key type
+[    0.455193] Key type id_resolver registered
+[    0.455263] Key type id_legacy registered
+[    0.457456] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
+[    0.457591] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
+[    0.459370] 9p: Installing v9fs 9p2000 file system support
+[    0.463900] Key type asymmetric registered
+[    0.464052] Asymmetric key parser 'x509' registered
+[    0.464610] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 244)
+[    0.465887] io scheduler mq-deadline registered
+[    0.466021] io scheduler kyber registered
+[    0.466487] io scheduler bfq registered
+[    0.481579] riscv-plic: plic@c000000: mapped 95 interrupts with 4 handlers for 8 contexts.
+[    0.488173] pci-host-generic 30000000.pci: host bridge /soc/pci@30000000 ranges:
+[    0.489105] pci-host-generic 30000000.pci:       IO 0x0003000000..0x000300ffff -> 0x0000000000
+[    0.489756] pci-host-generic 30000000.pci:      MEM 0x0040000000..0x007fffffff -> 0x0040000000
+[    0.489872] pci-host-generic 30000000.pci:      MEM 0x0400000000..0x07ffffffff -> 0x0400000000
+[    0.490519] pci-host-generic 30000000.pci: Memory resource size exceeds max for 32 bits
+[    0.491307] pci-host-generic 30000000.pci: ECAM at [mem 0x30000000-0x3fffffff] for [bus 00-ff]
+[    0.493559] pci-host-generic 30000000.pci: PCI host bridge to bus 0000:00
+[    0.493923] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    0.494007] pci_bus 0000:00: root bus resource [io  0x0000-0xffff]
+[    0.494057] pci_bus 0000:00: root bus resource [mem 0x40000000-0x7fffffff]
+[    0.494071] pci_bus 0000:00: root bus resource [mem 0x400000000-0x7ffffffff]
+[    0.495910] pci 0000:00:00.0: [1b36:0008] type 00 class 0x060000 conventional PCI endpoint
+[    0.501971] pci 0000:00:01.0: [1b36:000d] type 00 class 0x0c0330 PCIe Root Complex Integrated Endpoint
+[    0.502272] pci 0000:00:01.0: BAR 0 [mem 0x00000000-0x00003fff 64bit]
+[    0.502628] pci 0000:00:01.0: enabling Extended Tags
+[    0.503856] pci 0000:00:02.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    0.503978] pci 0000:00:02.0: BAR 0 [io  0x0000-0x007f]
+[    0.504008] pci 0000:00:02.0: BAR 1 [mem 0x00000000-0x00000fff]
+[    0.504025] pci 0000:00:02.0: BAR 4 [mem 0x00000000-0x00003fff 64bit pref]
+[    0.507009] pci 0000:00:01.0: BAR 0 [mem 0x400000000-0x400003fff 64bit]: assigned
+[    0.507346] pci 0000:00:02.0: BAR 4 [mem 0x400004000-0x400007fff 64bit pref]: assigned
+[    0.507393] pci 0000:00:02.0: BAR 1 [mem 0x40000000-0x40000fff]: assigned
+[    0.507433] pci 0000:00:02.0: BAR 0 [io  0x0080-0x00ff]: assigned
+[    0.507848] pci_bus 0000:00: resource 4 [io  0x0000-0xffff]
+[    0.507882] pci_bus 0000:00: resource 5 [mem 0x40000000-0x7fffffff]
+[    0.507895] pci_bus 0000:00: resource 6 [mem 0x400000000-0x7ffffffff]
+[    0.509366] pci 0000:00:01.0: enabling device (0000 -> 0002)
+[    0.531761] virtio-pci 0000:00:02.0: enabling device (0000 -> 0003)
+[    0.683346] Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+[    0.702215] printk: legacy console [ttyS0] disabled
+[    0.707391] 10000000.serial: ttyS0 at MMIO 0x10000000 (irq = 13, base_baud = 230400) is a 16550A
+[    0.710218] printk: legacy console [ttyS0] enabled
+[    0.752238] loop: module loaded
+[    0.753846] virtio_blk virtio0: 4/0/0 default/read/poll queues
+[    0.763727] virtio_blk virtio0: [vda] 466944 512-byte logical blocks (239 MB/228 MiB)
+[    0.781503]  vda: vda1 vda2
+[    0.799047] e1000e: Intel(R) PRO/1000 Network Driver
+[    0.799074] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[    0.803614] xhci_hcd 0000:00:01.0: xHCI Host Controller
+[    0.804382] xhci_hcd 0000:00:01.0: new USB bus registered, assigned bus number 1
+[    0.809279] xhci_hcd 0000:00:01.0: hcc params 0x00087001 hci version 0x100 quirks 0x0000000000000010
+[    0.814321] xhci_hcd 0000:00:01.0: xHCI Host Controller
+[    0.814382] xhci_hcd 0000:00:01.0: new USB bus registered, assigned bus number 2
+[    0.814543] xhci_hcd 0000:00:01.0: Host supports USB 3.0 SuperSpeed
+[    0.830215] hub 1-0:1.0: USB hub found
+[    0.831749] hub 1-0:1.0: 4 ports detected
+[    0.840622] usb usb2: We don't know the algorithms for LPM for this host, disabling LPM.
+[    0.844517] hub 2-0:1.0: USB hub found
+[    0.845190] hub 2-0:1.0: 4 ports detected
+[    0.851301] usbcore: registered new interface driver uas
+[    0.853950] usbcore: registered new interface driver usb-storage
+[    0.856846] mousedev: PS/2 mouse device common for all mice
+[    0.862927] goldfish_rtc 101000.rtc: registered as rtc0
+[    0.863577] goldfish_rtc 101000.rtc: setting system clock to 2026-12-25T03:03:48 UTC (1798167828)
+[    0.871031] sdhci: Secure Digital Host Controller Interface driver
+[    0.871055] sdhci: Copyright(c) Pierre Ossman
+[    0.871180] Synopsys Designware Multimedia Card Interface Driver
+[    0.871910] sdhci-pltfm: SDHCI platform and OF driver helper
+[    0.875669] usbcore: registered new interface driver usbhid
+[    0.875822] usbhid: USB HID core driver
+[    0.877117] riscv-pmu-sbi: SBI PMU extension is available
+[    0.877997] riscv-pmu-sbi: 16 firmware and 18 hardware counters
+[    0.878076] riscv-pmu-sbi: Perf sampling/filtering is not supported as sscof extension is not available
+[    0.892419] NET: Registered PF_INET6 protocol family
+[    0.905534] Segment Routing with IPv6
+[    0.906177] In-situ OAM (IOAM) with IPv6
+[    0.907360] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[    0.912166] NET: Registered PF_PACKET protocol family
+[    0.913193] 9pnet: Installing 9P2000 support
+[    0.913620] Key type dns_resolver registered
+[    0.968252] Loading compiled-in X.509 certificates
+[    1.084268] usb 1-1: new full-speed USB device number 2 using xhci_hcd
+[    1.228402] clk: Disabling unused clocks
+[    1.228993] PM: genpd: Disabling unused power domains
+[    1.231538] ALSA device list:
+[    1.231794]   No soundcards found.
+[    1.241162] check access for rdinit=/init failed: -2, ignoring
+[    1.480791] EXT4-fs (vda2): mounted filesystem 3413160a-1bdb-4331-9be2-c6c5a4815d99 r/w with ordered data mode. Quota mode: disabled.
+[    1.481341] VFS: Mounted root (ext4 filesystem) on device 254:2.
+[    1.484485] devtmpfs: mounted
+[    1.584549] Freeing unused kernel image (initmem) memory: 2460K
+[    1.585882] Run /sbin/init as init process
+MonarchyOS riscv64: rc.S complete
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+fs.suid_dumpable = 0
+kernel.yama.ptrace_scope = 1
+kernel.randomize_va_space = 2
+net.core.bpf_jit_harden = 2
+kernel.unprivileged_bpf_disabled = 1
+fs.protected_hardlinks = 1
+fs.protected_symlinks = 1
+fs.protected_fifos = 2
+fs.protected_regular = 2
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv6.conf.all.accept_source_route = 0
+net.ipv6.conf.default.accept_source_route = 0
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
+rc.sysctl-monarchy: applied /etc/sysctl.d/99-monarchy-security.conf (source: live)
+rc.firewall: FATAL: nftables ('nft') not found. Install the nftables package (Slackware: installpkg nftables).
+rc.inet1: REFUSED: firewall failed to load (/run/monarchy-firewall.failed); keeping external network interfaces down (loopback only)
+rc.sshd: sshd binary not found; install openssh package
+rc.rtaudio: applying real-time audio tuning (housekeeping=0-1, isolated=2-3)
+  [skip] cpufreq: no scaling_governor nodes under /sys
+  [skip] cpuidle: no deep idle states (>state0) on CPUs 2-3
+  [keep] workqueue.cpumask = 3
+  [set]  kernel.timer_migration: 1 -> 0
+  [keep] kernel.sched_rt_runtime_us = 950000
+  [set]  vm.swappiness: 60 -> 10
+  [set]  vm.stat_interval: 1 -> 120
+  [set]  vm.compaction_proactiveness: 20 -> 0
+  [set]  irq14(usb).smp_affinity: f -> 3
+  [set]  irq/14 (usb, pid 92) -> SCHED_FIFO 75
+  [set]  pinned 6 rcuo* kthread(s) to CPUs 0-1
+[    4.097785] mc: Linux media interface: v0.10
+[    4.172047] usbcore: registered new interface driver snd-usb-audio
+rc.audio: USB audio 'QEMU QEMU USB Audio' (hw:0) 48000 Hz / 1024x3 = 64.00 ms, jackd on CPUs 0-1 prio 70, demod-rt wired 0 in / 2 out
+rc.rtaudio: applying real-time audio tuning (housekeeping=0-1, isolated=2-3)
+  [skip] cpufreq: no scaling_governor nodes under /sys
+  [skip] cpuidle: no deep idle states (>state0) on CPUs 2-3
+  [keep] workqueue.cpumask = 3
+  [keep] kernel.timer_migration = 0
+  [keep] kernel.sched_rt_runtime_us = 950000
+  [keep] vm.swappiness = 10
+  [keep] vm.stat_interval = 120
+  [keep] vm.compaction_proactiveness = 0
+  [keep] irq14(usb).smp_affinity = 3
+  [set]  irq/14 (usb, pid 92) -> SCHED_FIFO 75
+  [set]  pinned 6 rcuo* kthread(s) to CPUs 0-1
+rc.demod: demod-orchestrator already running (pid 380); skipping duplicate engine.
+
+==================================================================
+  MonarchyOS riscv64 -- Framework Laptop 13 (FML13V01 / JH7110)
+==================================================================
+  Host:   monarchy-riscv    Kernel: 6.18.71-gbe9ccf64f0b6
+  IPv4:   (no IPv4 address yet -- plug in USB-Ethernet or check rc.inet1)
+  Audio:  USB audio 'QEMU QEMU USB Audio' (hw:0) 48000 Hz / 1024x3 = 64.00 ms, jackd on CPUs 0-1 prio 70, demod-rt wired 0 in / 2 out
+  SSH:    ssh monarch@<ip>  (port 22; password change forced on 1st login)
+  SECURITY: Remove /etc/ssh/sshd_config.d/50-monarchy-firstboot.conf
+            after installing your SSH public key.
+==================================================================
+
+=== MONARCHY RISCV64 FULL DEMOD STACK BOOT TEST START ===
+KERNEL: Linux monarchy-riscv 6.18.71-gbe9ccf64f0b6 #4 SMP PREEMPT_RT Thu Dec 24 15:57:26 PST 2026 riscv64 GNU/Linux
+ISOLATED: 2-3
+[STACK-PASS] PREEMPT_RT kernel active
+[STACK-PASS] USB audio card0 enumerated with stream0
+[STACK-PASS] jackd running non-root uid=1000 pid=340 cpus=0-1 (pid 340's current scheduling policy: SCHED_OTHER pid 340's current scheduling priority: 0 )
+[STACK-PASS] demod-orchestrator running uid=1000 pid=380 cpus=0-1 sock=/run/user/1000/demod/control.sock
+CTL start: 12.21 29.78
+CTL after ping: 18.79 49.00
+CTL after health: 26.18 70.64
+CTL ping:   {"data":{"pong":true,"queued":true},"id":"ping","ok":true,"v":1}
+CTL health: {"data":{"alive":true,"callbacks":894,"children":[{"name":"demod-rt","restarts":0,"status":"running","uptime_us":19467663}],"cpu_load":1.3776563107967377e-2,"hb_us":26148818,"now_us":26153180,"xruns":0},"id":"health","ok":true,"v":1}
+[STACK-PASS] JSON control socket replied ok:true to ping and get_health
+demod-rt pid=389 ppid=380 (orch=380) cpus=2 cmd=[/opt/monarchy/demod-rt/bin/demod-rt --core 2 ] chrt=[pid 389's current scheduling policy: SCHED_FIFO pid 389's current scheduling priority: 80 ]
+[STACK-PASS] demod-rt supervised (ppid=380), --core 2, affinity=2, SCHED_FIFO prio 80
+[STACK-PASS] Single demod-orchestrator and single demod-rt (no duplicate engines)
+--- jack_lsp -c ---
+Cannot lock down 107341340 byte memory area (Cannot allocate memory)
+system:playback_1
+   demod-rt:out_L
+system:playback_2
+   demod-rt:out_R
+demod-rt:in_L
+demod-rt:in_R
+demod-rt:out_L
+   system:playback_1
+demod-rt:out_R
+   system:playback_2
+[STACK-PASS] jack_lsp -c confirms demod-rt:out_L/R -> system:playback_1/2
+[STACK-PASS] demod.conf judged and LKG saved
+rc.demod: REJECTED '/etc/monarchy/demod.conf' by monarchy-demodcheck: monarchy-demodcheck: line 3: DEMOD_RT_CORE is not in DEMOD_RT_CPUS
+monarchy-demodcheck: 1 error
+rc.demod: FALLBACK: keeping last-known-good '/var/lib/monarchy/lkg/demod.conf'
+demod-user-start: REJECTED '/etc/monarchy/demod.conf' by monarchy-demodcheck: monarchy-demodcheck: line 3: DEMOD_RT_CORE is not in DEMOD_RT_CPUS
+monarchy-demodcheck: 1 error
+demod-user-start: FALLBACK: keeping last-known-good '/var/lib/monarchy/lkg/demod.conf'
+demod-user-start: stopped
+demod-user-start: started demod-orchestrator (pid 721, hk=0-1, rt=2-3 core=2 prio=80)
+[STACK-PASS] Poisoned demod.conf (DEMOD_RT_CORE=4) rejected; LKG kept demod-rt on core 2
+rc.demod: REJECTED '/etc/monarchy/demod.conf' by monarchy-demodcheck: monarchy-demodcheck: line 3: DEMOD_RT_CORE is not in DEMOD_RT_CPUS
+monarchy-demodcheck: 1 error
+rc.demod: FALLBACK: keeping last-known-good '/var/lib/monarchy/lkg/demod.conf'
+demod-user-start: REJECTED '/etc/monarchy/demod.conf' by monarchy-demodcheck: monarchy-demodcheck: line 3: DEMOD_RT_CORE is not in DEMOD_RT_CPUS
+monarchy-demodcheck: 1 error
+demod-user-start: FALLBACK: keeping last-known-good '/var/lib/monarchy/lkg/demod.conf'
+demod-user-start: stopped
+[STACK-PASS] Clean shutdown: demod-orchestrator and demod-rt exited and control socket removed
+--- orchestrator.log (tail) ---
+[orchestrator] shutdown complete
+[orchestrator] DeMoD Orchestrator starting
+[orchestrator] config: rt=/usr/bin/demod-rt core=2 prio=80 faust=0 plugins
+[orchestrator] IPC regions created
+[orchestrator] Ulation Engine initialized
+[orchestrator] OSC Router initialized
+[orchestrator] Supervisor initialized
+[orchestrator] RT audio child spec registered
+[demod-rt] launching
+[supervisor] supervisor active
+[control] listening on /run/user/1000/demod/control.sock
+[demod-rt] pid=724
+[demod-rt] starting on core 2, 0 Faust plugins
+[demod-rt] snake TX ring created: /demod-snake-tx (65536 samples)
+[demod-rt] active — sr=48000 buf=1024 (21.333ms)
+[orchestrator] shutdown requested
+[supervisor] supervisor exiting
+[control] socket closed
+[orchestrator] shutting down children
+[supervisor] shutting down all children
+[demod-rt] SIGTERM → 724
+[demod-rt] shutting down — 253 callbacks, 0 xruns, cpu=1.3%
+[demod-rt] exited after SIGTERM
+[orchestrator] destroying IPC regions
+[orchestrator] shutdown complete
+=== MONARCHY RISCV64 FULL DEMOD STACK RESULT: PASS=11 FAIL=0 ===
+[   37.195201] reboot: Power down

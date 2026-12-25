@@ -156,10 +156,16 @@ may not be in the lean image), e.g. `taskset -c 0-1 stress-ng --cpu 2 --io 2 --v
 and run cyclictest at the same time. Follow boards/framework13-riscv/LATENCY.md in
 the repo for the full procedure.
 
-DeMoD engine smoke test:
+DeMoD orchestrator + engine check:
 ```sh
-/usr/bin/demod-rt-pinned --help 2>&1 | head
-# expect it to report core 2 (not core 4) when started via demod-rt-pinned
+/etc/rc.d/rc.demod status
+pidof demod-orchestrator demod-rt
+# Check demod-rt is supervised by demod-orchestrator on core 2 at SCHED_FIFO 80:
+DPID="$(pidof demod-rt | awk '{print $1}')"
+grep -E '^(PPid|Cpus_allowed_list):' "/proc/${DPID}/status"
+chrt -p "$DPID"                           # expect SCHED_FIFO priority 80
+tr '\0' ' ' < "/proc/${DPID}/cmdline"; echo  # expect --core 2
+ls -la "/run/user/$(id -u monarch)/demod/control.sock"
 ```
 
 

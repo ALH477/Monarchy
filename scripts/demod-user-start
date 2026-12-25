@@ -1,10 +1,12 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # scripts/demod-user-start -- per-user DeMoD engine supervisor (no systemd).
-# Starts demod-orchestrator on DEMOD_HOUSEKEEPING_CPUS with --rt-core <DEMOD_RT_CORE>
-# and explicit --control-socket, and demod-rt pinned to DEMOD_RT_CPUS at SCHED_FIFO.
+# Starts demod-orchestrator (Exsecutor default, or Haskell fallback on x86-64)
+# on DEMOD_HOUSEKEEPING_CPUS with --rt-core <DEMOD_RT_CORE>, --rt-priority
+# <DEMOD_RT_PRIO>, and explicit --control-socket. The orchestrator supervises
+# demod-rt with sched_setaffinity(rt_core), SCHED_FIFO, and mlockall.
 # Mandatory Exsecutor judge: monarchy-demodcheck.
 # SPDX-License-Identifier: BSD-2-Clause
-set -euo pipefail
+set -eu
 
 CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
 # Locate mandatory fail-closed judge library
@@ -46,24 +48,39 @@ if [ -z "$RT_CORE" ]; then
   RT_CORE="${first_part%%-*}"
   RT_CORE="${RT_CORE:-2}"
 fi
+RT_PRIO="${DEMOD_RT_PRIO:-80}"
 HK_CPUS="${DEMOD_HOUSEKEEPING_CPUS:-0-1}"
 AUTOLINK="${DEMOD_AUTOLINK:-no}"
-ORCH_BIN="${DEMOD_ORCHESTRATOR_BIN:-/usr/bin/demod-orchestrator}"
-RT_WRAPPER="${DEMOD_RT_WRAPPER:-/usr/bin/demod-rt-pinned}"
+
+ORCH_BIN="${DEMOD_ORCHESTRATOR_BIN:-}"
+if [ -z "$ORCH_BIN" ]; then
+  if [ -x /usr/bin/demod-orchestrator ]; then
+    ORCH_BIN="/usr/bin/demod-orchestrator"
+  elif [ -x /usr/bin/demod-orchestrator-exsc ]; then
+    ORCH_BIN="/usr/bin/demod-orchestrator-exsc"
+  elif command -v demod-orchestrator >/dev/null 2>&1; then
+    ORCH_BIN="$(command -v demod-orchestrator)"
+  elif command -v demod-orchestrator-exsc >/dev/null 2>&1; then
+    ORCH_BIN="$(command -v demod-orchestrator-exsc)"
+  else
+    ORCH_BIN="/usr/bin/demod-orchestrator"
+  fi
+fi
+
+RT_BIN="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"
 AUTOLINK_BIN="${DEMOD_AUTOLINK_BIN:-/usr/bin/demod-autolink}"
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 RUN_DIR="${RUNTIME_DIR}/demod"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/demod"
+STATE_DIR="${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/demod"
 SOCK="${DEMOD_CONTROL_SOCK:-${RUN_DIR}/control.sock}"
 ORCH_PIDFILE="${RUN_DIR}/orchestrator.pid"
 AUTO_PIDFILE="${RUN_DIR}/autolink.pid"
 
 is_running() {
-  local pf="$1"
-  [ -r "$pf" ] || return 1
-  local pid
-  pid="$(cat "$pf")"
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+  _pf="$1"
+  [ -r "$_pf" ] || return 1
+  _pid="$(cat "$_pf" 2>/dev/null || true)"
+  [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null
 }
 
 start_demod() {
@@ -79,17 +96,28 @@ start_demod() {
   if is_running "$ORCH_PIDFILE"; then
     echo "demod-user-start: demod-orchestrator already running (pid $(cat "$ORCH_PIDFILE"))"
   else
-    local rt_arg="$RT_WRAPPER"
-    if [ ! -x "$rt_arg" ]; then rt_arg="${DEMOD_RT_BIN:-/usr/bin/demod-rt}"; fi
-    # MD-20: pass --rt-core explicitly (orchestrator otherwise defaults --core to 4)
-    # and always pass --control-socket (orchestrator ignores XDG_RUNTIME_DIR).
-    local cmd=("$ORCH_BIN" --control-socket "$SOCK" --rt-binary "$rt_arg" --rt-core "$RT_CORE" --data-dir "$STATE_DIR")
-    if [ -n "$HK_CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$HK_CPUS" true 2>/dev/null; then
-      cmd=(taskset -c "$HK_CPUS" "${cmd[@]}")
+    # Both Exsecutor and Haskell demod-orchestrator apply sched_setaffinity(rt_core),
+    # SCHED_FIFO (--rt-priority), and mlockall before execing --rt-binary with --core.
+    _rt_arg="$RT_BIN"
+    if [ -n "${DEMOD_RT_WRAPPER:-}" ] && [ -x "$DEMOD_RT_WRAPPER" ]; then
+      _rt_arg="$DEMOD_RT_WRAPPER"
+    elif [ ! -x "$_rt_arg" ] && [ -x /usr/bin/demod-rt-pinned ]; then
+      _rt_arg="/usr/bin/demod-rt-pinned"
     fi
-    "${cmd[@]}" >> "${STATE_DIR}/orchestrator.log" 2>&1 &
+    # Pass --rt-core explicitly (orchestrator otherwise defaults --core to 4)
+    # and always pass --control-socket (orchestrator ignores XDG_RUNTIME_DIR).
+    set -- "$ORCH_BIN" \
+      --control-socket "$SOCK" \
+      --rt-binary "$_rt_arg" \
+      --rt-core "$RT_CORE" \
+      --rt-priority "$RT_PRIO" \
+      --data-dir "$STATE_DIR"
+    if [ -n "$HK_CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$HK_CPUS" true 2>/dev/null; then
+      set -- taskset -c "$HK_CPUS" "$@"
+    fi
+    "$@" >> "${STATE_DIR}/orchestrator.log" 2>&1 &
     echo "$!" > "$ORCH_PIDFILE"
-    echo "demod-user-start: started demod-orchestrator (pid $(cat "$ORCH_PIDFILE"), hk=${HK_CPUS}, rt=${RT_CPUS} core=${RT_CORE} prio=${DEMOD_RT_PRIO:-80})"
+    echo "demod-user-start: started demod-orchestrator (pid $(cat "$ORCH_PIDFILE"), hk=${HK_CPUS}, rt=${RT_CPUS} core=${RT_CORE} prio=${RT_PRIO})"
   fi
   if [ "$AUTOLINK" = "yes" ] && [ -x "$AUTOLINK_BIN" ]; then
     if ! is_running "$AUTO_PIDFILE"; then
@@ -101,11 +129,20 @@ start_demod() {
 }
 
 stop_demod() {
-  for pf in "$AUTO_PIDFILE" "$ORCH_PIDFILE"; do
-    if is_running "$pf"; then
-      kill "$(cat "$pf")" 2>/dev/null || true
+  for _pf in "$AUTO_PIDFILE" "$ORCH_PIDFILE"; do
+    if is_running "$_pf"; then
+      _spid="$(cat "$_pf")"
+      kill "$_spid" 2>/dev/null || true
+      _w=0
+      while kill -0 "$_spid" 2>/dev/null && [ "$_w" -lt 6 ]; do
+        sleep 1
+        _w=$((_w + 1))
+      done
+      if kill -0 "$_spid" 2>/dev/null; then
+        kill -9 "$_spid" 2>/dev/null || true
+      fi
     fi
-    rm -f "$pf"
+    rm -f "$_pf"
   done
   rm -f "$SOCK"
   echo "demod-user-start: stopped"
@@ -116,9 +153,9 @@ status_demod() {
     echo "mode: remote (${DEMOD_REMOTE_ADDRESS:-10.78.0.2:47000})"
     return 0
   fi
-  echo "mode: local (rt_cpus=${RT_CPUS}, rt_core=${RT_CORE}, hk_cpus=${HK_CPUS}, rt_prio=${DEMOD_RT_PRIO:-80})"
+  echo "mode: local (rt_cpus=${RT_CPUS}, rt_core=${RT_CORE}, hk_cpus=${HK_CPUS}, rt_prio=${RT_PRIO})"
   if is_running "$ORCH_PIDFILE"; then
-    echo "orchestrator: running (pid $(cat "$ORCH_PIDFILE"))"
+    echo "orchestrator: running (pid $(cat "$ORCH_PIDFILE"), sock=${SOCK})"
   else
     echo "orchestrator: stopped"
     return 1

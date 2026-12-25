@@ -29,6 +29,7 @@ NO_SU="${MONARCHY_AUDIO_NO_SU:-0}"
 
 PIDFILE="${RUN_DIR}/monarchy-audio.pid"
 DEMOD_PIDFILE="${RUN_DIR}/monarchy-demod-rt.pid"
+ORCH_USERFILE="${RUN_DIR}/monarchy-demod-orch.user"
 CARDFILE="${RUN_DIR}/monarchy-audio.card"
 STATUSFILE="${RUN_DIR}/monarchy-audio.status"
 LOCKDIR="${RUN_DIR}/monarchy-audio.lock"
@@ -190,8 +191,41 @@ run_as_audio_user() {
   if [ "$NO_SU" = "1" ]; then
     sh -c "${_env} ${_cmd}"
   else
-    su -s /bin/sh "$_user" -c "${_env} ${_cmd}"
+    _auid="$(id -u "$_user" 2>/dev/null || true)"
+    _ahome="$(awk -F: -v u="$_user" '$1 == u { print $6; exit }' /etc/passwd 2>/dev/null || true)"
+    [ -n "$_ahome" ] || _ahome="/home/${_user}"
+    _arun="/run/user/${_auid:-1000}"
+    if [ "$(id -u)" -eq 0 ] && [ -n "$_auid" ]; then
+      mkdir -p "$_arun" 2>/dev/null || true
+      chown "$_user" "$_arun" 2>/dev/null || true
+      chmod 0700 "$_arun" 2>/dev/null || true
+    fi
+    _env="${_env} HOME='${_ahome}' XDG_RUNTIME_DIR='${_arun}'"
+    if [ "$(id -u)" -eq 0 ]; then
+      (
+        # shellcheck disable=SC3045 # BusyBox ash/Linux RT limits (no PAM in BusyBox su)
+        ulimit -r 95 2>/dev/null || true
+        # shellcheck disable=SC3045
+        ulimit -l unlimited 2>/dev/null || true
+        exec su -s /bin/sh "$_user" -c "${_env} ${_cmd}"
+      )
+    else
+      su -s /bin/sh "$_user" -c "${_env} ${_cmd}"
+    fi
   fi
+}
+
+find_orchestrator_user_start() {
+  if command -v demod-orchestrator >/dev/null 2>&1 || command -v demod-orchestrator-exsc >/dev/null 2>&1; then
+    if command -v demod-user-start >/dev/null 2>&1; then
+      command -v demod-user-start
+      return 0
+    elif [ -x /usr/bin/demod-user-start ]; then
+      printf '/usr/bin/demod-user-start\n'
+      return 0
+    fi
+  fi
+  return 1
 }
 
 # --- USB audio card discovery & capability parsing --------------------------
@@ -394,6 +428,15 @@ release_lock() {
 
 stop_audio_unlocked() {
   _stopped="no"
+  if [ -r "$ORCH_USERFILE" ]; then
+    _ouser="$(cat "$ORCH_USERFILE" 2>/dev/null || true)"
+    _ustart="$(find_orchestrator_user_start || true)"
+    if [ -n "$_ouser" ] && [ -n "$_ustart" ]; then
+      run_as_audio_user "$_ouser" "'${_ustart}' stop" >/dev/null 2>&1 || true
+      _stopped="yes"
+    fi
+    rm -f "$ORCH_USERFILE"
+  fi
   if pid_alive "$DEMOD_PIDFILE"; then
     _dpid="$(cat "$DEMOD_PIDFILE")"
     kill "$_dpid" 2>/dev/null || true
@@ -552,28 +595,48 @@ start_audio_unlocked() {
   _demod_running="no"
   if pid_alive "$DEMOD_PIDFILE"; then
     _demod_running="yes"
+  elif pidof demod-orchestrator >/dev/null 2>&1 || pidof demod-orchestrator-exsc >/dev/null 2>&1; then
+    _demod_running="yes"
   elif pidof demod-rt >/dev/null 2>&1; then
     _demod_running="yes"
   fi
 
-  if [ "$_demod_running" = "no" ] && command -v demod-rt-pinned >/dev/null 2>&1; then
-    if [ ! -e /dev/shm/demod-params ] && command -v demod-ipc-init >/dev/null 2>&1; then
-      run_as_audio_user "$_auser" "demod-ipc-init" >/dev/null 2>&1 || true
-    fi
-    if [ "$NO_SU" != "1" ]; then
-      : > "$DEMOD_LOG"
-      : > "$DEMOD_PIDFILE"
-      chown "$_auser" "$DEMOD_LOG" "$DEMOD_PIDFILE" 2>/dev/null || true
-    fi
-    run_as_audio_user "$_auser" "demod-rt-pinned >'${DEMOD_LOG}' 2>&1 & echo \$! >'${DEMOD_PIDFILE}'"
-    _pw=0
-    while [ "$_pw" -lt 6 ]; do
-      if run_as_audio_user "$_auser" "jack_lsp" 2>/dev/null | grep -qx 'demod-rt:out_L'; then
-        break
+  if [ "$_demod_running" = "no" ]; then
+    _ustart="$(find_orchestrator_user_start || true)"
+    if [ -n "$_ustart" ]; then
+      if run_as_audio_user "$_auser" "'${_ustart}' start" >/dev/null 2>&1; then
+        printf '%s\n' "$_auser" > "$ORCH_USERFILE"
+      else
+        log "demod-user-start failed (check demod.conf and orchestrator.log)"
       fi
-      sleep 1
-      _pw=$((_pw + 1))
-    done
+      _pw=0
+      while [ "$_pw" -lt 8 ]; do
+        if run_as_audio_user "$_auser" "jack_lsp" 2>/dev/null | grep -qx 'demod-rt:out_L'; then
+          break
+        fi
+        sleep 1
+        _pw=$((_pw + 1))
+      done
+    elif command -v demod-rt-pinned >/dev/null 2>&1; then
+      # Standalone fallback when demod-orchestrator is not installed
+      if [ ! -e /dev/shm/demod-params ] && command -v demod-ipc-init >/dev/null 2>&1; then
+        run_as_audio_user "$_auser" "demod-ipc-init" >/dev/null 2>&1 || true
+      fi
+      if [ "$NO_SU" != "1" ]; then
+        : > "$DEMOD_LOG"
+        : > "$DEMOD_PIDFILE"
+        chown "$_auser" "$DEMOD_LOG" "$DEMOD_PIDFILE" 2>/dev/null || true
+      fi
+      run_as_audio_user "$_auser" "demod-rt-pinned >'${DEMOD_LOG}' 2>&1 & echo \$! >'${DEMOD_PIDFILE}'"
+      _pw=0
+      while [ "$_pw" -lt 6 ]; do
+        if run_as_audio_user "$_auser" "jack_lsp" 2>/dev/null | grep -qx 'demod-rt:out_L'; then
+          break
+        fi
+        sleep 1
+        _pw=$((_pw + 1))
+      done
+    fi
   fi
 
   if [ "$AUDIO_AUTOCONNECT" = "yes" ] && command -v demod-autolink >/dev/null 2>&1; then

@@ -8,7 +8,7 @@ hardware.
 ## Proven in boot tests (QEMU)
 
 - **Config-judge claim** ([`docs/THREAT-MODEL.md`](THREAT-MODEL.md),
-  [`docs/JUDGES.md`](JUDGES.md)): 12 pure-Exsecutor judges, 135/135 corpus
+  [`docs/JUDGES.md`](JUDGES.md)): 12 pure-Exsecutor judges, 137/137 corpus
   tests with byte-identical C11 / freestanding `fasmg` / static `riscv64`
   parity, 3-syscall audit (`read`, `write`, `exit_group`), fail-closed LKG
   gates across all rc scripts and installers.
@@ -23,6 +23,7 @@ hardware.
   5.15.19 kernel, real `nftables` (`iptables` providing `libxtables.so.12`),
   real `sysctl`, real OpenSSH, and all 12 freestanding zero-libc judges
   (`PASS=9 FAIL=0` in ~15s under QEMU TCG).
+- **RISC-V full DeMoD stack with Exsecutor orchestrator** (`tests/boot/riscv64-demod-stack.sh`, [`tests/boot/evidence/riscv64-demod-stack.log`](../tests/boot/evidence/riscv64-demod-stack.log), [`docs/DEMOD.md`](DEMOD.md)): Exsecutor `demod-orchestrator` cross-built from `ALH477/DeMoD` `main` (`f08c414`, 1.4 MiB `.txz`, 0 `/nix/store` leaks) supervises `demod-rt` (`--core 2`, affinity `2`, `SCHED_FIFO` 80) alongside non-root `jackd` on Linux 6.18.71 `PREEMPT_RT`, with live AF_UNIX JSON-lines `ping`/`get_health`, `jack_lsp -c` wiring, fail-closed `demod.conf` LKG fallback, and clean shutdown (`PASS=11 FAIL=0`). Real JH7110 latency and duplex USB capture remain to be verified on physical FML13V01 hardware.
 - **RISC-V boot-time USB audio auto-routing** (`tests/boot/riscv64-audio.sh`, [`tests/boot/evidence/riscv64-audio.log`](../tests/boot/evidence/riscv64-audio.log), [`docs/AUDIO.md`](AUDIO.md)): QEMU `qemu-xhci` + `usb-audio` on Linux 6.18.71 `PREEMPT_RT`, non-root `jack2` 1.9.22 on CPUs `0-1`, latest DeMoD (`ef0506c`) `demod-rt` on isolated core `2`, `jack_lsp -c` verified playback wiring, `monarchy-audiocheck` LKG fallback (`PASS=8 FAIL=0`). Real duplex USB audio hardware (including capture) remains to be verified on the physical FML13V01 board.
 - **FML13V01 dual-kernel SD image**: 6.18.71 `PREEMPT_RT` + ported DC8200
   display & Innosilicon HDMI default kernel, official 6.6.20 fallback kernel,
