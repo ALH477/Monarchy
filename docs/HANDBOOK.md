@@ -211,7 +211,7 @@ startx
 
 **The Crown Bar** runs along the top of the screen:
 
-- On the left, **✠ MONARCHY** opens the quick launcher. Right-click it to
+- On the left, the shield logo and **MONARCHY** open the quick launcher. Right-click it to
   open the Control Center.
 - In the middle are your open windows. Click a window's name to switch to
   it.

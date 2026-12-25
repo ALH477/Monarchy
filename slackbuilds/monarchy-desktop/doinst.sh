@@ -17,3 +17,8 @@ config etc/monarchy/firewall.conf.new
 config etc/monarchy/demod.conf.new
 config etc/monarchy/rtaudio.conf.new
 config etc/X11/xorg.conf.d/30-monarchy-touchpad.conf.new
+
+# Refresh the hicolor icon cache so the MonarchyOS shield shows up immediately.
+if [ -x /usr/bin/gtk-update-icon-cache ]; then
+  /usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+fi

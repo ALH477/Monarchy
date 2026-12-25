@@ -1,3 +1,5 @@
+<p align="center"><img src="artwork/icons/monarchyos.svg" width="160" alt="MonarchyOS"></p>
+
 # Monarchy Linux
 
 Monarchy is a Slackware-based Linux distribution built around absolute

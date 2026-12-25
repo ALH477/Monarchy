@@ -27,7 +27,7 @@ it is applied by a dedicated pure-Exsecutor judge binary. Each judge:
 | `monarchy-demodcheck` | `/etc/monarchy/demod.conf` | 2 | 7 |
 | `monarchy-rtaudiocheck` | `/etc/monarchy/rtaudio.conf` | 1 | 7 |
 | `monarchy-limitscheck` | `/etc/security/limits.d/99-monarchy-audio.conf` | 2 | 6 |
-| `monarchy-boardcheck` | `/etc/monarchy/board.conf` | 1 | 5 |
+| `monarchy-boardcheck` | `/etc/monarchy/board.conf` | 2 | 6 |
 | `monarchy-audiocheck` | `/etc/monarchy/audio.conf` | 3 | 10 |
 
 ## `monarchy-confcheck` (`/etc/monarchy/monarchy.conf`)
@@ -1079,6 +1079,26 @@ BOARD_BACKDOOR="yes"
 Judge output (exit 1):
 ```text
 monarchy-boardcheck: line 1, column 1: unknown key in board.conf
+monarchy-boardcheck: 1 error
+```
+
+### Reject: `06-boot-splash-invalid`
+
+Input:
+```text
+DHCP_INTERFACES="eth* enx* enp* usb*"
+DHCP_TIMEOUT="8"
+USB_GADGET_ETHER="no"
+USB_GADGET_IP="10.55.0.1"
+USB_GADGET_NETMASK="255.255.255.0"
+USB_GADGET_DHCP="yes"
+SHOW_LOGIN_BANNER="yes"
+BOOT_SPLASH="maybe"
+```
+
+Judge output (exit 1):
+```text
+monarchy-boardcheck: line 8, column 14: BOOT_SPLASH must be yes or no
 monarchy-boardcheck: 1 error
 ```
 

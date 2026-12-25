@@ -9,7 +9,25 @@ if [ -r "$HOME/.Xresources" ]; then
 fi
 
 # 2. Wallpaper (feh + Monarchy SVG) or solid canvas background, plus pointer.
+# The choice made by `monarchy wallpaper set <name>` is one name in
+# ~/.config/monarchy/wallpaper; the default is monarchy-wallpaper.svg.
 MONARCHY_WALLPAPER="/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
+MONARCHY_WALLPAPER_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/monarchy/wallpaper"
+if [ -r "$MONARCHY_WALLPAPER_CONF" ]; then
+  read -r monarchy_wp_name < "$MONARCHY_WALLPAPER_CONF" || true
+  case "$monarchy_wp_name" in
+    ''|*[!a-z0-9-]*) ;;
+    *)
+      for monarchy_wp_file in "/usr/share/backgrounds/monarchy/$monarchy_wp_name.png" \
+                             "/usr/share/backgrounds/monarchy/$monarchy_wp_name.svg"; do
+        if [ -r "$monarchy_wp_file" ]; then
+          MONARCHY_WALLPAPER="$monarchy_wp_file"
+          break
+        fi
+      done
+      ;;
+  esac
+fi
 if command -v feh >/dev/null 2>&1 && [ -r "$MONARCHY_WALLPAPER" ]; then
   feh --no-fehbg --bg-fill "$MONARCHY_WALLPAPER"
 elif command -v xsetroot >/dev/null 2>&1; then

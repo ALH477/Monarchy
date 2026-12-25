@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Monarchy Control Center
+Comment=Status, security, network, audio and power in one menu
+Exec=xterm -title "Monarchy Control Center" -e monarchy
+Icon=monarchyos
+Terminal=false
+Categories=Settings;

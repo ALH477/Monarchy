@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Monarchy Welcome Guide
+Comment=Read the MonarchyOS handbook
+Exec=xterm -title "Monarchy Welcome Guide" -e sh -c "if command -v monarchy-handbook >/dev/null 2>&1; then exec monarchy-handbook /usr/share/monarchy/docs/HANDBOOK.md; else exec less /usr/share/monarchy/docs/HANDBOOK.md; fi"
+Icon=monarchyos
+Terminal=false
+Categories=Documentation;

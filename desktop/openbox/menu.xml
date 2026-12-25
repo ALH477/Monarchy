@@ -19,7 +19,7 @@
     </item>
   </menu>
 
-  <menu id="root-menu" label="Monarchy">
+  <menu id="root-menu" label="Monarchy" icon="/usr/share/icons/hicolor/32x32/apps/monarchyos.png">
     <item label="Quick Launcher (Super+Space)">
       <action name="Execute">
         <command>monarchy-launcher</command>

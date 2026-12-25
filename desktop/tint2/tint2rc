@@ -53,12 +53,15 @@ autohide = 0
 
 # --- Left Crown Button (opens monarchy-launcher) ---
 button = new
-button_text = ✠ MONARCHY
+# The shield logo (icon name "monarchyos" from /usr/share/icons/hicolor).
+button_icon = /usr/share/icons/hicolor/32x32/apps/monarchyos.png
+button_text = MONARCHY
 button_tooltip = Quick Launcher (Super+Space)
 button_font = Sans Bold 9
 button_font_color = #C6A14A 100
 button_background_id = 5
 button_padding = 6 0
+button_max_icon_size = 20
 button_lclick_command = monarchy-launcher
 button_rclick_command = xterm -title "Monarchy Control Center" -e monarchy
 

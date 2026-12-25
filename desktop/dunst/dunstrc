@@ -52,6 +52,9 @@
     show_indicators = no
 
     icon_position = left
+    # Notifications sent without their own icon show the MonarchyOS shield.
+    icon_path = /usr/share/icons/hicolor/48x48/apps:/usr/share/icons/hicolor/64x64/apps
+    default_icon = monarchyos
     min_icon_size = 0
     max_icon_size = 32
 

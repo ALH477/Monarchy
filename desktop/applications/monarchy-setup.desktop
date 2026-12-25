@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Monarchy System Setup
+Comment=Guided first-boot setup for MonarchyOS
+Exec=xterm -title "Monarchy Setup" -e monarchy setup
+Icon=monarchyos
+Terminal=false
+Categories=Settings;

@@ -1,0 +1,179 @@
+#!/bin/sh
+# /etc/rc.d/rc.splash -- MonarchyOS boot splash (BusyBox fbsplash).
+#
+#   rc.splash start        draw the shield splash on /dev/fb0 (background)
+#   rc.splash progress N   move the thin progress bar to N percent (0..100)
+#   rc.splash stop         end the splash so the console text is visible again
+#
+# Called from the riscv64 image's rc.S (start, after /dev, /proc and /sys are
+# mounted) and rc.M (progress at each milestone, stop after rc.banner).
+# On Slackware x86-64 it is optional: run it by hand or from rc.local if
+# BusyBox with the fbsplash applet is installed. Nothing forces it.
+#
+# Never blocks or fails the boot: every step is best-effort, writes to the
+# control fifo are bounded by timeout(1), and the script always exits 0.
+# It prints nothing, and fbsplash's own output goes to /dev/null, so the
+# serial console log is unchanged. No /dev/fb0 means it silently does nothing.
+#
+# Disable with BOOT_SPLASH="no" in /etc/monarchy/board.conf. That file is
+# checked by monarchy-boardcheck first; if it is rejected, the splash stays
+# off (fail closed) rather than trusting an unjudged value.
+# SPDX-License-Identifier: BSD-2-Clause
+
+FB="${MONARCHY_SPLASH_FB:-/dev/fb0}"
+IMAGE="${MONARCHY_SPLASH_IMAGE:-/usr/share/monarchy/splash/monarchyos-splash.ppm.gz}"
+RUNDIR="${MONARCHY_SPLASH_RUNDIR:-/run/monarchy-splash}"
+FIFO="$RUNDIR/fbsplash.fifo"
+PIDFILE="$RUNDIR/fbsplash.pid"
+CONF="${MONARCHY_BOARD_CONF:-/etc/monarchy/board.conf}"
+
+splash_enabled() {
+  [ -e "$FB" ] || return 1
+  command -v fbsplash >/dev/null 2>&1 || return 1
+  [ -r "$CONF" ] || return 0
+  _lib="${MONARCHY_JUDGE_LIB:-/usr/libexec/monarchy/judge-lib.sh}"
+  [ -r "$_lib" ] || return 1
+  # shellcheck disable=SC1090
+  . "$_lib" || return 1
+  monarchy_judge_select rc.splash monarchy-boardcheck board.conf "$CONF" >/dev/null 2>&1 || return 1
+  _val="$(sed -n 's/^BOOT_SPLASH="\(.*\)"$/\1/p' "$MONARCHY_JUDGED_CONF" 2>/dev/null | tail -n 1)"
+  [ "$_val" != "no" ]
+}
+
+# Framebuffer size, "W,H" in sysfs. Falls back to the 1920x1080 image.
+fb_size() {
+  _vs="${FB%/fb*}/graphics/$(basename "$FB")"
+  _sysfs="/sys/class/graphics/$(basename "$FB")/virtual_size"
+  [ -r "$_sysfs" ] || _sysfs="$_vs/virtual_size"
+  if [ -r "$_sysfs" ]; then
+    tr ',' ' ' < "$_sysfs"
+  else
+    echo "1920 1080"
+  fi
+}
+
+# Pick the splash image drawn for this screen. fbsplash neither scales nor
+# centres: it draws the image at IMG_LEFT,IMG_TOP and crops at the edges.
+#   1. an image of exactly the screen size;
+#   2. otherwise the largest image that fits, centred with IMG_LEFT/IMG_TOP;
+#   3. otherwise (screen smaller than every image) the default image, cropped
+#      at the right and bottom edges.
+# Sets IMG, IMG_W, IMG_H, IMG_X, IMG_Y.
+pick_image() {
+  _sw="$1"; _sh="$2"
+  _dir="$(dirname "$IMAGE")"
+  IMG=""; IMG_X=0; IMG_Y=0
+  _best=""; _bestarea=0
+  for _f in "$IMAGE" "$_dir"/monarchyos-splash-*x*.ppm.gz; do
+    [ -r "$_f" ] || continue
+    _dim="$(basename "$_f" .ppm.gz)"
+    case "$_dim" in
+      monarchyos-splash) _w=1920; _h=1080 ;;
+      monarchyos-splash-*x*) _dim="${_dim#monarchyos-splash-}"; _w="${_dim%x*}"; _h="${_dim#*x}" ;;
+      *) continue ;;
+    esac
+    case "$_w$_h" in ''|*[!0-9]*) continue ;; esac
+    if [ "$_w" -eq "$_sw" ] && [ "$_h" -eq "$_sh" ]; then
+      IMG="$_f"; IMG_W="$_w"; IMG_H="$_h"
+      return 0
+    fi
+    if [ "$_w" -le "$_sw" ] && [ "$_h" -le "$_sh" ] && [ $((_w * _h)) -gt "$_bestarea" ]; then
+      _best="$_f"; _bestarea=$((_w * _h)); _bw="$_w"; _bh="$_h"
+    fi
+  done
+  if [ -n "$_best" ]; then
+    IMG="$_best"; IMG_W="$_bw"; IMG_H="$_bh"
+    IMG_X=$(( (_sw - IMG_W) / 2 )); IMG_Y=$(( (_sh - IMG_H) / 2 ))
+    return 0
+  fi
+  [ -r "$IMAGE" ] || return 1
+  IMG="$IMAGE"; IMG_W=1920; IMG_H=1080
+  return 0
+}
+
+# Write the fbsplash layout for the chosen image: a thin bar centred under
+# the "MonarchyOS" word, placed relative to the image and shifted by the
+# same offset as the image (negative shifts become 0).
+write_cfg() {
+  _bw=$((IMG_W * 400 / 1920))
+  _bh=$((IMG_H * 6 / 1080))
+  [ "$_bh" -ge 5 ] || _bh=5
+  _bl=$((IMG_W / 2 - _bw / 2 - IMG_X))
+  _bt=$((IMG_H * 790 / 1080 - IMG_Y))
+  [ "$_bl" -ge 0 ] || _bl=0
+  [ "$_bt" -ge 0 ] || _bt=0
+  _ix=0; _iy=0
+  [ "$IMG_W" -le "$1" ] && _ix="$IMG_X"
+  [ "$IMG_H" -le "$2" ] && _iy="$IMG_Y"
+  {
+    echo "BAR_LEFT=$_bl"
+    echo "BAR_TOP=$_bt"
+    echo "BAR_WIDTH=$_bw"
+    echo "BAR_HEIGHT=$_bh"
+    echo "BAR_R=18"
+    echo "BAR_G=17"
+    echo "BAR_B=16"
+    echo "IMG_LEFT=$_ix"
+    echo "IMG_TOP=$_iy"
+  } > "$RUNDIR/fbsplash.cfg" 2>/dev/null
+}
+
+# Write one command to the fifo without ever blocking the caller for long.
+fifo_send() {
+  [ -p "$FIFO" ] || return 0
+  [ -r "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null || return 0
+  if command -v timeout >/dev/null 2>&1; then
+    # shellcheck disable=SC2016 # $1/$2 are expanded by the inner sh
+    timeout 2 sh -c 'printf "%s\n" "$1" > "$2"' splash "$1" "$FIFO" >/dev/null 2>&1 || true
+  else
+    printf '%s\n' "$1" > "$FIFO" 2>/dev/null || true
+  fi
+}
+
+case "${1:-}" in
+  start)
+    splash_enabled || exit 0
+    if [ -r "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then exit 0; fi
+    mkdir -p "$RUNDIR" 2>/dev/null || exit 0
+    # shellcheck disable=SC2046 # fb_size prints two integers
+    set -- $(fb_size)
+    pick_image "${1:-1920}" "${2:-1080}" || exit 0
+    write_cfg "${1:-1920}" "${2:-1080}"
+    rm -f "$FIFO"
+    mkfifo "$FIFO" 2>/dev/null || exit 0
+    # stdout/stderr to /dev/null: fbsplash writes cursor escapes to stdout,
+    # which must not reach the serial console.
+    if command -v setsid >/dev/null 2>&1; then
+      setsid fbsplash -s "$IMG" -i "$RUNDIR/fbsplash.cfg" -f "$FIFO" </dev/null >/dev/null 2>&1 &
+    else
+      fbsplash -s "$IMG" -i "$RUNDIR/fbsplash.cfg" -f "$FIFO" </dev/null >/dev/null 2>&1 &
+    fi
+    echo "$!" > "$PIDFILE"
+    ;;
+  progress)
+    case "${2:-}" in
+      ''|*[!0-9]*) exit 0 ;;
+    esac
+    [ "$2" -le 100 ] || exit 0
+    fifo_send "$2"
+    ;;
+  stop)
+    [ -r "$PIDFILE" ] || exit 0
+    fifo_send exit
+    rm -f "$PIDFILE"
+    # fbsplash draws straight into the framebuffer and leaves its picture
+    # behind, so clear the framebuffer console and put the cursor back;
+    # the getty then prints /etc/issue and the login prompt on a clean screen.
+    sleep 0.2 2>/dev/null || true
+    if [ -w /dev/tty1 ]; then
+      printf '\033[?25h\033[2J\033[H' > /dev/tty1 2>/dev/null || true
+      # The banner (/etc/issue) is printed by rc.banner after this, on
+      # /dev/console, which is the serial port when it is listed last.
+      # Show the same text on the framebuffer console.
+      if [ -r /etc/issue ]; then
+        cat /etc/issue > /dev/tty1 2>/dev/null || true
+      fi
+    fi
+    ;;
+esac
+exit 0

@@ -392,7 +392,7 @@
     <middle>no</middle>
     <submenuShowDelay>100</submenuShowDelay>
     <submenuHideDelay>400</submenuHideDelay>
-    <showIcons>no</showIcons>
+    <showIcons>yes</showIcons>
     <manageDesktops>yes</manageDesktops>
   </menu>
 

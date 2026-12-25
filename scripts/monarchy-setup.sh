@@ -209,6 +209,23 @@ run_dialog_wizard() {
   CFG_SCREENSAVER="$(dialog --stdout --title "Monarchy Setup (5/6)" --menu "Exsecutor screensaver:" 20 64 15 "${menu_args[@]}")" || exit 1
   CFG_IDLE_MIN="$(dialog --stdout --title "Monarchy Setup (5/6)"     --inputbox "Screensaver idle timeout in minutes (0 disables):" 8 54 "$CFG_IDLE_MIN")" || exit 1
   CFG_ALLOW_TCP="$(dialog --stdout --title "Monarchy Setup (6/6)"     --inputbox "Inbound TCP ports to allow (blank = deny all, e.g. 22):" 8 60 "$CFG_ALLOW_TCP")" || exit 1
+  # Optional: desktop wallpaper for the user running the wizard (or SUDO_USER).
+  # Cancelling keeps the current choice. Saved in ~/.config/monarchy/wallpaper.
+  local monarchy_bin=""
+  monarchy_bin="$(find_monarchy || true)"
+  if [[ -n "$monarchy_bin" ]]; then
+    # Write the choice into the desktop user's home, not root's, when the
+    # wizard is run with --user-home or via sudo.
+    local wp_home="${USER_HOME:-}"
+    if [[ -z "$wp_home" && -n "${SUDO_USER:-}" ]]; then
+      wp_home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    fi
+    if [[ -n "$wp_home" ]]; then
+      HOME="$wp_home" "$monarchy_bin" wallpaper choose || true
+    else
+      "$monarchy_bin" wallpaper choose || true
+    fi
+  fi
 }
 
 # Apply hostname, timezone, and console keymap to the target root, the same

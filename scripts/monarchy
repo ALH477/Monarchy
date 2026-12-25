@@ -122,6 +122,8 @@ Commands:
   screensaver [list|preview [effect]|set <effect> <minutes>] [--root <dir>]
                                             Manage Exsecutor screensavers
   desktop [install|check] [--root <dir>] [--user-home <dir>]
+  wallpaper [list|set <name>|next|random|choose]
+                                            Choose the desktop wallpaper
                                             Install or audit Openbox/Crown Bar
   exsecutor [status|audit]                  Inspect Exsecutor toolchain & tools
   app [add <file.AppImage|https://URL>|remove <name>|list|run <name>]
@@ -686,6 +688,143 @@ desktop_sync_file() {
   printf '  INSTALLED %s (%s)\n' "$dst" "$perm"
 }
 
+# --- Wallpaper ---------------------------------------------------------------
+# Wallpapers live in /usr/share/backgrounds/monarchy (or desktop/wallpaper in a
+# checkout). The choice is one name in ~/.config/monarchy/wallpaper, read by
+# ~/.xinitrc at session start. "monarchy-wallpaper" is the default.
+WALLPAPER_DEFAULT="monarchy-wallpaper"
+
+wallpaper_dir() {
+  if [[ -d /usr/share/backgrounds/monarchy ]]; then
+    printf '%s\n' /usr/share/backgrounds/monarchy
+  else
+    printf '%s\n' "$REPO_ROOT/desktop/wallpaper"
+  fi
+}
+
+# Print wallpaper names, default first, then the rest alphabetically.
+wallpaper_names() {
+  local dir f name
+  dir="$(wallpaper_dir)"
+  printf '%s\n' "$WALLPAPER_DEFAULT"
+  for f in "$dir"/*.png "$dir"/*.svg; do
+    [[ -f "$f" ]] || continue
+    name="$(basename "$f")"
+    name="${name%.*}"
+    [[ "$name" == "$WALLPAPER_DEFAULT" ]] && continue
+    printf '%s\n' "$name"
+  done | awk '!seen[$0]++' | { read -r first; printf '%s\n' "$first"; sort; }
+}
+
+wallpaper_file() {
+  local dir
+  case "$1" in
+    ''|*[!a-z0-9-]*) return 1 ;;
+  esac
+  dir="$(wallpaper_dir)"
+  if [[ -r "$dir/$1.png" ]]; then
+    printf '%s\n' "$dir/$1.png"
+  elif [[ -r "$dir/$1.svg" ]]; then
+    printf '%s\n' "$dir/$1.svg"
+  else
+    return 1
+  fi
+}
+
+wallpaper_conf() {
+  printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/monarchy/wallpaper"
+}
+
+wallpaper_current() {
+  local conf name
+  conf="$(wallpaper_conf)"
+  name=""
+  if [[ -r "$conf" ]]; then
+    IFS= read -r name < "$conf" || true
+  fi
+  if [[ -n "$name" ]] && wallpaper_file "$name" >/dev/null; then
+    printf '%s\n' "$name"
+  else
+    printf '%s\n' "$WALLPAPER_DEFAULT"
+  fi
+}
+
+wallpaper_apply() {
+  local file
+  file="$(wallpaper_file "$1")" || die "unknown wallpaper: $1 (see: monarchy wallpaper list)"
+  if [[ -n "${DISPLAY:-}" ]] && command -v feh >/dev/null 2>&1; then
+    feh --no-fehbg --bg-fill "$file"
+  fi
+}
+
+wallpaper_save() {
+  local conf
+  wallpaper_file "$1" >/dev/null || die "unknown wallpaper: $1 (see: monarchy wallpaper list)"
+  conf="$(wallpaper_conf)"
+  mkdir -p "$(dirname "$conf")"
+  printf '%s\n' "$1" > "$conf"
+  wallpaper_apply "$1"
+  printf 'Wallpaper: %s\n' "$1"
+}
+
+cmd_wallpaper() {
+  local sub="${1:-list}"
+  [[ "$#" -gt 0 ]] && shift
+  local names current idx next
+  case "$sub" in
+    list)
+      current="$(wallpaper_current)"
+      while IFS= read -r name; do
+        if [[ "$name" == "$current" ]]; then
+          printf '* %s\n' "$name"
+        else
+          printf '  %s\n' "$name"
+        fi
+      done < <(wallpaper_names)
+      ;;
+    current)
+      wallpaper_current
+      ;;
+    set)
+      [[ "$#" -eq 1 ]] || die "usage: monarchy wallpaper set <name>"
+      wallpaper_save "$1"
+      ;;
+    next)
+      mapfile -t names < <(wallpaper_names)
+      current="$(wallpaper_current)"
+      next="${names[0]}"
+      for idx in "${!names[@]}"; do
+        if [[ "${names[$idx]}" == "$current" ]]; then
+          next="${names[$(( (idx + 1) % ${#names[@]} ))]}"
+          break
+        fi
+      done
+      wallpaper_save "$next"
+      ;;
+    random)
+      mapfile -t names < <(wallpaper_names)
+      wallpaper_save "${names[$(( RANDOM % ${#names[@]} ))]}"
+      ;;
+    choose)
+      # dialog menu used by the Control Center and the setup wizard.
+      command -v dialog >/dev/null 2>&1 || die "dialog(1) is not installed"
+      local args=() name choice
+      while IFS= read -r name; do
+        args+=("$name" "")
+      done < <(wallpaper_names)
+      choice="$(dialog --stdout --title "Monarchy Wallpaper" --default-item "$(wallpaper_current)" \
+        --menu "Choose a wallpaper (applied now if X11 is running, and at the next login):" 20 60 12 "${args[@]}")" || return 0
+      wallpaper_save "$choice"
+      ;;
+    -h|--help|help)
+      printf 'Usage: monarchy wallpaper [list|current|set <name>|next|random|choose]\n'
+      ;;
+    *)
+      die "unknown wallpaper command: $sub (list|current|set <name>|next|random|choose)"
+      ;;
+  esac
+}
+
 cmd_desktop() {
   local sub=""
   local root=""
@@ -734,9 +873,29 @@ cmd_desktop() {
   desktop_sync_file "$sub" "$d/bin/monarchy-launcher"                "${root}/usr/bin/monarchy-launcher"                       755
   desktop_sync_file "$sub" "$d/rofi/monarchy.rasi"                   "${root}/etc/monarchy/rofi/monarchy.rasi"                 644
   desktop_sync_file "$sub" "$d/wallpaper/monarchy-wallpaper.svg"     "${root}/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg" 644
+  local wp
+  for wp in "$d"/wallpaper/*.png "$d"/wallpaper/*.svg; do
+    [[ -f "$wp" ]] || continue
+    desktop_sync_file "$sub" "$wp" "${root}/usr/share/backgrounds/monarchy/$(basename "$wp")" 644
+  done
   for tf in "${theme_files[@]}"; do
     desktop_sync_file "$sub" "$d/openbox/themes/Monarchy/openbox-3/$tf" "${root}/usr/share/themes/Monarchy/openbox-3/$tf" 644
   done
+
+  # MonarchyOS shield icons (hicolor theme) and the .desktop entries using them.
+  local art="$REPO_ROOT/artwork/icons/hicolor" ic df
+  if [[ -d "$art" ]]; then
+    while IFS= read -r ic; do
+      desktop_sync_file "$sub" "$art/$ic" "${root}/usr/share/icons/hicolor/$ic" 644
+    done < <(cd "$art" && find . -type f | sed 's|^\./||' | sort)
+  fi
+  for df in "$d"/applications/*.desktop; do
+    [[ -f "$df" ]] || continue
+    desktop_sync_file "$sub" "$df" "${root}/usr/share/applications/$(basename "$df")" 644
+  done
+  if [[ "$sub" == "install" && -d "$art" ]] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f "${root}/usr/share/icons/hicolor" 2>/dev/null || true
+  fi
 
   # User-level assets under --user-home
   if [[ -n "$user_home" ]]; then
@@ -1392,7 +1551,7 @@ cmd_setup() {
 run_tui() {
   local choice
   while true; do
-    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 19 66 10       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       exsecutor   "Exsecutor toolchain & tools status"       apps        "Apps: AppImages and optional Flatpak"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
+    choice="$(dialog --stdout --title "Monarchy Control Center"       --menu "Choose a subsystem (all settings are plain-text under /etc and ~):" 19 66 10       status      "System overview (host, firewall, display, battery)"       security    "Security check (monarchy-harden.sh --check)"       wifi        "Wi-Fi status (wpa_supplicant / iw)"       audio       "Audio status (PipeWire / ALSA)"       display     "Display & HiDPI status"       power       "Battery & power status"       screensaver "List Exsecutor screensavers"       wallpaper   "Choose the desktop wallpaper"       exsecutor   "Exsecutor toolchain & tools status"       apps        "Apps: AppImages and optional Flatpak"       setup       "Launch first-boot setup wizard"       quit        "Exit Control Center")" || break
 
     case "$choice" in
       quit|"") break ;;
@@ -1401,6 +1560,9 @@ run_tui() {
         local out
         out="$("$0" "$choice" 2>&1 || true)"
         dialog --title "monarchy $choice" --msgbox "$out" 20 72
+        ;;
+      wallpaper)
+        "$0" wallpaper choose || true
         ;;
       apps)
         local out
@@ -1438,6 +1600,7 @@ main() {
     power)       cmd_power "$@" ;;
     screensaver) cmd_screensaver "$@" ;;
     desktop)     cmd_desktop "$@" ;;
+    wallpaper)   cmd_wallpaper "$@" ;;
     exsecutor)   cmd_exsecutor "$@" ;;
     app)         cmd_app "$@" ;;
     flatpak)     cmd_flatpak "$@" ;;

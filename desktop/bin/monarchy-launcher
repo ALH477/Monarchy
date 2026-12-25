@@ -158,9 +158,9 @@ main() {
   if command -v rofi >/dev/null 2>&1; then
     local theme=""
     if theme="$(find_rofi_theme)"; then
-      choice="$(list_actions | rofi -dmenu -i -p '✠ Monarchy' -theme "$theme" || true)"
+      choice="$(list_actions | rofi -dmenu -i -p 'Monarchy' -theme "$theme" || true)"
     else
-      choice="$(list_actions | rofi -dmenu -i -p '✠ Monarchy' || true)"
+      choice="$(list_actions | rofi -dmenu -i -p 'Monarchy' || true)"
     fi
   elif command -v dmenu >/dev/null 2>&1; then
     choice="$(list_actions | dmenu -i -p '✠ Monarchy>' -nb '#181614' -nf '#EFE9DC' -sb '#211E1B' -sf '#DEC073' || true)"

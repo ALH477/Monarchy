@@ -252,6 +252,8 @@ if [ -x /sbin/mdev ]; then
   if [ -w /proc/sys/kernel/hotplug ]; then echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true; fi
   /sbin/mdev -s 2>/dev/null || true
 fi
+# Boot splash (shield on /dev/fb0); skips silently without a framebuffer.
+if [ -x /etc/rc.d/rc.splash ]; then /etc/rc.d/rc.splash start || true; fi
 mkdir -p /run/wrappers/bin
 ln -sf /usr/bin/passwd /run/wrappers/bin/passwd
 if [ -x /opt/monarchy/openssh/bin/unix_chkpwd ]; then
@@ -275,6 +277,7 @@ fi
 if [ -r /etc/HOSTNAME ]; then
   hostname "$(cat /etc/HOSTNAME)" 2>/dev/null || true
 fi
+if [ -x /etc/rc.d/rc.splash ]; then /etc/rc.d/rc.splash progress 20 || true; fi
 echo "MonarchyOS riscv64: rc.S complete"
 EOF
   chmod 0755 "$r/etc/rc.d/rc.S"
@@ -284,13 +287,22 @@ EOF
 # /etc/rc.d/rc.M -- multi-user initialization
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/monarchy/jack2/bin:/opt/monarchy/nftables/bin:/opt/monarchy/openssh/bin:/opt/monarchy/busybox/bin
 if [ -x /etc/rc.d/rc.sysctl-monarchy ]; then /etc/rc.d/rc.sysctl-monarchy start || true; fi
+_splash() { if [ -x /etc/rc.d/rc.splash ]; then /etc/rc.d/rc.splash "$@" || true; fi; }
 if [ -x /etc/rc.d/rc.firewall ]; then /etc/rc.d/rc.firewall start || true; fi
+_splash progress 40
 if [ -x /etc/rc.d/rc.inet1 ]; then /etc/rc.d/rc.inet1 start || true; fi
+_splash progress 55
 if [ -x /etc/rc.d/rc.sshd ]; then /etc/rc.d/rc.sshd start || true; fi
+_splash progress 70
 if [ -x /etc/rc.d/rc.rtaudio ]; then /etc/rc.d/rc.rtaudio start || true; fi
+_splash progress 80
 if [ -x /etc/rc.d/rc.audio ]; then /etc/rc.d/rc.audio start || true; fi
 if [ -x /etc/rc.d/rc.demod ]; then /etc/rc.d/rc.demod start || true; fi
+_splash progress 95
 if [ -x /etc/rc.d/rc.banner ]; then /etc/rc.d/rc.banner; fi
+# End the splash after the banner has written /etc/issue, and before the
+# getty/login shell, so the banner and prompt stay visible on the screen.
+_splash stop
 if [ -x /etc/rc.d/rc.local ]; then /etc/rc.d/rc.local; fi
 EOF
   chmod 0755 "$r/etc/rc.d/rc.M"
@@ -306,7 +318,7 @@ EOF
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
     fi
   done
-  for rc in rc.inet1 rc.sysctl-monarchy rc.firewall rc.sshd rc.sshd-monarchy rc.rtaudio rc.audio rc.demod rc.banner; do
+  for rc in rc.inet1 rc.sysctl-monarchy rc.firewall rc.sshd rc.sshd-monarchy rc.rtaudio rc.audio rc.demod rc.banner rc.splash; do
     if [ -f "${REPO_ROOT}/etc/rc.d/${rc}" ]; then
       cp "${REPO_ROOT}/etc/rc.d/${rc}" "$r/etc/rc.d/${rc}"
       chmod 0755 "$r/etc/rc.d/${rc}"
@@ -538,8 +550,23 @@ if [ -x "${ROOTFS}/opt/monarchy/busybox/bin/busybox" ]; then
     [ -e "${ROOTFS}/usr/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/usr/bin/${applet}"
     [ -e "${ROOTFS}/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/${applet}"
   done
+  # Applets used by the boot splash (/etc/rc.d/rc.splash).
+  for applet in fbsplash timeout setsid mkfifo; do
+    [ -e "${ROOTFS}/usr/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/usr/bin/${applet}"
+  done
   [ -e "${ROOTFS}/sbin/nologin" ] || ln -sf /bin/false "${ROOTFS}/sbin/nologin"
   [ -e "${ROOTFS}/bin/false" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/false"
+fi
+
+# Boot splash image and fbsplash layout (shield logo on a dark field).
+if [ -f "${REPO_ROOT}/artwork/splash/monarchyos-splash.ppm.gz" ]; then
+  mkdir -p "${ROOTFS}/usr/share/monarchy/splash"
+  cp "${REPO_ROOT}/artwork/splash/monarchyos-splash.ppm.gz" "${ROOTFS}/usr/share/monarchy/splash/monarchyos-splash.ppm.gz"
+  for _sp in "${REPO_ROOT}"/artwork/splash/monarchyos-splash-*x*.ppm.gz; do
+    [ -f "$_sp" ] && cp "$_sp" "${ROOTFS}/usr/share/monarchy/splash/$(basename "$_sp")"
+  done
+  cp "${REPO_ROOT}/artwork/splash/fbsplash.cfg" "${ROOTFS}/usr/share/monarchy/splash/fbsplash.cfg"
+  chmod 0644 "${ROOTFS}/usr/share/monarchy/splash/monarchyos-splash.ppm.gz" "${ROOTFS}/usr/share/monarchy/splash/fbsplash.cfg"
 fi
 
 # MonarchyOS release signing public key, for verifying releases and packages.

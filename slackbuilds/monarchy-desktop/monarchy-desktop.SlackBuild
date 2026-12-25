@@ -78,8 +78,26 @@ install -Dm0644 "$D/xorg.conf.d/30-monarchy-touchpad.conf" "$PKG/etc/X11/xorg.co
 install -Dm0755 "$D/acpi/monarchy-acpi-handler.sh"        "$PKG/etc/acpi/monarchy-acpi-handler.sh"
 install -Dm0644 "$D/rofi/monarchy.rasi"                   "$PKG/etc/monarchy/rofi/monarchy.rasi"
 install -Dm0644 "$D/wallpaper/monarchy-wallpaper.svg"     "$PKG/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
+for wp in "$D"/wallpaper/*.png "$D"/wallpaper/*.svg; do
+  [[ -f "$wp" ]] || continue
+  install -Dm0644 "$wp" "$PKG/usr/share/backgrounds/monarchy/$(basename "$wp")"
+done
 for tf in themerc close.xbm iconify.xbm max.xbm max_toggled.xbm; do
   install -Dm0644 "$D/openbox/themes/Monarchy/openbox-3/$tf" "$PKG/usr/share/themes/Monarchy/openbox-3/$tf"
+done
+
+# MonarchyOS shield icon set (artwork/icons) into the hicolor icon theme,
+# plus the .desktop entries that use it (Icon=monarchyos).
+A="$SRCROOT/artwork/icons"
+if [[ -d "$A/hicolor" ]]; then
+  cp -a "$SRCROOT/artwork" "$SHARE/"
+  ( cd "$A/hicolor" && find . -type f ) | while read -r ic; do
+    install -Dm0644 "$A/hicolor/$ic" "$PKG/usr/share/icons/hicolor/$ic"
+  done
+fi
+for df in "$D"/applications/*.desktop; do
+  [[ -f "$df" ]] || continue
+  install -Dm0644 "$df" "$PKG/usr/share/applications/$(basename "$df")"
 done
 
 # Admin-owned Monarchy configuration: .new convention.

@@ -28,8 +28,8 @@ The `corona.exsc` and `imperium.exsc` screensavers keep their original
 royal-gold/crimson palette; the desktop uses the calmer heraldic calibration.
 
 - **Crown Bar (`tint2`):** 30px `#181614` top panel with a 1px `#2E2A24`
-  bottom hairline, left `✠ MONARCHY` launcher trigger (the Maltese cross
-  `U+2720` falls back to DejaVu Sans, which ships it), quiet scriptorium-ash task
+  bottom hairline, left shield-logo + `MONARCHY` launcher trigger (the
+  `monarchyos` icon from `/usr/share/icons/hicolor`), quiet scriptorium-ash task
   titles, a 2px Or underline on the active task (no filled boxes),
   and right monospace battery/clock telemetry (`%a %b %d   %H:%M`).
 - **Monarchy Openbox Theme:** Flat `#181614` active / `#141210` inactive
@@ -38,7 +38,7 @@ royal-gold/crimson palette; the desktop uses the calmer heraldic calibration.
   close hover), and a clean Alt+Tab OSD on `#181614` with an elevated
   `#211E1B` highlight.
 - **Unified Launcher (`monarchy-launcher`):** `Super+Space` opens a centered
-  560px Spotlight-style `rofi` modal with a `✠ Monarchy` prompt (falling
+  560px Spotlight-style `rofi` modal with a `Monarchy` prompt (falling
   back automatically to `dmenu`) with both Monarchy system actions and desktop applications.
 - **Fonts (`desktop/fontconfig/99-monarchy-fonts.conf`):** Antialiasing,
   slight hinting, RGB subpixel order, `lcddefault` LCD filter; serif prefers

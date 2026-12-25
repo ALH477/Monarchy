@@ -21,3 +21,6 @@ vm/images/
 *~
 *.swp
 .DS_Store
+
+# Uncompressed boot splash; the committed form is artwork/splash/monarchyos-splash.ppm.gz
+artwork/splash/monarchyos-splash.ppm

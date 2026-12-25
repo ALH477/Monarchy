@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 structura BdSeen {
-    kline: acies<u32, 7>
+    kline: acies<u32, 8>
 }
 
 functio bd_wsp(c: u8) -> u8 {
@@ -292,7 +292,28 @@ functio bd_eq_4(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
     redde 1;
 }
 
+// Match "BOOT_SPLASH" (11 bytes)
+functio bd_eq_7(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 11 { redde 0; }
+    si buf[a + 0] ne 66 { redde 0; }
+    si buf[a + 1] ne 79 { redde 0; }
+    si buf[a + 2] ne 79 { redde 0; }
+    si buf[a + 3] ne 84 { redde 0; }
+    si buf[a + 4] ne 95 { redde 0; }
+    si buf[a + 5] ne 83 { redde 0; }
+    si buf[a + 6] ne 80 { redde 0; }
+    si buf[a + 7] ne 76 { redde 0; }
+    si buf[a + 8] ne 65 { redde 0; }
+    si buf[a + 9] ne 83 { redde 0; }
+    si buf[a + 10] ne 72 { redde 0; }
+    redde 1;
+}
+
 functio bd_match_key(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n eq 11 {
+        si bd_eq_7(buf, a, n) eq 1 { redde 7; }
+        redde 255;
+    }
     si n eq 12 {
         si bd_eq_1(buf, a, n) eq 1 { redde 1; }
         redde 255;
@@ -422,12 +443,13 @@ functio bd_assign(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>, st: 
     si kid eq 3 { si bd_valid_ipv4(buf, vstart, vend) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid IPv4 address in USB_GADGET_IP"); redde 1; } redde 0; }
     si kid eq 4 { si bd_valid_ipv4(buf, vstart, vend) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "invalid IPv4 netmask in USB_GADGET_NETMASK"); redde 1; } redde 0; }
     si kid eq 5 { si bd_valid_yesno(buf, vstart, vlen) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "USB_GADGET_DHCP must be yes or no"); redde 1; } redde 0; }
-    si bd_valid_yesno(buf, vstart, vlen) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "SHOW_LOGIN_BANNER must be yes or no"); redde 1; }
+    si kid eq 6 { si bd_valid_yesno(buf, vstart, vlen) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "SHOW_LOGIN_BANNER must be yes or no"); redde 1; } redde 0; }
+    si bd_valid_yesno(buf, vstart, vlen) eq 0 { firma w = bd_error(s, line, vstart - bol + 1, "BOOT_SPLASH must be yes or no"); redde 1; }
     redde 0;
 }
 
 functio bd_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
-    mutabilis st: BdSeen = BdSeen { kline: [0; 7] };
+    mutabilis st: BdSeen = BdSeen { kline: [0; 8] };
     mutabilis b: acies<mensura, 4> = [0; 4];
     mutabilis errors: mensura = 0;
     mutabilis assigns: mensura = 0;
