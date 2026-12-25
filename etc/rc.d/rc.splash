@@ -167,9 +167,9 @@ case "${1:-}" in
     sleep 0.2 2>/dev/null || true
     if [ -w /dev/tty1 ]; then
       printf '\033[?25h\033[2J\033[H' > /dev/tty1 2>/dev/null || true
-      # The banner (/etc/issue) is printed by rc.banner after this, on
-      # /dev/console, which is the serial port when it is listed last.
-      # Show the same text on the framebuffer console.
+      # rc.banner has already written /etc/issue by the time stop runs.
+      # It prints that text on /dev/console, which is the serial port when
+      # it is listed last, so show the same text on the framebuffer console.
       if [ -r /etc/issue ]; then
         cat /etc/issue > /dev/tty1 2>/dev/null || true
       fi
