@@ -219,6 +219,48 @@ packages passes the same claim. **Next gate: the first physical FML13V01 run**
 Not yet available: a standalone x86-64 installer ISO and the X11 desktop in the
 RISC-V image. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Screenshots & wallpapers
+
+<p align="center">
+  <img src="docs/images/desktop-crownbar.png" width="900" alt="Openbox desktop with the Crown Bar and the launcher open on the manuscript wallpaper">
+  <br><sub>Openbox desktop with the Crown Bar (tint2) and the launcher, on the <code>manuscript</code> wallpaper.</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/handbook.png" alt="Exsecutor Handbook reader showing the contents and the first sections"></td>
+    <td width="50%" align="center"><img src="docs/images/boot-splash.png" alt="MonarchyOS boot splash with the shield logo"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>The <a href="docs/HANDBOOK.md">Handbook</a> in the Exsecutor handbook reader.</sub></td>
+    <td align="center"><sub>Boot splash (<code>artwork/splash/</code>, shown by <code>rc.splash</code>).</sub></td>
+  </tr>
+</table>
+
+Four of the mathematical Christendom wallpapers. All wallpapers are in
+[`desktop/wallpaper/`](desktop/wallpaper/) and are described in
+[`artwork/README.md`](artwork/README.md#wallpapers); switch between them with
+`monarchy wallpaper list|set <name>|next|random`.
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="desktop/wallpaper/west-east-roses.png"><img src="desktop/wallpaper/west-east-roses.png" alt="west-east-roses wallpaper"></a></td>
+    <td width="50%" align="center"><a href="desktop/wallpaper/cosmati.png"><img src="desktop/wallpaper/cosmati.png" alt="cosmati wallpaper"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><code>west-east-roses</code>: Gothic rose window and Byzantine gold rosette, split at 1054.</sub></td>
+    <td align="center"><sub><code>cosmati</code>: Cosmatesque quincunx pavement with Sierpinski-triangle fill.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><a href="desktop/wallpaper/dome-and-arch.png"><img src="desktop/wallpaper/dome-and-arch.png" alt="dome-and-arch wallpaper"></a></td>
+    <td width="50%" align="center"><a href="desktop/wallpaper/sinai-voronoi.png"><img src="desktop/wallpaper/sinai-voronoi.png" alt="sinai-voronoi wallpaper"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><code>dome-and-arch</code>: Gothic arch and perspective dome in gold lines.</sub></td>
+    <td align="center"><sub><code>sinai-voronoi</code>: Voronoi mosaic of the Sinai Christ Pantocrator.</sub></td>
+  </tr>
+</table>
+
 ## Desktop & Control CLI
 
 Monarchy aims for macOS-level daily ease of use while keeping every moving part
