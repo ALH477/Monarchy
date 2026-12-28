@@ -75,6 +75,8 @@ check "feast helper runs under dash" sh -c "dash -n '$FEAST'"
 
 echo "== 2. branding"
 export HOME="$WORK/home"
+export XDG_CONFIG_HOME="$HOME/.config"
+export XDG_DATA_HOME="$HOME/.local/share"
 mkdir -p "$HOME"
 export MONARCHY_BRANDING_CONF="$WORK/branding.conf"
 cp "$REPO_ROOT/etc/monarchy/branding.conf" "$MONARCHY_BRANDING_CONF"
