@@ -5,6 +5,28 @@
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 
+# --- Cornerstone: "Ave Christus Rex" is load-bearing -------------------------
+# Starting (not stopping) this service requires the cornerstone to hold.
+monarchy_require_cornerstone() {
+  _cs_lib="${MONARCHY_CORNERSTONE_LIB:-/usr/lib/monarchy/cornerstone.sh}"
+  if [ ! -r "$_cs_lib" ]; then
+    _cs_dir="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_cs_dir}/../../scripts/monarchy-cornerstone.sh" ]; then
+      _cs_lib="${_cs_dir}/../../scripts/monarchy-cornerstone.sh"
+      MONARCHY_REPO_ROOT="$(cd "${_cs_dir}/../.." && pwd)"
+      export MONARCHY_REPO_ROOT
+    fi
+  fi
+  if [ ! -r "$_cs_lib" ]; then
+    echo "$0: cornerstone broken: cornerstone library missing (${_cs_lib})" >&2
+    echo "The stone the builders rejected has become the cornerstone." >&2
+    exit 1
+  fi
+  # shellcheck disable=SC1090
+  . "$_cs_lib"
+  monarchy_cornerstone_check "$0" || exit 1
+}
+
 CONF="${MONARCHY_DEMOD_CONF:-/etc/monarchy/demod.conf}"
 RUN_DIR="${MONARCHY_RUN_DIR:-/run}"
 ORCH_USERFILE="${RUN_DIR}/monarchy-demod-orch.user"
@@ -133,7 +155,11 @@ run_as_user() {
 }
 
 case "${1:-}" in
-  start|stop|restart|status)
+  start|restart)
+    monarchy_require_cornerstone
+    run_as_user "$1"
+    ;;
+  stop|status)
     run_as_user "$1"
     ;;
   *)

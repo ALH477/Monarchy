@@ -62,6 +62,13 @@ done
 if [[ -f "$SRCROOT/share/monarchy/mottoes.txt" ]]; then
   install -Dm0644 "$SRCROOT/share/monarchy/mottoes.txt" "$SHARE/mottoes.txt"
 fi
+if [[ -f "$SRCROOT/share/monarchy/cornerstone" ]]; then
+  install -Dm0644 "$SRCROOT/share/monarchy/cornerstone" "$SHARE/cornerstone"
+  install -Dm0644 "$SRCROOT/share/monarchy/cornerstone" "$PKG/usr/share/monarchy/cornerstone"
+fi
+if [[ -f "$SRCROOT/scripts/monarchy-cornerstone.sh" ]]; then
+  install -Dm0755 "$SRCROOT/scripts/monarchy-cornerstone.sh" "$PKG/usr/lib/monarchy/cornerstone.sh"
+fi
 for th in "$SRCROOT"/desktop/themes/*.theme; do
   [[ -f "$th" ]] || continue
   install -Dm0644 "$th" "$SHARE/themes/$(basename "$th")"

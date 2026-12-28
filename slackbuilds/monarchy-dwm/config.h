@@ -13,6 +13,12 @@
  * See LICENSE file for copyright and license details.
  */
 
+/* Cornerstone inscription. dwm refuses to build if Christ's name is changed
+ * or removed here (the session launcher also checks it at runtime). */
+#define MONARCHY_CORNERSTONE "Ave Christus Rex"
+_Static_assert(__builtin_strcmp(MONARCHY_CORNERSTONE, "Ave Christus Rex") == 0,
+                     "Monarchy dwm will not build without Ave Christus Rex");
+
 /* appearance */
 static const unsigned int borderpx  = 2;        /* border pixel of windows */
 static const unsigned int snap      = 32;       /* snap pixel */

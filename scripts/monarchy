@@ -931,6 +931,13 @@ cmd_desktop() {
   if [[ -r "$REPO_ROOT/share/monarchy/mottoes.txt" ]]; then
     desktop_sync_file "$sub" "$REPO_ROOT/share/monarchy/mottoes.txt" "${root}/usr/share/monarchy/mottoes.txt" 644
   fi
+  # Load-bearing cornerstone inscription and its checker library.
+  if [[ -r "$REPO_ROOT/share/monarchy/cornerstone" ]]; then
+    desktop_sync_file "$sub" "$REPO_ROOT/share/monarchy/cornerstone" "${root}/usr/share/monarchy/cornerstone" 644
+  fi
+  if [[ -r "$REPO_ROOT/scripts/monarchy-cornerstone.sh" ]]; then
+    desktop_sync_file "$sub" "$REPO_ROOT/scripts/monarchy-cornerstone.sh" "${root}/usr/lib/monarchy/cornerstone.sh" 755
+  fi
   if [[ -r "$REPO_ROOT/scripts/monarchy-feast" ]]; then
     desktop_sync_file "$sub" "$REPO_ROOT/scripts/monarchy-feast" "${root}/usr/bin/monarchy-feast" 755
   fi
@@ -1695,15 +1702,11 @@ feast_greeting() {
   fi
 }
 
-branding_enabled() {
-  [[ "$(conf_get "$(branding_conf)" BRANDING_MOTTO on)" == "on" ]]
-}
-
 # Today's motto: fixed default, or one ledger entry per day in rotate mode.
 current_motto() {
   local conf mode motto file count doy pick
   conf="$(branding_conf)"
-  motto="$(conf_get "$conf" BRANDING_DEFAULT_MOTTO "Ave Christus Rex")"
+  motto="Ave Christus Rex"
   mode="$(conf_get "$conf" BRANDING_MOTTO_MODE fixed)"
   if [[ "$mode" == "rotate" ]]; then
     file="$(mottoes_file)"
@@ -1730,8 +1733,13 @@ cmd_motto() {
   fi
   case "$sub" in
     show)
-      branding_enabled || return 0
-      current_motto
+      # The anchor is always printed; rotate mode adds the day's motto.
+      printf 'Ave Christus Rex\n'
+      if [[ "$(conf_get "$(branding_conf)" BRANDING_MOTTO_MODE fixed)" == "rotate" ]]; then
+        local day
+        day="$(current_motto)"
+        [[ "$day" == "Ave Christus Rex" ]] || printf '%s\n' "$day"
+      fi
       if [[ "$(conf_get "$(branding_conf)" BRANDING_FEAST_GREETING on)" == "on" ]]; then
         local feast
         if [[ "${#date_args[@]}" -gt 0 ]]; then
@@ -1778,9 +1786,7 @@ cmd_version() {
     rel="$(head -n 1 "$REPO_ROOT/etc/monarchy-release")"
   fi
   printf 'MonarchyOS control CLI (%s)\n' "$rel"
-  if branding_enabled; then
-    printf 'Finis coronat opus — Ave Christus Rex\n'
-  fi
+  printf 'Finis coronat opus — Ave Christus Rex\n'
 }
 
 # --- Session (Openbox or dwm) ------------------------------------------------
@@ -2489,7 +2495,48 @@ cmd_menu() {
   done
 }
 
+
+# --- Cornerstone: "Ave Christus Rex" is load-bearing -------------------------
+# Every monarchy command checks the cornerstone first and refuses to run
+# (exit 1) if Christ's name was cleared, blanked, or replaced.
+monarchy_require_cornerstone() {
+  local lib="${MONARCHY_CORNERSTONE_LIB:-/usr/lib/monarchy/cornerstone.sh}"
+  if [[ ! -r "$lib" ]]; then
+    if [[ -r "$SCRIPT_DIR/monarchy-cornerstone.sh" ]]; then
+      lib="$SCRIPT_DIR/monarchy-cornerstone.sh"
+    elif [[ -r "$REPO_ROOT/scripts/monarchy-cornerstone.sh" ]]; then
+      lib="$REPO_ROOT/scripts/monarchy-cornerstone.sh"
+    fi
+  fi
+  if [[ ! -r "$lib" ]]; then
+    printf '%s\\n' "monarchy: cornerstone broken: cornerstone library missing ($lib)" >&2
+    printf '%s\\n' "The stone the builders rejected has become the cornerstone." >&2
+    exit 1
+  fi
+  if [[ -z "${MONARCHY_REPO_ROOT:-}" && -d "$REPO_ROOT/share/monarchy" ]]; then
+    export MONARCHY_REPO_ROOT="$REPO_ROOT"
+  fi
+  # Relocated package tree (CLI at <prefix>/usr/bin, data at
+  # <prefix>/usr/share/monarchy): check that prefix when nothing is installed
+  # at / and no explicit root was given.
+  if [[ -z "${MONARCHY_ROOT:-}" && -z "${MONARCHY_CORNERSTONE_FILE:-}" ]] &&
+     [[ ! -e /usr/share/monarchy/cornerstone && ! -d /etc/monarchy ]]; then
+    case "$SCRIPT_DIR" in
+      */usr/bin|*/usr/sbin)
+        _cs_prefix="${SCRIPT_DIR%/usr/*}"
+        if [[ -r "$_cs_prefix/usr/share/monarchy/cornerstone" ]]; then
+          export MONARCHY_ROOT="$_cs_prefix"
+        fi
+        ;;
+    esac
+  fi
+  # shellcheck disable=SC1090
+  . "$lib"
+  monarchy_cornerstone_check monarchy || exit 1
+}
+
 main() {
+  monarchy_require_cornerstone
   if [[ "$#" -eq 0 ]]; then
     if [[ -t 0 && -t 1 ]] && command -v dialog >/dev/null 2>&1; then
       run_tui

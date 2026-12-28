@@ -18,7 +18,7 @@ RISC-V (`riscv64`, Framework 13 DC-ROMA FML13V01 / JH7110) is Monarchy's
 primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
 
 - **Threat model & inventory:** [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md)
-- **Generated catalog of rejected cases (12 judges, 137 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
+- **Generated catalog of rejected cases (12 judges, 143 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
 - **RISC-V 64-bit `PREEMPT_RT` boot proof (PASS=14 FAIL=0):** [`tests/boot/evidence/riscv64-claim.log`](tests/boot/evidence/riscv64-claim.log)
 - **Real Slackware64 15.0 x86-64 boot proof (PASS=9 FAIL=0):** [`tests/boot/evidence/slackware64-15.0-claim.log`](tests/boot/evidence/slackware64-15.0-claim.log)
 
@@ -80,6 +80,7 @@ docs/EXSECUTOR.md                        Exsecutor toolchain, backends & integra
 docs/SECURITY.md                         Security architecture and guidance
 docs/THREAT-MODEL.md                     Config-judge claim, threat model & inventory
 docs/JUDGES.md                           Generated catalog of cases rejected by all 12 judges
+docs/customization.md                    Customization commands and the Ave Christus Rex cornerstone
 etc/monarchy/monarchy.conf               Central plain-text Monarchy settings
 etc/monarchy/firewall.conf               Plain-text firewall configuration
 etc/rc.d/rc.firewall                     nftables stateful firewall (start|stop|restart|status)
@@ -286,6 +287,12 @@ plain-text and Slackware-native:
   unified `Super+Space` `monarchy-launcher` (`rofi` with `dmenu`
   fallback), natural `libinput` touchpad defaults, and ACPI brightness/volume/lid
   handling. See [desktop/README.md](desktop/README.md).
+- **Customization & the cornerstone:** `monarchy menu`, `session`, `theme`,
+  `audio profile`, `keys`, `dwm edit`, and `backup`/`restore` personalize the
+  machine through plain-text files. `Ave Christus Rex` is the coconut.jpg of
+  Monarchy: themes and sessions are yours to change, but clearing Christ's name
+  breaks the extlinux judge, boot services, the `monarchy` CLI, and the desktop
+  session by design. See [docs/customization.md](docs/customization.md).
 
 ## Framework 13 RISC-V (PREEMPT_RT) & DeMoD
 

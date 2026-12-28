@@ -25,6 +25,29 @@ else
     exit 1
 fi
 
+# --- Cornerstone: "Ave Christus Rex" is load-bearing -------------------------
+# Verified before anything else, even when SHOW_LOGIN_BANNER=no.
+_CS_LIB="${MONARCHY_CORNERSTONE_LIB:-/usr/lib/monarchy/cornerstone.sh}"
+if [ ! -r "$_CS_LIB" ]; then
+    _CS_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_CS_DIR}/../../scripts/monarchy-cornerstone.sh" ]; then
+        _CS_LIB="${_CS_DIR}/../../scripts/monarchy-cornerstone.sh"
+        MONARCHY_REPO_ROOT="$(cd "${_CS_DIR}/../.." && pwd)"
+        export MONARCHY_REPO_ROOT
+    fi
+fi
+if [ -r "$_CS_LIB" ]; then
+    # shellcheck disable=SC1090
+    . "$_CS_LIB"
+else
+    echo "$0: cornerstone broken: cornerstone library missing (${_CS_LIB})" >&2
+    echo "The stone the builders rejected has become the cornerstone." >&2
+    exit 1
+fi
+if ! monarchy_cornerstone_check "$0"; then
+    exit 1
+fi
+
 if [ -r "$CONF" ]; then
   if monarchy_judge_select rc.banner monarchy-boardcheck board.conf "$CONF"; then
     val="$(grep -E "^SHOW_LOGIN_BANNER=" "$MONARCHY_JUDGED_CONF" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"')"
@@ -35,12 +58,20 @@ fi
 
 # --- Motto and feast greeting (/etc/monarchy/branding.conf) ------------------
 # branding.conf is plain data: read KEY="value" lines, never execute it.
-# BRANDING_MOTTO="off" removes the motto and the feast greeting entirely.
-BRANDING_CONF="${MONARCHY_BRANDING_CONF:-/etc/monarchy/branding.conf}"
-MOTTOES_FILE="${MONARCHY_MOTTOES:-/usr/share/monarchy/mottoes.txt}"
-BRANDING_MOTTO="on"
+# The cornerstone check above already required BRANDING_MOTTO="Ave Christus Rex".
+# BRANDING_MOTTO_MODE=rotate adds the day's ledger motto under the anchor;
+# "Ave Christus Rex" itself is always printed.
+BRANDING_CONF="${MONARCHY_BRANDING_CONF:-${MONARCHY_ROOT:+${MONARCHY_ROOT%/}/etc/monarchy/branding.conf}}"
+[ -n "$BRANDING_CONF" ] || BRANDING_CONF="/etc/monarchy/branding.conf"
+if [ ! -r "$BRANDING_CONF" ] && [ -n "${MONARCHY_REPO_ROOT:-}" ]; then
+  BRANDING_CONF="${MONARCHY_REPO_ROOT}/etc/monarchy/branding.conf"
+fi
+MOTTOES_FILE="${MONARCHY_MOTTOES:-${MONARCHY_ROOT:+${MONARCHY_ROOT%/}/usr/share/monarchy/mottoes.txt}}"
+[ -n "$MOTTOES_FILE" ] || MOTTOES_FILE="/usr/share/monarchy/mottoes.txt"
+if [ ! -r "$MOTTOES_FILE" ] && [ -n "${MONARCHY_REPO_ROOT:-}" ]; then
+  MOTTOES_FILE="${MONARCHY_REPO_ROOT}/share/monarchy/mottoes.txt"
+fi
 BRANDING_MOTTO_MODE="fixed"
-BRANDING_DEFAULT_MOTTO="Ave Christus Rex"
 BRANDING_FEAST_GREETING="on"
 
 branding_get() {
@@ -55,46 +86,44 @@ branding_clean() {
 }
 
 if [ -r "$BRANDING_CONF" ]; then
-  _v="$(branding_get BRANDING_MOTTO)"; [ -n "$_v" ] && BRANDING_MOTTO="$_v"
   _v="$(branding_get BRANDING_MOTTO_MODE)"; [ -n "$_v" ] && BRANDING_MOTTO_MODE="$_v"
-  _v="$(branding_get BRANDING_DEFAULT_MOTTO)"; [ -n "$_v" ] && BRANDING_DEFAULT_MOTTO="$_v"
   _v="$(branding_get BRANDING_FEAST_GREETING)"; [ -n "$_v" ] && BRANDING_FEAST_GREETING="$_v"
 fi
 
-MOTTO=""
+MOTTO="Ave Christus Rex"
+ROTATED=""
 FEAST=""
-if [ "$BRANDING_MOTTO" = "on" ]; then
-  MOTTO="$BRANDING_DEFAULT_MOTTO"
-  if [ "$BRANDING_MOTTO_MODE" = "rotate" ] && [ -r "$MOTTOES_FILE" ]; then
-    _count="$(sed -e 's/^[[:space:]]*//' "$MOTTOES_FILE" | grep -v '^#' | grep -c '[^[:space:]]' || true)"
-    if [ "${_count:-0}" -gt 0 ] 2>/dev/null; then
-      _doy="$(date +%j 2>/dev/null || echo 1)"
-      _doy="$(printf '%s' "$_doy" | sed 's/^0*//')"
-      [ -n "$_doy" ] || _doy=1
-      _pick=$(( (_doy - 1) % _count + 1 ))
-      _rot="$(sed -e 's/^[[:space:]]*//' "$MOTTOES_FILE" | grep -v '^#' | grep '[^[:space:]]' | sed -n "${_pick}p")"
-      [ -n "$_rot" ] && MOTTO="$_rot"
+if [ "$BRANDING_MOTTO_MODE" = "rotate" ] && [ -r "$MOTTOES_FILE" ]; then
+  _count="$(sed -e 's/^[[:space:]]*//' "$MOTTOES_FILE" | grep -v '^#' | grep -c '[^[:space:]]' || true)"
+  if [ "${_count:-0}" -gt 0 ] 2>/dev/null; then
+    _doy="$(date +%j 2>/dev/null || echo 1)"
+    _doy="$(printf '%s' "$_doy" | sed 's/^0*//')"
+    [ -n "$_doy" ] || _doy=1
+    _pick=$(( (_doy - 1) % _count + 1 ))
+    _rot="$(sed -e 's/^[[:space:]]*//' "$MOTTOES_FILE" | grep -v '^#' | grep '[^[:space:]]' | sed -n "${_pick}p")"
+    _rot="$(printf '%s' "$_rot" | branding_clean)"
+    if [ -n "$_rot" ] && [ "$_rot" != "$MOTTO" ]; then
+      ROTATED="$_rot"
     fi
   fi
-  MOTTO="$(printf '%s' "$MOTTO" | branding_clean)"
-  if [ "$BRANDING_FEAST_GREETING" = "on" ]; then
-    _feast_bin=""
-    if command -v monarchy-feast >/dev/null 2>&1; then
-      _feast_bin="$(command -v monarchy-feast)"
-    elif [ -x /usr/bin/monarchy-feast ]; then
-      _feast_bin=/usr/bin/monarchy-feast
+fi
+if [ "$BRANDING_FEAST_GREETING" = "on" ]; then
+  _feast_bin=""
+  if command -v monarchy-feast >/dev/null 2>&1; then
+    _feast_bin="$(command -v monarchy-feast)"
+  elif [ -x /usr/bin/monarchy-feast ]; then
+    _feast_bin=/usr/bin/monarchy-feast
+  else
+    _self_dir="$(cd "$(dirname "$0")" && pwd)"
+    [ -x "${_self_dir}/../../scripts/monarchy-feast" ] && _feast_bin="${_self_dir}/../../scripts/monarchy-feast"
+  fi
+  if [ -n "$_feast_bin" ]; then
+    if [ -n "${MONARCHY_DATE:-}" ]; then
+      FEAST="$("$_feast_bin" --date "$MONARCHY_DATE" 2>/dev/null || true)"
     else
-      _self_dir="$(cd "$(dirname "$0")" && pwd)"
-      [ -x "${_self_dir}/../../scripts/monarchy-feast" ] && _feast_bin="${_self_dir}/../../scripts/monarchy-feast"
+      FEAST="$("$_feast_bin" 2>/dev/null || true)"
     fi
-    if [ -n "$_feast_bin" ]; then
-      if [ -n "${MONARCHY_DATE:-}" ]; then
-        FEAST="$("$_feast_bin" --date "$MONARCHY_DATE" 2>/dev/null || true)"
-      else
-        FEAST="$("$_feast_bin" 2>/dev/null || true)"
-      fi
-      FEAST="$(printf '%s' "$FEAST" | branding_clean)"
-    fi
+    FEAST="$(printf '%s' "$FEAST" | branding_clean)"
   fi
 fi
 
@@ -117,8 +146,9 @@ fi
   echo ""
   echo "=================================================================="
   echo "  MonarchyOS riscv64 -- Framework Laptop 13 (FML13V01 / JH7110)"
-  if [ -n "$MOTTO" ]; then
-    echo "  ${MOTTO}"
+  echo "  ${MOTTO}"
+  if [ -n "$ROTATED" ]; then
+    echo "  ${ROTATED}"
   fi
   if [ -n "$FEAST" ]; then
     echo "  ${FEAST}"

@@ -8,7 +8,7 @@ hardware.
 ## Proven in boot tests (QEMU)
 
 - **Config-judge claim** ([`docs/THREAT-MODEL.md`](THREAT-MODEL.md),
-  [`docs/JUDGES.md`](JUDGES.md)): 12 pure-Exsecutor judges, 137/137 corpus
+  [`docs/JUDGES.md`](JUDGES.md)): 12 pure-Exsecutor judges, 143/143 corpus
   tests with byte-identical C11 / freestanding `fasmg` / static `riscv64`
   parity, 3-syscall audit (`read`, `write`, `exit_group`), fail-closed LKG
   gates across all rc scripts and installers.

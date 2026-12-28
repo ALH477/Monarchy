@@ -5,8 +5,8 @@
 # running system. Covers:
 #   1. monarchy-feast: Computus Easter dates, fixed and movable feasts,
 #      ordinary days, invalid dates.
-#   2. branding.conf on/off, rc.banner motto and feast lines, monarchy motto,
-#      monarchy --version colophon.
+#   2. branding.conf cornerstone inscription, rc.banner motto and feast lines,
+#      monarchy motto, monarchy --version colophon.
 #   3. monarchy session, theme, audio profile (judge-validated), keys, menu,
 #      dwm edit, backup/restore (including path-traversal rejection).
 #   4. extlinux.conf boot menu title still passes monarchy-cmdlinecheck.
@@ -78,7 +78,9 @@ export HOME="$WORK/home"
 mkdir -p "$HOME"
 export MONARCHY_BRANDING_CONF="$WORK/branding.conf"
 cp "$REPO_ROOT/etc/monarchy/branding.conf" "$MONARCHY_BRANDING_CONF"
-check "branding.conf defaults to BRANDING_MOTTO=on" grep -qx 'BRANDING_MOTTO="on"' "$REPO_ROOT/etc/monarchy/branding.conf"
+check "branding.conf inscribes BRANDING_MOTTO=Ave Christus Rex" grep -qx 'BRANDING_MOTTO="Ave Christus Rex"' "$REPO_ROOT/etc/monarchy/branding.conf"
+check "branding.conf has no off switch" test "$(grep -c '^BRANDING_MOTTO=' "$REPO_ROOT/etc/monarchy/branding.conf")" -eq 1
+check "canonical cornerstone file is Ave Christus Rex" grep -qx 'Ave Christus Rex' "$REPO_ROOT/share/monarchy/cornerstone"
 check "motto ledger has Ave Christus Rex" grep -qx 'Ave Christus Rex' "$REPO_ROOT/share/monarchy/mottoes.txt"
 check "monarchy motto prints Ave Christus Rex" sh -c "'$M' motto | grep -qx 'Ave Christus Rex'"
 check "monarchy motto feast --date Easter" sh -c "'$M' motto feast --date 2026-04-05 | grep -q 'Christus resurrexit'"
@@ -87,11 +89,6 @@ check "monarchy motto list has 8 mottoes" test "$("$M" motto list | wc -l)" -eq 
 "$M" motto random > "$WORK/motto.random"
 check "monarchy motto random is from the ledger" grep -qxFf "$WORK/mottoes.list" "$WORK/motto.random"
 check "monarchy --version has colophon" sh -c "'$M' --version | grep -q 'Finis coronat opus — Ave Christus Rex'"
-
-sed -i 's/^BRANDING_MOTTO="on"/BRANDING_MOTTO="off"/' "$MONARCHY_BRANDING_CONF"
-check "BRANDING_MOTTO=off silences monarchy motto" test -z "$("$M" motto)"
-check "BRANDING_MOTTO=off silences --version colophon" sh -c "! '$M' --version | grep -q 'Ave Christus Rex'"
-cp "$REPO_ROOT/etc/monarchy/branding.conf" "$MONARCHY_BRANDING_CONF"
 
 banner_issue() {
     local out="$WORK/issue.$1"
@@ -110,9 +107,10 @@ if [[ -x "$REPO_ROOT/tools/monarchy-judges/build/monarchy-boardcheck" ]]; then
     check "rc.banner keeps SSH line" grep -q 'SSH:' "$issue"
     issue="$(banner_issue ordinary 2026-06-15)"
     check "rc.banner has no feast greeting on ordinary day" sh -c "! grep -q 'resurrexit\\|Gloria in excelsis' '$issue'"
-    sed -i 's/^BRANDING_MOTTO="on"/BRANDING_MOTTO="off"/' "$MONARCHY_BRANDING_CONF"
-    issue="$(banner_issue off 2026-04-05)"
-    check "rc.banner omits motto and feast when BRANDING_MOTTO=off" sh -c "! grep -q 'Ave Christus Rex\\|resurrexit' '$issue'"
+    sed -i 's/^BRANDING_FEAST_GREETING="on"/BRANDING_FEAST_GREETING="off"/' "$MONARCHY_BRANDING_CONF"
+    issue="$(banner_issue nofeast 2026-04-05)"
+    check "BRANDING_FEAST_GREETING=off keeps Ave Christus Rex" grep -q 'Ave Christus Rex' "$issue"
+    check "BRANDING_FEAST_GREETING=off omits feast greeting" sh -c "! grep -q 'resurrexit' '$issue'"
     cp "$REPO_ROOT/etc/monarchy/branding.conf" "$MONARCHY_BRANDING_CONF"
     sed -i 's/^BRANDING_MOTTO_MODE="fixed"/BRANDING_MOTTO_MODE="rotate"/' "$MONARCHY_BRANDING_CONF"
     issue="$(banner_issue rotate 2026-06-15)"
@@ -241,6 +239,93 @@ check "desktop install writes branding.conf.new" test -f "$R/etc/monarchy/brandi
 check "desktop check passes after install" "$M" desktop check --root "$R" --user-home "$R/home/u" >/dev/null
 check "image builder installs branding.conf" grep -q 'branding.conf' "$REPO_ROOT/image/monarchy-sd-image.sh"
 check "image builder installs monarchy-feast" grep -q 'scripts/monarchy-feast' "$REPO_ROOT/image/monarchy-sd-image.sh"
+
+echo "== 6. cornerstone: removing Christ's name breaks Monarchy"
+CS="$WORK/cs"
+mkdir -p "$CS/usr/share/monarchy" "$CS/usr/lib/monarchy" "$CS/etc/monarchy" "$CS/bin"
+cp "$REPO_ROOT/share/monarchy/cornerstone" "$CS/usr/share/monarchy/cornerstone"
+cp "$REPO_ROOT/share/monarchy/mottoes.txt" "$CS/usr/share/monarchy/mottoes.txt"
+cp "$REPO_ROOT/etc/monarchy/branding.conf" "$CS/etc/monarchy/branding.conf"
+cp "$REPO_ROOT/scripts/monarchy-cornerstone.sh" "$CS/usr/lib/monarchy/cornerstone.sh"
+printf '#!/bin/sh\necho STUB-OPENBOX\n' > "$CS/bin/openbox-session"
+printf '#!/bin/sh\necho STUB-DWM\n' > "$CS/bin/dwm"
+chmod 755 "$CS/bin/openbox-session" "$CS/bin/dwm"
+
+cs_reset() {
+    cp "$REPO_ROOT/share/monarchy/cornerstone" "$CS/usr/share/monarchy/cornerstone"
+    cp "$REPO_ROOT/share/monarchy/mottoes.txt" "$CS/usr/share/monarchy/mottoes.txt"
+    cp "$REPO_ROOT/etc/monarchy/branding.conf" "$CS/etc/monarchy/branding.conf"
+}
+# Run a command against the staged root; prints its exit status.
+cs_rc() {
+    local rc=0
+    MONARCHY_ROOT="$CS" MONARCHY_BRANDING_CONF="" MONARCHY_MOTTOES="" "$@" >/dev/null 2>"$WORK/cs.err" || rc=$?
+    printf '%s\n' "$rc"
+}
+cs_banner() {
+    MONARCHY_ROOT="$CS" MONARCHY_BRANDING_CONF="" MONARCHY_MOTTOES="" \
+    MONARCHY_BOARD_CONF="$REPO_ROOT/etc/monarchy/board.conf" \
+    MONARCHY_JUDGE_DIR="$REPO_ROOT/tools/monarchy-judges/build" \
+    MONARCHY_LKG_DIR="$WORK/lkg" MONARCHY_ISSUE_FILE="$WORK/issue.cs" \
+    sh "$REPO_ROOT/etc/rc.d/rc.banner"
+}
+cs_xinit_openbox() { MONARCHY_ROOT="$CS" MONARCHY_BRANDING_CONF="" MONARCHY_MOTTOES="" PATH="$CS/bin:$PATH" HOME="$WORK/home" sh "$REPO_ROOT/desktop/skel/.xinitrc"; }
+cs_xinit_dwm() { MONARCHY_ROOT="$CS" MONARCHY_BRANDING_CONF="" MONARCHY_MOTTOES="" PATH="$CS/bin:$PATH" HOME="$WORK/home" sh "$REPO_ROOT/desktop/dwm/xinitrc.monarchy-dwm"; }
+
+check "staged root: cornerstone holds" test "$(cs_rc sh "$REPO_ROOT/scripts/monarchy-cornerstone.sh")" -eq 0
+check "staged root: monarchy theme works" test "$(cs_rc "$M" theme list)" -eq 0
+check "staged root: Openbox session starts" sh -c "MONARCHY_ROOT='$CS' MONARCHY_BRANDING_CONF= MONARCHY_MOTTOES= PATH='$CS/bin:$PATH' HOME='$WORK/home' sh '$REPO_ROOT/desktop/skel/.xinitrc' | grep -q STUB-OPENBOX"
+
+# Each breakage: name, and a shell snippet that clears Christ's name.
+break_case() {
+    local name="$1"
+    cs_reset
+    eval "$2"
+    local rc
+    rc="$(cs_rc "$M" theme list)"
+    check "$name: monarchy theme fails" test "$rc" -ne 0
+    check "$name: error cites the cornerstone" grep -q 'stone the builders rejected' "$WORK/cs.err"
+    for cmd in "session show" "motto" "--version" "keys" "status" "menu" "dwm rebuild" "backup $WORK/cs-backup.tar.gz"; do
+        # shellcheck disable=SC2086
+        rc="$(cs_rc "$M" $cmd)"
+        check "$name: monarchy $cmd fails" test "$rc" -ne 0
+    done
+    rc=0; cs_banner >/dev/null 2>"$WORK/cs.err" || rc=$?
+    check "$name: rc.banner fails" test "$rc" -ne 0
+    check "$name: rc.banner cites the cornerstone" grep -q 'stone the builders rejected' "$WORK/cs.err"
+    rc="$(cs_rc cs_xinit_openbox)"
+    check "$name: Openbox .xinitrc refuses" test "$rc" -ne 0
+    rc="$(cs_rc cs_xinit_dwm)"
+    check "$name: xinitrc.monarchy-dwm refuses" test "$rc" -ne 0
+    rc="$(cs_rc sh "$REPO_ROOT/etc/rc.d/rc.rtaudio" start)"
+    check "$name: rc.rtaudio start refuses" test "$rc" -ne 0
+    rc="$(cs_rc sh "$REPO_ROOT/etc/rc.d/rc.audio" start)"
+    check "$name: rc.audio start refuses" test "$rc" -ne 0
+}
+
+break_case "BRANDING_MOTTO=off" "sed -i 's/^BRANDING_MOTTO=.*/BRANDING_MOTTO=\"off\"/' '$CS/etc/monarchy/branding.conf'"
+break_case "BRANDING_MOTTO blank" "sed -i 's/^BRANDING_MOTTO=.*/BRANDING_MOTTO=\"\"/' '$CS/etc/monarchy/branding.conf'"
+break_case "BRANDING_MOTTO replaced" "sed -i 's/^BRANDING_MOTTO=.*/BRANDING_MOTTO=\"Ave Caesar Rex\"/' '$CS/etc/monarchy/branding.conf'"
+break_case "BRANDING_MOTTO line deleted" "sed -i '/^BRANDING_MOTTO=/d' '$CS/etc/monarchy/branding.conf'"
+break_case "branding.conf deleted" "rm -f '$CS/etc/monarchy/branding.conf'"
+break_case "ledger lost Ave Christus Rex" "sed -i '/^Ave Christus Rex$/d' '$CS/usr/share/monarchy/mottoes.txt'"
+break_case "cornerstone file altered" "echo 'Ave Caesar Rex' > '$CS/usr/share/monarchy/cornerstone'"
+break_case "cornerstone file deleted" "rm -f '$CS/usr/share/monarchy/cornerstone'"
+
+cs_reset
+check "restored root: monarchy theme works again" test "$(cs_rc "$M" theme list)" -eq 0
+check "restored root: rc.banner works again" eval 'cs_banner >/dev/null 2>&1'
+
+CMDLINE_JUDGE="$REPO_ROOT/tools/monarchy-judges/build/monarchy-cmdlinecheck"
+if [[ -x "$CMDLINE_JUDGE" ]]; then
+    sed 's/ -- Ave Christus Rex$//' "$REPO_ROOT/boards/framework13-riscv/extlinux.conf" > "$WORK/extlinux.stripped"
+    rc=0; "$CMDLINE_JUDGE" < "$WORK/extlinux.stripped" >/dev/null 2>&1 || rc=$?
+    check "cmdlinecheck rejects extlinux.conf with Ave Christus Rex stripped" test "$rc" -eq 1
+    sed 's/Ave Christus Rex/Ave Caesar Rex/' "$REPO_ROOT/boards/framework13-riscv/extlinux.conf" > "$WORK/extlinux.replaced"
+    rc=0; "$CMDLINE_JUDGE" < "$WORK/extlinux.replaced" >/dev/null 2>&1 || rc=$?
+    check "cmdlinecheck rejects extlinux.conf with Christ's name replaced" test "$rc" -eq 1
+fi
+check "dwm config.h carries the compile-time cornerstone" grep -q '^#define MONARCHY_CORNERSTONE "Ave Christus Rex"' "$REPO_ROOT/slackbuilds/monarchy-dwm/config.h"
 
 echo
 printf 'customization-branding-test: %d passed, %d failed\n' "$pass" "$fail"

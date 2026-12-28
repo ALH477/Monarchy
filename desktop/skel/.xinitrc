@@ -7,6 +7,28 @@
 # /etc/X11/xinit/xinitrc.monarchy-dwm to ~/.xinitrc.
 
 # 0. Optional session override (openbox default; dwm opt-in).
+
+# 0. Cornerstone: refuse to start the session without "Ave Christus Rex".
+_cs_lib="${MONARCHY_CORNERSTONE_LIB:-/usr/lib/monarchy/cornerstone.sh}"
+if [ ! -r "$_cs_lib" ]; then
+  _cs_dir="$(cd "$(dirname "$0")" && pwd)"
+  for _cs_c in "${_cs_dir}/../../scripts/monarchy-cornerstone.sh"                "${_cs_dir}/../scripts/monarchy-cornerstone.sh"; do
+    if [ -r "$_cs_c" ]; then
+      _cs_lib="$_cs_c"
+      MONARCHY_REPO_ROOT="$(cd "$(dirname "$_cs_c")/.." && pwd)"
+      export MONARCHY_REPO_ROOT
+      break
+    fi
+  done
+fi
+if [ ! -r "$_cs_lib" ]; then
+  echo "$0: cornerstone broken: cornerstone library missing (${_cs_lib})" >&2
+  echo "The stone the builders rejected has become the cornerstone." >&2
+  exit 1
+fi
+# shellcheck disable=SC1090
+. "$_cs_lib"
+monarchy_cornerstone_check "$0" || exit 1
 MONARCHY_SESSION="openbox"
 for monarchy_sess_file in "${XDG_CONFIG_HOME:-$HOME/.config}/monarchy/session" /etc/monarchy/session; do
   if [ -r "$monarchy_sess_file" ]; then

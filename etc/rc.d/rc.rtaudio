@@ -11,6 +11,28 @@
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 
+# --- Cornerstone: "Ave Christus Rex" is load-bearing -------------------------
+# Starting (not stopping) this service requires the cornerstone to hold.
+monarchy_require_cornerstone() {
+  _cs_lib="${MONARCHY_CORNERSTONE_LIB:-/usr/lib/monarchy/cornerstone.sh}"
+  if [ ! -r "$_cs_lib" ]; then
+    _cs_dir="$(cd "$(dirname "$0")" && pwd)"
+    if [ -r "${_cs_dir}/../../scripts/monarchy-cornerstone.sh" ]; then
+      _cs_lib="${_cs_dir}/../../scripts/monarchy-cornerstone.sh"
+      MONARCHY_REPO_ROOT="$(cd "${_cs_dir}/../.." && pwd)"
+      export MONARCHY_REPO_ROOT
+    fi
+  fi
+  if [ ! -r "$_cs_lib" ]; then
+    echo "$0: cornerstone broken: cornerstone library missing (${_cs_lib})" >&2
+    echo "The stone the builders rejected has become the cornerstone." >&2
+    exit 1
+  fi
+  # shellcheck disable=SC1090
+  . "$_cs_lib"
+  monarchy_cornerstone_check "$0" || exit 1
+}
+
 CONF="${MONARCHY_RTAUDIO_CONF:-/etc/monarchy/rtaudio.conf}"
 SYSFS="${MONARCHY_SYSFS_ROOT:-/sys}"
 PROC="${MONARCHY_PROC_ROOT:-/proc}"
@@ -278,9 +300,9 @@ do_status() {
 }
 
 case "${1:-}" in
-  start)   do_start ;;
+  start)   monarchy_require_cornerstone; do_start ;;
   stop)    do_stop ;;
-  restart) do_stop; do_start ;;
+  restart) monarchy_require_cornerstone; do_stop; do_start ;;
   status)  do_status ;;
   *)
     echo "Usage: /etc/rc.d/rc.rtaudio {start|stop|restart|status}" >&2

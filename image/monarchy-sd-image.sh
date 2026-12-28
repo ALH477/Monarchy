@@ -623,6 +623,19 @@ if [ -f "${REPO_ROOT}/share/monarchy/mottoes.txt" ]; then
   cp "${REPO_ROOT}/share/monarchy/mottoes.txt" "${ROOTFS}/usr/share/monarchy/mottoes.txt"
   chmod 0644 "${ROOTFS}/usr/share/monarchy/mottoes.txt"
 fi
+
+# Load-bearing cornerstone: the canonical "Ave Christus Rex" inscription and
+# the POSIX checker sourced by rc scripts, the CLI, and the X11 sessions.
+if [ -f "${REPO_ROOT}/share/monarchy/cornerstone" ]; then
+  mkdir -p "${ROOTFS}/usr/share/monarchy"
+  cp "${REPO_ROOT}/share/monarchy/cornerstone" "${ROOTFS}/usr/share/monarchy/cornerstone"
+  chmod 0644 "${ROOTFS}/usr/share/monarchy/cornerstone"
+fi
+if [ -f "${REPO_ROOT}/scripts/monarchy-cornerstone.sh" ]; then
+  mkdir -p "${ROOTFS}/usr/lib/monarchy"
+  cp "${REPO_ROOT}/scripts/monarchy-cornerstone.sh" "${ROOTFS}/usr/lib/monarchy/cornerstone.sh"
+  chmod 0755 "${ROOTFS}/usr/lib/monarchy/cornerstone.sh"
+fi
 if [ -f "${REPO_ROOT}/scripts/monarchy-feast" ]; then
   mkdir -p "${ROOTFS}/usr/bin"
   cp "${REPO_ROOT}/scripts/monarchy-feast" "${ROOTFS}/usr/bin/monarchy-feast"

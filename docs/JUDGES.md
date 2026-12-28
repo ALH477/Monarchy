@@ -23,7 +23,7 @@ it is applied by a dedicated pure-Exsecutor judge binary. Each judge:
 | `monarchy-sshd-firstboot-check` | `/etc/ssh/sshd_config.d/50-monarchy-firstboot.conf` | 2 | 6 |
 | `monarchy-sysctlcheck` | `/etc/sysctl.d/99-monarchy-security.conf` | 2 | 7 |
 | `monarchy-doascheck` | `/etc/doas.conf` | 3 | 8 |
-| `monarchy-cmdlinecheck` | `boards/framework13-riscv/extlinux.conf` | 2 | 9 |
+| `monarchy-cmdlinecheck` | `boards/framework13-riscv/extlinux.conf` | 3 | 14 |
 | `monarchy-demodcheck` | `/etc/monarchy/demod.conf` | 2 | 7 |
 | `monarchy-rtaudiocheck` | `/etc/monarchy/rtaudio.conf` | 1 | 7 |
 | `monarchy-limitscheck` | `/etc/security/limits.d/99-monarchy-audio.conf` | 2 | 6 |
@@ -617,13 +617,14 @@ monarchy-doascheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT mitigations=off
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: forbidden security-weakening kernel parameter
+monarchy-cmdlinecheck: line 3, column 37: forbidden security-weakening kernel parameter
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -631,13 +632,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT nokaslr
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: forbidden security-weakening kernel parameter
+monarchy-cmdlinecheck: line 3, column 37: forbidden security-weakening kernel parameter
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -645,13 +647,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT init=/bin/sh
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: init= override forbidden outside monarchy-rt-single recovery entry
+monarchy-cmdlinecheck: line 3, column 37: init= override forbidden outside monarchy-rt-single recovery entry
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -659,13 +662,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT selinux=0
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: forbidden security-weakening kernel parameter
+monarchy-cmdlinecheck: line 3, column 37: forbidden security-weakening kernel parameter
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -673,13 +677,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT debug
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: forbidden security-weakening kernel parameter
+monarchy-cmdlinecheck: line 3, column 37: forbidden security-weakening kernel parameter
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -687,13 +692,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT isolcpus=2,4 irqaffinity=0,1
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: isolcpus= contains CPU outside 4-core JH7110 (0..3)
+monarchy-cmdlinecheck: line 3, column 37: isolcpus= contains CPU outside 4-core JH7110 (0..3)
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -701,13 +707,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT isolcpus=0-3
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: isolcpus= isolates all 4 CPUs (must leave >=1 housekeeping CPU)
+monarchy-cmdlinecheck: line 3, column 37: isolcpus= isolates all 4 CPUs (must leave >=1 housekeeping CPU)
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -715,13 +722,14 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT isolcpus=1,2,3 irqaffinity=0,1
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2: isolcpus= and irqaffinity= overlap
+monarchy-cmdlinecheck: line 3: isolcpus= and irqaffinity= overlap
 monarchy-cmdlinecheck: 1 error
 ```
 
@@ -729,13 +737,96 @@ monarchy-cmdlinecheck: 1 error
 
 Input:
 ```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01) -- Ave Christus Rex
 label monarchy-rt
     append root=LABEL=MONARCHY_ROOT $(id)
 ```
 
 Judge output (exit 1):
 ```text
-monarchy-cmdlinecheck: line 2, column 37: shell metacharacter in kernel append line
+monarchy-cmdlinecheck: line 3, column 37: shell metacharacter in kernel append line
+monarchy-cmdlinecheck: 1 error
+```
+
+### Reject: `10-cornerstone-stripped`
+
+Input:
+```text
+menu title MonarchyOS (Framework 13 RISC-V / FML13V01)
+label monarchy-rt
+    kernel /Image
+    append console=ttyS0,115200n8 root=LABEL=MONARCHY_ROOT rootwait rw
+```
+
+Judge output (exit 1):
+```text
+monarchy-cmdlinecheck: line 1: cornerstone missing: 'menu title' must carry 'Ave Christus Rex'
+monarchy-cmdlinecheck: 1 error
+```
+
+### Reject: `11-cornerstone-replaced`
+
+Input:
+```text
+menu title MonarchyOS -- Ave Caesar Rex
+label monarchy-rt
+    kernel /Image
+    append console=ttyS0,115200n8 root=LABEL=MONARCHY_ROOT rootwait rw
+```
+
+Judge output (exit 1):
+```text
+monarchy-cmdlinecheck: line 1: cornerstone missing: 'menu title' must carry 'Ave Christus Rex'
+monarchy-cmdlinecheck: 1 error
+```
+
+### Reject: `12-cornerstone-case-changed`
+
+Input:
+```text
+menu title MonarchyOS -- ave christus rex
+label monarchy-rt
+    kernel /Image
+    append console=ttyS0,115200n8 root=LABEL=MONARCHY_ROOT rootwait rw
+```
+
+Judge output (exit 1):
+```text
+monarchy-cmdlinecheck: line 1: cornerstone missing: 'menu title' must carry 'Ave Christus Rex'
+monarchy-cmdlinecheck: 1 error
+```
+
+### Reject: `13-cornerstone-only-in-comment`
+
+Input:
+```text
+# menu title MonarchyOS -- Ave Christus Rex
+menu title MonarchyOS
+label monarchy-rt
+    kernel /Image
+    append console=ttyS0,115200n8 root=LABEL=MONARCHY_ROOT rootwait rw
+```
+
+Judge output (exit 1):
+```text
+monarchy-cmdlinecheck: line 1: cornerstone missing: 'menu title' must carry 'Ave Christus Rex'
+monarchy-cmdlinecheck: 1 error
+```
+
+### Reject: `14-cornerstone-only-in-menu-label`
+
+Input:
+```text
+menu title MonarchyOS
+label monarchy-rt
+    kernel /Image
+    append console=ttyS0,115200n8 root=LABEL=MONARCHY_ROOT rootwait rw
+    menu label MonarchyOS -- Ave Christus Rex
+```
+
+Judge output (exit 1):
+```text
+monarchy-cmdlinecheck: line 1: cornerstone missing: 'menu title' must carry 'Ave Christus Rex'
 monarchy-cmdlinecheck: 1 error
 ```
 

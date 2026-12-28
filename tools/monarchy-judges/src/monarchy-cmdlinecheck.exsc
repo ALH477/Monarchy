@@ -10,10 +10,13 @@
 //   - Validates isolcpus=, nohz_full=, rcu_nocbs=, irqaffinity= CPU lists
 //     against the 4-core JH7110 (CPUs 0..3): disjoint isolated vs irqaffinity,
 //     and at least one CPU left un-isolated for housekeeping.
+//   - Cornerstone: a 'menu title' line must carry the exact inscription
+//     "Ave Christus Rex". Stripping or replacing Christ's name rejects the file.
 
 structura ClState {
     in_single_label: u8
     append_count: mensura
+    cornerstone_ok: u8
 }
 
 functio cl_wsp(c: u8) -> u8 {
@@ -787,8 +790,63 @@ functio cl_check_append(s: Scriptor, buf: acies<u8, 65536>, b: acies<mensura, 4>
     redde errs;
 }
 
+
+functio cl_lower(c: u8) -> u8 {
+    si c ge 65 { si c le 90 { redde c + 32; } }
+    redde c;
+}
+
+// Match "menu" (4 bytes), case-insensitive.
+functio cl_eq_menu(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 4 { redde 0; }
+    si cl_lower(buf[a + 0]) ne 109 { redde 0; }
+    si cl_lower(buf[a + 1]) ne 101 { redde 0; }
+    si cl_lower(buf[a + 2]) ne 110 { redde 0; }
+    si cl_lower(buf[a + 3]) ne 117 { redde 0; }
+    redde 1;
+}
+
+// Match "title" (5 bytes), case-insensitive.
+functio cl_eq_title(buf: acies<u8, 65536>, a: mensura, n: mensura) -> u8 {
+    si n ne 5 { redde 0; }
+    si cl_lower(buf[a + 0]) ne 116 { redde 0; }
+    si cl_lower(buf[a + 1]) ne 105 { redde 0; }
+    si cl_lower(buf[a + 2]) ne 116 { redde 0; }
+    si cl_lower(buf[a + 3]) ne 108 { redde 0; }
+    si cl_lower(buf[a + 4]) ne 101 { redde 0; }
+    redde 1;
+}
+
+// 1 if buf[a..b) contains the exact inscription "Ave Christus Rex" (16 bytes).
+functio cl_has_cornerstone(buf: acies<u8, 65536>, a: mensura, b: mensura) -> u8 {
+    si b - a lt 16 { redde 0; }
+    mutabilis i: mensura = a;
+    dum i + 16 le b terminus 65537 {
+        mutabilis ok: u8 = 1;
+        si buf[i + 0] ne 65 { ok = 0; }
+        si buf[i + 1] ne 118 { ok = 0; }
+        si buf[i + 2] ne 101 { ok = 0; }
+        si buf[i + 3] ne 32 { ok = 0; }
+        si buf[i + 4] ne 67 { ok = 0; }
+        si buf[i + 5] ne 104 { ok = 0; }
+        si buf[i + 6] ne 114 { ok = 0; }
+        si buf[i + 7] ne 105 { ok = 0; }
+        si buf[i + 8] ne 115 { ok = 0; }
+        si buf[i + 9] ne 116 { ok = 0; }
+        si buf[i + 10] ne 117 { ok = 0; }
+        si buf[i + 11] ne 115 { ok = 0; }
+        si buf[i + 12] ne 32 { ok = 0; }
+        si buf[i + 13] ne 82 { ok = 0; }
+        si buf[i + 14] ne 101 { ok = 0; }
+        si buf[i + 15] ne 120 { ok = 0; }
+        si ok eq 1 { redde 1; }
+        i = i + 1;
+    }
+    redde 0;
+}
+
 functio cl_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura {
-    mutabilis st: ClState = ClState { in_single_label: 0, append_count: 0 };
+    mutabilis st: ClState = ClState { in_single_label: 0, append_count: 0, cornerstone_ok: 0 };
     mutabilis b: acies<mensura, 4> = [0; 4];
     mutabilis errors: mensura = 0;
     mutabilis pos: mensura = 0;
@@ -825,6 +883,13 @@ functio cl_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura
                             errors = errors + 1;
                         } aliter {
                             firma k1: mensura = cl_next_tok(buf, p, eol);
+                            si cl_eq_menu(buf, p, k1 - p) eq 1 {
+                                firma t0: mensura = cl_skip_wsp(buf, k1, eol);
+                                firma t1: mensura = cl_next_tok(buf, t0, eol);
+                                si cl_eq_title(buf, t0, t1 - t0) eq 1 {
+                                    si cl_has_cornerstone(buf, t1, eol) eq 1 { st.cornerstone_ok = 1; }
+                                }
+                            } aliter {
                             si cl_eq_label(buf, p, k1 - p) eq 1 {
                                 firma n0: mensura = cl_skip_wsp(buf, k1, eol);
                                 firma n1: mensura = cl_next_tok(buf, n0, eol);
@@ -848,6 +913,7 @@ functio cl_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
@@ -862,6 +928,11 @@ functio cl_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura
             firma w = cl_error(s, 1, 0, "no 'append' kernel command line found");
             errors = errors + 1;
         }
+    }
+
+    si st.cornerstone_ok eq 0 {
+        firma w = cl_error(s, 1, 0, "cornerstone missing: 'menu title' must carry 'Ave Christus Rex'");
+        errors = errors + 1;
     }
 
     mutabilis w: mensura = 0;
