@@ -2,6 +2,23 @@
 # ~/.xinitrc -- Monarchy X11 session startup
 #
 # Plain POSIX shell, zero hidden daemons. Edit directly to customize.
+# Default session is Openbox. To select dwm instead, write "dwm" to
+# ~/.config/monarchy/session (or /etc/monarchy/session), or copy
+# /etc/X11/xinit/xinitrc.monarchy-dwm to ~/.xinitrc.
+
+# 0. Optional session override (openbox default; dwm opt-in).
+MONARCHY_SESSION="openbox"
+for monarchy_sess_file in "${XDG_CONFIG_HOME:-$HOME/.config}/monarchy/session" /etc/monarchy/session; do
+  if [ -r "$monarchy_sess_file" ]; then
+    read -r monarchy_sess_val < "$monarchy_sess_file" || true
+    case "$monarchy_sess_val" in
+      openbox|dwm) MONARCHY_SESSION="$monarchy_sess_val"; break ;;
+    esac
+  fi
+done
+if [ "$MONARCHY_SESSION" = "dwm" ] && command -v dwm >/dev/null 2>&1 && [ -x /etc/X11/xinit/xinitrc.monarchy-dwm ]; then
+  exec /etc/X11/xinit/xinitrc.monarchy-dwm
+fi
 
 # 1. Load HiDPI / font / terminal resources.
 if [ -r "$HOME/.Xresources" ]; then
@@ -69,7 +86,8 @@ fi
 # 5. Wire X11 idle timeout to the Exsecutor screensaver.
 if command -v xautolock >/dev/null 2>&1 && command -v monarchy-screensaver >/dev/null 2>&1; then
   if [ "$MONARCHY_SCREENSAVER_IDLE_MIN" -gt 0 ] 2>/dev/null; then
-    xautolock -time "$MONARCHY_SCREENSAVER_IDLE_MIN"       -locker "monarchy-screensaver $MONARCHY_SCREENSAVER_EFFECT" &
+    xautolock -time "$MONARCHY_SCREENSAVER_IDLE_MIN" \
+      -locker "monarchy-screensaver $MONARCHY_SCREENSAVER_EFFECT" &
   fi
 fi
 

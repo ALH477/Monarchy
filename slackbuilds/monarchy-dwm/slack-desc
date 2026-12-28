@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+            |-----handy-ruler------------------------------------------------------|
+monarchy-dwm: monarchy-dwm (Monarchy-themed suckless dynamic window manager)
+monarchy-dwm:
+monarchy-dwm: dwm is a lean, fast, dynamic tiling window manager for X11 written in
+monarchy-dwm: C with zero runtime configuration bloat. This package compiles
+monarchy-dwm: upstream dwm with Monarchy's Christendom heraldic palette (Sable,
+monarchy-dwm: Argent vellum, and Or gold leaf), Super (Mod4) keybindings, and
+monarchy-dwm: Monarchy launcher and screensaver integration.
+monarchy-dwm:
+monarchy-dwm: Installs /usr/bin/dwm and /etc/X11/xinit/xinitrc.monarchy-dwm
+monarchy-dwm: alongside the default Openbox session.
+monarchy-dwm: Homepage: https://dwm.suckless.org/

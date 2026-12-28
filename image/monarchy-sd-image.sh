@@ -40,6 +40,7 @@ SSH_ENABLE="yes"
 SSH_USER="monarch"
 SSH_PASSWORD="monarchy"
 SSH_PASSWORD_SET="no"
+X11_SESSION="openbox"
 STAGE_BINS=()
 PACKAGE_DIRS=()
 
@@ -65,6 +66,7 @@ Options:
   --ssh-password <pw>         First-boot SSH password, hashed at build time with SHA-512
                               and expired at first login (default: monarchy -- CHANGE IT)
   --no-ssh                    Disable first-boot SSH password profile and TCP 22 rule
+  --session <openbox|dwm>     Default X11 session for /etc/X11/xinit and user .xinitrc (default: openbox)
   --boot-mb <N>               FAT32 boot partition size in MiB (default: 32, or 96 with dual kernels)
   --root-mb <N>               ext4 root partition size in MiB (default: 64)
   --spl <file>                Optional U-Boot SPL (u-boot-spl.bin.normal.out)
@@ -90,6 +92,7 @@ while [ $# -gt 0 ]; do
     --ssh-user)        SSH_USER="${2:?--ssh-user requires a username}"; shift 2 ;;
     --ssh-password)    SSH_PASSWORD="${2:?--ssh-password requires a password}"; SSH_PASSWORD_SET="yes"; shift 2 ;;
     --no-ssh)          SSH_ENABLE="no"; shift ;;
+    --session)         X11_SESSION="${2:?--session requires openbox or dwm}"; shift 2 ;;
     --boot-mb)         BOOT_MB="${2:?--boot-mb requires an integer}"; shift 2 ;;
     --root-mb)         ROOT_MB="${2:?--root-mb requires an integer}"; shift 2 ;;
     --spl)             SPL="${2:?--spl requires a file}"; shift 2 ;;
@@ -113,6 +116,7 @@ if [ ! -f "$EXTLINUX" ]; then echo "monarchy-sd-image.sh: extlinux.conf not foun
 if { [ -n "$SPL" ] && [ -z "$UBOOT_ITB" ]; } || { [ -z "$SPL" ] && [ -n "$UBOOT_ITB" ]; }; then echo "monarchy-sd-image.sh: --spl and --uboot-itb must be passed together" >&2; exit 2; fi
 if ! [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then echo "monarchy-sd-image.sh: invalid --ssh-user: $SSH_USER" >&2; exit 2; fi
 if [ "$SSH_USER" = "root" ]; then echo "monarchy-sd-image.sh: --ssh-user must be a non-root user (root SSH login stays disabled)" >&2; exit 2; fi
+if [ "$X11_SESSION" != "openbox" ] && [ "$X11_SESSION" != "dwm" ]; then echo "monarchy-sd-image.sh: --session must be openbox or dwm (got: $X11_SESSION)" >&2; exit 2; fi
 for pdir in "${PACKAGE_DIRS[@]}"; do
   if [ ! -d "$pdir" ]; then echo "monarchy-sd-image.sh: --packages directory not found: $pdir" >&2; exit 1; fi
 done
@@ -577,6 +581,39 @@ if [ -d "${REPO_ROOT}/artwork/icons/hicolor" ]; then
     [ -f "$_ic" ] && cp "$_ic" "${ROOTFS}/usr/share/monarchy/icons/$(basename "$_ic")"
   done
   chmod -R a+rX "${ROOTFS}/usr/share/icons/hicolor" "${ROOTFS}/usr/share/monarchy/icons"
+fi
+
+
+# X11 session files (/etc/X11/xinit/xinitrc.monarchy-{openbox,dwm} and default session).
+if [ -f "${REPO_ROOT}/desktop/skel/.xinitrc" ] || [ -f "${REPO_ROOT}/desktop/dwm/xinitrc.monarchy-dwm" ]; then
+  mkdir -p "${ROOTFS}/etc/X11/xinit" "${ROOTFS}/etc/monarchy" "${ROOTFS}/etc/skel"
+  if [ -f "${REPO_ROOT}/desktop/skel/.xinitrc" ]; then
+    cp "${REPO_ROOT}/desktop/skel/.xinitrc" "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-openbox"
+    chmod 0755 "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-openbox"
+  fi
+  if [ -f "${REPO_ROOT}/desktop/dwm/xinitrc.monarchy-dwm" ]; then
+    cp "${REPO_ROOT}/desktop/dwm/xinitrc.monarchy-dwm" "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-dwm"
+    chmod 0755 "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-dwm"
+  fi
+  if [ -f "${REPO_ROOT}/desktop/skel/.Xresources" ]; then
+    cp "${REPO_ROOT}/desktop/skel/.Xresources" "${ROOTFS}/etc/skel/.Xresources"
+    chmod 0644 "${ROOTFS}/etc/skel/.Xresources"
+    if [ -d "${ROOTFS}/home/${SSH_USER}" ]; then
+      cp "${REPO_ROOT}/desktop/skel/.Xresources" "${ROOTFS}/home/${SSH_USER}/.Xresources"
+      chmod 0644 "${ROOTFS}/home/${SSH_USER}/.Xresources"
+    fi
+  fi
+  printf '%s\n' "$X11_SESSION" > "${ROOTFS}/etc/monarchy/session"
+  chmod 0644 "${ROOTFS}/etc/monarchy/session"
+  ln -sf "xinitrc.monarchy-${X11_SESSION}" "${ROOTFS}/etc/X11/xinit/xinitrc"
+  if [ -f "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-${X11_SESSION}" ]; then
+    cp "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-${X11_SESSION}" "${ROOTFS}/etc/skel/.xinitrc"
+    chmod 0755 "${ROOTFS}/etc/skel/.xinitrc"
+    if [ -d "${ROOTFS}/home/${SSH_USER}" ]; then
+      cp "${ROOTFS}/etc/X11/xinit/xinitrc.monarchy-${X11_SESSION}" "${ROOTFS}/home/${SSH_USER}/.xinitrc"
+      chmod 0755 "${ROOTFS}/home/${SSH_USER}/.xinitrc"
+    fi
+  fi
 fi
 
 # MonarchyOS release signing public key, for verifying releases and packages.

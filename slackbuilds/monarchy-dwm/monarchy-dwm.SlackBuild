@@ -1,0 +1,66 @@
+#!/bin/bash
+# Slackware build script for monarchy-dwm (Monarchy-themed suckless dwm)
+#
+# Builds upstream dwm with Monarchy's Christendom heraldic config.h and
+# installs /usr/bin/dwm plus /etc/X11/xinit/xinitrc.monarchy-dwm.
+# No hidden network fetch: place dwm-<VERSION>.tar.gz in this directory
+# or set DWM_TARBALL=/path/to/dwm-<VERSION>.tar.gz.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+set -euo pipefail
+
+PRGNAM=monarchy-dwm
+SRCNAM=dwm
+VERSION=${VERSION:-6.8}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+
+if [ -z "${ARCH:-}" ]; then
+  case "$(uname -m)" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *) ARCH=$(uname -m) ;;
+  esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+DWM_TARBALL=${DWM_TARBALL:-$CWD/$SRCNAM-$VERSION.tar.gz}
+XINITRC_SRC=${XINITRC_SRC:-$CWD/../../desktop/dwm/xinitrc.monarchy-dwm}
+
+if [ ! -f "$DWM_TARBALL" ]; then
+  echo "$PRGNAM.SlackBuild: tarball not found: $DWM_TARBALL" >&2
+  echo "Download https://dl.suckless.org/dwm/$SRCNAM-$VERSION.tar.gz and verify its checksum first." >&2
+  exit 1
+fi
+
+rm -rf "$PKG" "$TMP/$SRCNAM-$VERSION"
+mkdir -p "$TMP" "$PKG/usr/bin" "$PKG/usr/man/man1" "$PKG/etc/X11/xinit"   "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install" "$OUTPUT"
+
+cd "$TMP"
+tar -xzf "$DWM_TARBALL"
+cd "$SRCNAM-$VERSION"
+
+cp "$CWD/config.h" config.h
+
+make PREFIX=/usr MANPREFIX=/usr/man
+make DESTDIR="$PKG" PREFIX=/usr MANPREFIX=/usr/man install
+
+if [ -f "$XINITRC_SRC" ]; then
+  install -m 0755 "$XINITRC_SRC" "$PKG/etc/X11/xinit/xinitrc.monarchy-dwm"
+fi
+
+if [ -f "$PKG/usr/man/man1/dwm.1" ]; then
+  gzip -9 "$PKG/usr/man/man1/dwm.1"
+fi
+
+cp -a LICENSE README "$PKG/usr/doc/$PRGNAM-$VERSION/" 2>/dev/null || true
+cp "$CWD/config.h" "$PKG/usr/doc/$PRGNAM-$VERSION/config.h"
+cat "$CWD/$PRGNAM.SlackBuild" > "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+cat "$CWD/slack-desc" > "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"

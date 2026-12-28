@@ -1,0 +1,142 @@
+#!/bin/sh
+# /etc/X11/xinit/xinitrc.monarchy-dwm -- Monarchy dwm X11 session startup
+#
+# Plain POSIX shell, zero hidden daemons. Edit directly to customize.
+
+# 1. Load HiDPI / font / terminal resources.
+if [ -r "$HOME/.Xresources" ]; then
+  xrdb -merge "$HOME/.Xresources"
+fi
+
+# 2. Wallpaper (feh + Monarchy wallpaper) or Sable canvas background, plus pointer.
+MONARCHY_WALLPAPER="/usr/share/backgrounds/monarchy/monarchy-wallpaper.svg"
+MONARCHY_WALLPAPER_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/monarchy/wallpaper"
+if [ -r "$MONARCHY_WALLPAPER_CONF" ]; then
+  read -r monarchy_wp_name < "$MONARCHY_WALLPAPER_CONF" || true
+  case "$monarchy_wp_name" in
+    ''|*[!a-z0-9-]*) ;;
+    *)
+      for monarchy_wp_file in "/usr/share/backgrounds/monarchy/$monarchy_wp_name.png" \
+                             "/usr/share/backgrounds/monarchy/$monarchy_wp_name.svg"; do
+        if [ -r "$monarchy_wp_file" ]; then
+          MONARCHY_WALLPAPER="$monarchy_wp_file"
+          break
+        fi
+      done
+      ;;
+  esac
+fi
+if command -v feh >/dev/null 2>&1 && [ -r "$MONARCHY_WALLPAPER" ]; then
+  feh --no-fehbg --bg-fill "$MONARCHY_WALLPAPER"
+elif command -v xsetroot >/dev/null 2>&1; then
+  xsetroot -solid "#121110"
+fi
+if command -v xsetroot >/dev/null 2>&1; then
+  xsetroot -cursor_name left_ptr
+fi
+
+# 3. Read screensaver settings from /etc/monarchy/monarchy.conf safely.
+MONARCHY_SCREENSAVER_EFFECT="corona"
+MONARCHY_SCREENSAVER_IDLE_MIN="10"
+if [ -r /etc/monarchy/monarchy.conf ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      MONARCHY_SCREENSAVER_EFFECT="*"*)
+        val="${line#MONARCHY_SCREENSAVER_EFFECT=\"}"
+        val="${val%%\"*}"
+        [ -n "$val" ] && MONARCHY_SCREENSAVER_EFFECT="$val"
+        ;;
+      MONARCHY_SCREENSAVER_IDLE_MIN="*"*)
+        val="${line#MONARCHY_SCREENSAVER_IDLE_MIN=\"}"
+        val="${val%%\"*}"
+        case "$val" in
+          ''|*[!0-9]*) ;;
+          *) MONARCHY_SCREENSAVER_IDLE_MIN="$val" ;;
+        esac
+        ;;
+    esac
+  done < /etc/monarchy/monarchy.conf
+fi
+
+# 4. Wire X11 idle timeout to the Exsecutor screensaver.
+if command -v xautolock >/dev/null 2>&1 && command -v monarchy-screensaver >/dev/null 2>&1; then
+  if [ "$MONARCHY_SCREENSAVER_IDLE_MIN" -gt 0 ] 2>/dev/null; then
+    xautolock -time "$MONARCHY_SCREENSAVER_IDLE_MIN" \
+      -locker "monarchy-screensaver $MONARCHY_SCREENSAVER_EFFECT" &
+  fi
+fi
+
+# 5. Quiet notifications (optional; skipped when dunst is not installed).
+if command -v dunst >/dev/null 2>&1; then
+  dunst &
+fi
+
+# 6. Zero-bloat POSIX /proc + /sys status bar for dwm's top bar (10s interval).
+monarchy_status_line() {
+  _uid="$(id -u 2>/dev/null || echo 1000)"
+  if [ -S "/run/user/${_uid}/demod/control.sock" ] || [ -S /run/demod/control.sock ]; then
+    _demod="DeMoD: RT"
+  elif pgrep -x demod-rt >/dev/null 2>&1; then
+    _demod="DeMoD: RT"
+  else
+    _demod="DeMoD: idle"
+  fi
+
+  _bat=""
+  for _b in /sys/class/power_supply/BAT*; do
+    if [ -r "$_b/capacity" ]; then
+      read -r _cap < "$_b/capacity" 2>/dev/null || _cap=""
+      _st=""
+      [ -r "$_b/status" ] && read -r _st < "$_b/status" 2>/dev/null || true
+      case "$_st" in
+        Charging) _chg="+" ;;
+        *)        _chg="" ;;
+      esac
+      [ -n "$_cap" ] && _bat=" · BAT ${_cap}%${_chg}"
+      break
+    fi
+  done
+
+  _load=""
+  if [ -r /proc/loadavg ]; then
+    read -r _l1 _rest < /proc/loadavg 2>/dev/null || _l1=""
+    [ -n "$_l1" ] && _load=" · ${_l1}"
+  fi
+
+  _mem=""
+  if [ -r /proc/meminfo ]; then
+    _mem="$(awk '
+      /^MemTotal:/     { t = $2 }
+      /^MemAvailable:/ { a = $2 }
+      END {
+        if (t > 0 && a >= 0) {
+          used_mb = int((t - a) / 1024);
+          if (used_mb >= 1024) printf " · %.1fG", used_mb / 1024;
+          else printf " · %dM", used_mb;
+        }
+      }
+    ' /proc/meminfo 2>/dev/null || true)"
+  fi
+
+  _now="$(date '+%b %d %H:%M')"
+  printf 'Monarchy · %s%s%s%s · %s' "$_demod" "$_bat" "$_load" "$_mem" "$_now"
+}
+
+STATUS_PID=""
+if command -v xsetroot >/dev/null 2>&1; then
+  (
+    while :; do
+      xsetroot -name "$(monarchy_status_line)" 2>/dev/null || exit 0
+      sleep 10
+    done
+  ) &
+  STATUS_PID=$!
+fi
+
+# 7. Hand over to dwm and clean up the status loop on exit.
+dwm
+status_rc=$?
+if [ -n "$STATUS_PID" ]; then
+  kill "$STATUS_PID" 2>/dev/null || true
+fi
+exit "$status_rc"

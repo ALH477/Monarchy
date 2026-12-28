@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy scripts/demod-autolink etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
+          scripts="scripts/*.sh scripts/monarchy scripts/demod-autolink etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/dwm/xinitrc.monarchy-dwm desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -95,7 +95,7 @@ jobs:
             echo "expected checksum mismatch to fail"
             exit 1
           fi
-          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-judges/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop slackbuilds/demod-ui slackbuilds/demod-mixer slackbuilds/demod-quanta slackbuilds/demod-rt slackbuilds/demod-orchestrator slackbuilds/dsp-ctl
+          scripts/monarchy-sb-verify.sh screensavers/slackbuild tools/monarchy-confcheck/slackbuild tools/monarchy-fwcheck/slackbuild tools/monarchy-judges/slackbuild tools/monarchy-handbook/slackbuild slackbuilds/exsecutor slackbuilds/exsecutor-arca slackbuilds/exsecutor-potestas slackbuilds/exsecutor-somnium slackbuilds/exsecutor-for-linux slackbuilds/monarchy-desktop slackbuilds/monarchy-dwm slackbuilds/demod-ui slackbuilds/demod-mixer slackbuilds/demod-quanta slackbuilds/demod-rt slackbuilds/demod-orchestrator slackbuilds/dsp-ctl
 
       - name: Package list audit smoke test
         run: |

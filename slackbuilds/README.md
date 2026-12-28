@@ -7,6 +7,7 @@ clone or verify each upstream source yourself, audit the SlackBuild with
 
 | Directory | Upstream | What it installs |
 |---|---|---|
+| `monarchy-dwm/` | [suckless dwm](https://dwm.suckless.org/) | `/usr/bin/dwm` (Monarchy heraldic theme, `Mod4`), `/etc/X11/xinit/xinitrc.monarchy-dwm` |
 | `monarchy-desktop/` | this repository | `/usr/bin/monarchy`, `/usr/sbin/monarchy-setup`, `/usr/bin/monarchy-launcher`, desktop system files, `/etc/skel` defaults, `/usr/share/monarchy/` |
 | `exsecutor/` | [ALH477/exsecutor](https://github.com/ALH477/exsecutor) | `/usr/bin/exsc`, `/usr/share/exsecutor/{fasmg-x86,somnium,tools}` |
 | `exsecutor-arca/` | [ALH477/exsecutor](https://github.com/ALH477/exsecutor) (`examples/arca`) | `/usr/bin/exsecutor-arca`, `/usr/include/exsecutor/arca.h` (pure tar-header judge) |
