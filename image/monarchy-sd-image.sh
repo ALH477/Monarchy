@@ -317,7 +317,7 @@ EOF
 EOF
   chmod 0755 "$r/etc/rc.d/rc.local"
 
-  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf board.conf audio.conf; do
+  for f in monarchy.conf firewall.conf demod.conf rtaudio.conf board.conf audio.conf branding.conf; do
     if [ -f "${REPO_ROOT}/etc/monarchy/${f}" ]; then
       cp "${REPO_ROOT}/etc/monarchy/${f}" "$r/etc/monarchy/${f}"
     fi
@@ -348,7 +348,7 @@ EOF
   fi
   # Install build-time-judged shipped defaults for first-boot LKG fallback
   mkdir -p "$r/usr/share/monarchy/defaults" "$r/var/lib/monarchy/lkg"
-  for _df in     "etc/monarchy/monarchy.conf:monarchy.conf"     "etc/monarchy/firewall.conf:firewall.conf"     "etc/monarchy/demod.conf:demod.conf"     "etc/monarchy/rtaudio.conf:rtaudio.conf"     "etc/monarchy/board.conf:board.conf"     "etc/monarchy/audio.conf:audio.conf"     "etc/sysctl.d/99-monarchy-security.conf:99-monarchy-security.conf"     "etc/ssh/sshd_config.d/99-monarchy.conf:99-monarchy.conf"     "etc/ssh/sshd_config.d/50-monarchy-firstboot.conf:50-monarchy-firstboot.conf"     "etc/security/limits.d/99-monarchy-audio.conf:99-monarchy-audio.conf"     "etc/doas.conf.example:doas.conf"; do
+  for _df in     "etc/monarchy/monarchy.conf:monarchy.conf"     "etc/monarchy/firewall.conf:firewall.conf"     "etc/monarchy/demod.conf:demod.conf"     "etc/monarchy/rtaudio.conf:rtaudio.conf"     "etc/monarchy/board.conf:board.conf"     "etc/monarchy/audio.conf:audio.conf"     "etc/monarchy/branding.conf:branding.conf"     "etc/sysctl.d/99-monarchy-security.conf:99-monarchy-security.conf"     "etc/ssh/sshd_config.d/99-monarchy.conf:99-monarchy.conf"     "etc/ssh/sshd_config.d/50-monarchy-firstboot.conf:50-monarchy-firstboot.conf"     "etc/security/limits.d/99-monarchy-audio.conf:99-monarchy-audio.conf"     "etc/doas.conf.example:doas.conf"; do
     _src="${REPO_ROOT}/${_df%%:*}"
     _dst="$r/usr/share/monarchy/defaults/${_df#*:}"
     if [ -f "$_src" ]; then cp "$_src" "$_dst"; fi
@@ -614,6 +614,36 @@ if [ -f "${REPO_ROOT}/desktop/skel/.xinitrc" ] || [ -f "${REPO_ROOT}/desktop/dwm
       chmod 0755 "${ROOTFS}/home/${SSH_USER}/.xinitrc"
     fi
   fi
+fi
+
+# Branding and customization data: motto ledger, feast-day helper, themes,
+# dwm config.h, and the monarchy CLI.
+if [ -f "${REPO_ROOT}/share/monarchy/mottoes.txt" ]; then
+  mkdir -p "${ROOTFS}/usr/share/monarchy"
+  cp "${REPO_ROOT}/share/monarchy/mottoes.txt" "${ROOTFS}/usr/share/monarchy/mottoes.txt"
+  chmod 0644 "${ROOTFS}/usr/share/monarchy/mottoes.txt"
+fi
+if [ -f "${REPO_ROOT}/scripts/monarchy-feast" ]; then
+  mkdir -p "${ROOTFS}/usr/bin"
+  cp "${REPO_ROOT}/scripts/monarchy-feast" "${ROOTFS}/usr/bin/monarchy-feast"
+  chmod 0755 "${ROOTFS}/usr/bin/monarchy-feast"
+fi
+if [ -f "${REPO_ROOT}/scripts/monarchy" ]; then
+  mkdir -p "${ROOTFS}/usr/bin"
+  cp "${REPO_ROOT}/scripts/monarchy" "${ROOTFS}/usr/bin/monarchy"
+  chmod 0755 "${ROOTFS}/usr/bin/monarchy"
+fi
+if [ -d "${REPO_ROOT}/desktop/themes" ]; then
+  mkdir -p "${ROOTFS}/usr/share/monarchy/themes"
+  for _th in "${REPO_ROOT}"/desktop/themes/*.theme; do
+    [ -f "$_th" ] && cp "$_th" "${ROOTFS}/usr/share/monarchy/themes/$(basename "$_th")"
+  done
+  chmod 0644 "${ROOTFS}"/usr/share/monarchy/themes/*.theme 2>/dev/null || true
+fi
+if [ -f "${REPO_ROOT}/slackbuilds/monarchy-dwm/config.h" ]; then
+  mkdir -p "${ROOTFS}/usr/share/monarchy/dwm"
+  cp "${REPO_ROOT}/slackbuilds/monarchy-dwm/config.h" "${ROOTFS}/usr/share/monarchy/dwm/config.h"
+  chmod 0644 "${ROOTFS}/usr/share/monarchy/dwm/config.h"
 fi
 
 # MonarchyOS release signing public key, for verifying releases and packages.

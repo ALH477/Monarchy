@@ -58,6 +58,18 @@ cp -a "$SRCROOT"/scripts/* "$SHARE/scripts/"
 for f in README.md LICENSE; do
   [[ -f "$SRCROOT/$f" ]] && cp -a "$SRCROOT/$f" "$SHARE/"
 done
+# Motto ledger, color themes, and the dwm config.h template.
+if [[ -f "$SRCROOT/share/monarchy/mottoes.txt" ]]; then
+  install -Dm0644 "$SRCROOT/share/monarchy/mottoes.txt" "$SHARE/mottoes.txt"
+fi
+for th in "$SRCROOT"/desktop/themes/*.theme; do
+  [[ -f "$th" ]] || continue
+  install -Dm0644 "$th" "$SHARE/themes/$(basename "$th")"
+done
+if [[ -f "$SRCROOT/slackbuilds/monarchy-dwm/config.h" ]]; then
+  install -Dm0644 "$SRCROOT/slackbuilds/monarchy-dwm/config.h" "$SHARE/dwm/config.h"
+fi
+
 # Release signing public key at /usr/share/monarchy/GPG-KEY.
 if [[ -f "$SRCROOT/GPG-KEY" ]]; then
   install -m 0644 "$SRCROOT/GPG-KEY" "$SHARE/GPG-KEY"
@@ -68,6 +80,7 @@ chmod -R u+w,go-w,a+rX "$SHARE"
 
 # Commands on PATH.
 install -m 0755 "$SRCROOT/scripts/monarchy"            "$PKG/usr/bin/monarchy"
+install -m 0755 "$SRCROOT/scripts/monarchy-feast"      "$PKG/usr/bin/monarchy-feast"
 install -m 0755 "$SRCROOT/scripts/monarchy-harden.sh"  "$PKG/usr/bin/monarchy-harden.sh"
 install -m 0755 "$SRCROOT/scripts/monarchy-setup.sh"   "$PKG/usr/sbin/monarchy-setup"
 install -m 0755 "$SRCROOT/desktop/bin/monarchy-launcher" "$PKG/usr/bin/monarchy-launcher"
@@ -105,6 +118,7 @@ install -Dm0644 "$SRCROOT/etc/monarchy/monarchy.conf" "$PKG/etc/monarchy/monarch
 install -Dm0644 "$SRCROOT/etc/monarchy/firewall.conf" "$PKG/etc/monarchy/firewall.conf.new"
 install -Dm0644 "$SRCROOT/etc/monarchy/demod.conf"    "$PKG/etc/monarchy/demod.conf.new"
 install -Dm0644 "$SRCROOT/etc/monarchy/rtaudio.conf"  "$PKG/etc/monarchy/rtaudio.conf.new"
+install -Dm0644 "$SRCROOT/etc/monarchy/branding.conf" "$PKG/etc/monarchy/branding.conf.new"
 install -Dm0755 "$SRCROOT/etc/rc.d/rc.rtaudio"       "$PKG/etc/rc.d/rc.rtaudio"
 install -Dm0755 "$SRCROOT/etc/rc.d/rc.demod"         "$PKG/etc/rc.d/rc.demod"
 

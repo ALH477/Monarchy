@@ -1,0 +1,34 @@
+# /usr/share/monarchy/themes/sable-gold.theme -- Sable and gold leaf (default dark workstation)
+#
+# Plain KEY="#RRGGBB" data read by "monarchy theme set sable-gold".
+# canvas/surface/elevated/hairline: backgrounds and borders
+# fg: text, gold/gold_hi: accents, muted: secondary text, accent: urgent
+# c0..c15: terminal ANSI palette
+
+NAME="sable-gold"
+CANVAS="#121110"
+SURFACE="#181614"
+INACTIVE="#141210"
+ELEVATED="#211E1B"
+HAIRLINE="#2E2A24"
+FG="#EFE9DC"
+GOLD="#C6A14A"
+GOLD_HI="#DEC073"
+MUTED="#9B9283"
+ACCENT="#8E2424"
+C0="#181614"
+C8="#6B6459"
+C1="#8E2424"
+C9="#C4554F"
+C2="#7D9A6A"
+C10="#98B585"
+C3="#C6A14A"
+C11="#DEC073"
+C4="#3B6291"
+C12="#6E90BC"
+C5="#9A7089"
+C13="#B68DA4"
+C6="#6A9A93"
+C14="#88B5AE"
+C7="#CFC8B8"
+C15="#EFE9DC"

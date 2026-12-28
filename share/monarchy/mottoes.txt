@@ -1,0 +1,15 @@
+# /usr/share/monarchy/mottoes.txt -- MonarchyOS motto ledger
+#
+# One motto per line. Blank lines and lines starting with '#' are ignored.
+# Used by "monarchy motto" and, with BRANDING_MOTTO_MODE="rotate" in
+# /etc/monarchy/branding.conf, by the login banner (one motto per day).
+# Edit freely; keep each line plain ASCII text.
+
+Ave Christus Rex
+Christus Vincit, Christus Regnat, Christus Imperat
+Ora et Labora
+In Hoc Signo Vinces
+Soli Deo Gloria
+Ad Majorem Dei Gloriam
+Veritas vos liberabit
+Non nobis, Domine, non nobis, sed nomini tuo da gloriam

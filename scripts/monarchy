@@ -115,6 +115,7 @@ Commands:
                                             Audit or apply security baseline
   wifi [status|scan|connect <ssid>]         Manage Wi-Fi (wpa_supplicant/dhcpcd)
   audio [status|up|down|mute|devices]       Control audio (PipeWire wpctl / ALSA)
+  audio profile [ultra|studio|relaxed]      Show or set the JACK buffer profile (judged)
   display [status|scale <1|1.25|1.5|2>|mirror|extend] [--user-home <dir>]
                                             Manage displays and HiDPI scaling
   power [status|suspend|reboot|poweroff] [--dry-run]
@@ -130,6 +131,15 @@ Commands:
                                             Manage AppImages in ~/Applications
   flatpak [enable|status|disable] [--yes]   Optional Flatpak support (opt-in)
   handbook [--plain|--toc|--render] [file]  Open the Monarchy Handbook reader
+  menu                                      Customization hub (dmenu, dialog, or numbered)
+  session [show|openbox|dwm] [--system]     Choose the X11 session for the next login
+  theme [list|show|set <name>]              Choose a heraldic color theme
+  keys                                      Show the keybind cheat sheet
+  motto [show|list|random|feast]            Show the motto or today's feast greeting
+  dwm <edit|rebuild>                        Edit and rebuild your personal dwm config
+  backup [file.tar.gz]                      Back up /etc/monarchy and ~/.config/monarchy
+  restore <file.tar.gz>                     Restore a backup (unsafe paths rejected)
+  --version                                 Show version and colophon
   setup [args...]                           Run first-boot setup wizard
   help                                      Show this help
 EOF
@@ -310,7 +320,12 @@ cmd_audio() {
   local sub="${1:-status}"
   case "$sub" in
     -h|--help)
-      printf 'Usage: monarchy audio [status|up|down|mute|devices]\n'
+      printf 'Usage: monarchy audio [status|up|down|mute|devices|profile [ultra|studio|relaxed]]\n'
+      return 0
+      ;;
+    profile)
+      shift
+      cmd_audio_profile "$@"
       return 0
       ;;
   esac
@@ -638,6 +653,35 @@ EOF
   esac
 }
 
+# Install branding.conf with the Slackware .new convention: never overwrite
+# an administrator's existing file; write branding.conf.new beside it instead.
+branding_sync_conf() {
+  local mode_op="$1" src="$2" dst="$3"
+  [[ -r "$src" ]] || return 0
+  if [[ ! -e "$dst" ]] || cmp -s "$src" "$dst"; then
+    desktop_sync_file "$mode_op" "$src" "$dst" 644
+    if [[ "$mode_op" == "install" ]]; then
+      rm -f "$dst.new"
+    fi
+    return 0
+  fi
+  if [[ "$mode_op" == "check" ]]; then
+    printf '  KEPT     %s (admin-owned; defaults in %s.new)
+' "$dst" "$dst"
+    return 0
+  fi
+  if [[ -f "$dst.new" ]] && cmp -s "$src" "$dst.new"; then
+    printf '  KEPT     %s differs; %s.new already written
+' "$dst" "$dst"
+  else
+    mkdir -p "$(dirname "$dst")"
+    cp "$src" "$dst.new"
+    chmod 644 "$dst.new"
+    printf '  NEW      %s differs; leaving it, writing %s.new
+' "$dst" "$dst"
+  fi
+}
+
 # Install or audit one file with idempotent backup handling.
 # Globals used: DESKTOP_BACKUP_DIR, DESKTOP_DRIFT
 desktop_sync_file() {
@@ -881,6 +925,24 @@ cmd_desktop() {
   for tf in "${theme_files[@]}"; do
     desktop_sync_file "$sub" "$d/openbox/themes/Monarchy/openbox-3/$tf" "${root}/usr/share/themes/Monarchy/openbox-3/$tf" 644
   done
+
+  # Branding and customization data: motto ledger, feast-day helper, color
+  # themes, dwm config.h template, and branding.conf (.new if customized).
+  if [[ -r "$REPO_ROOT/share/monarchy/mottoes.txt" ]]; then
+    desktop_sync_file "$sub" "$REPO_ROOT/share/monarchy/mottoes.txt" "${root}/usr/share/monarchy/mottoes.txt" 644
+  fi
+  if [[ -r "$REPO_ROOT/scripts/monarchy-feast" ]]; then
+    desktop_sync_file "$sub" "$REPO_ROOT/scripts/monarchy-feast" "${root}/usr/bin/monarchy-feast" 755
+  fi
+  local th
+  for th in "$d"/themes/*.theme; do
+    [[ -f "$th" ]] || continue
+    desktop_sync_file "$sub" "$th" "${root}/usr/share/monarchy/themes/$(basename "$th")" 644
+  done
+  if [[ -r "$REPO_ROOT/slackbuilds/monarchy-dwm/config.h" ]]; then
+    desktop_sync_file "$sub" "$REPO_ROOT/slackbuilds/monarchy-dwm/config.h" "${root}/usr/share/monarchy/dwm/config.h" 644
+  fi
+  branding_sync_conf "$sub" "$REPO_ROOT/etc/monarchy/branding.conf" "${root}/etc/monarchy/branding.conf"
 
   # MonarchyOS shield icons (hicolor theme) and the .desktop entries using them.
   local art="$REPO_ROOT/artwork/icons/hicolor" ic df
@@ -1579,6 +1641,854 @@ run_tui() {
   done
 }
 
+# --- Branding, mottoes, and feast days ---------------------------------------
+# /etc/monarchy/branding.conf is plain data (parsed with conf_get, never run).
+
+branding_conf() {
+  if [[ -n "${MONARCHY_BRANDING_CONF:-}" ]]; then
+    printf '%s\n' "$MONARCHY_BRANDING_CONF"
+  elif [[ -r /etc/monarchy/branding.conf ]]; then
+    printf '%s\n' /etc/monarchy/branding.conf
+  else
+    printf '%s\n' "$REPO_ROOT/etc/monarchy/branding.conf"
+  fi
+}
+
+mottoes_file() {
+  if [[ -n "${MONARCHY_MOTTOES:-}" ]]; then
+    printf '%s\n' "$MONARCHY_MOTTOES"
+  elif [[ -r /usr/share/monarchy/mottoes.txt ]]; then
+    printf '%s\n' /usr/share/monarchy/mottoes.txt
+  else
+    printf '%s\n' "$REPO_ROOT/share/monarchy/mottoes.txt"
+  fi
+}
+
+# Print motto ledger entries, comments and blank lines removed.
+motto_list() {
+  local f
+  f="$(mottoes_file)"
+  [[ -r "$f" ]] || return 1
+  sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$f" | grep -v '^#' | grep '[^[:space:]]' || true
+}
+
+find_feast() {
+  if [[ -x "$SCRIPT_DIR/monarchy-feast" ]]; then
+    printf '%s\n' "$SCRIPT_DIR/monarchy-feast"
+  elif command -v monarchy-feast >/dev/null 2>&1; then
+    command -v monarchy-feast
+  elif [[ -x /usr/bin/monarchy-feast ]]; then
+    printf '%s\n' /usr/bin/monarchy-feast
+  else
+    return 1
+  fi
+}
+
+# Print today's feast greeting (nothing on ordinary days).
+feast_greeting() {
+  local bin
+  bin="$(find_feast)" || return 0
+  if [[ -n "${MONARCHY_DATE:-}" ]]; then
+    "$bin" --date "$MONARCHY_DATE" 2>/dev/null || true
+  else
+    "$bin" 2>/dev/null || true
+  fi
+}
+
+branding_enabled() {
+  [[ "$(conf_get "$(branding_conf)" BRANDING_MOTTO on)" == "on" ]]
+}
+
+# Today's motto: fixed default, or one ledger entry per day in rotate mode.
+current_motto() {
+  local conf mode motto file count doy pick
+  conf="$(branding_conf)"
+  motto="$(conf_get "$conf" BRANDING_DEFAULT_MOTTO "Ave Christus Rex")"
+  mode="$(conf_get "$conf" BRANDING_MOTTO_MODE fixed)"
+  if [[ "$mode" == "rotate" ]]; then
+    file="$(mottoes_file)"
+    if [[ -r "$file" ]]; then
+      count="$(motto_list | wc -l)"
+      if (( count > 0 )); then
+        doy="$(date +%j)"
+        doy="$(( 10#$doy ))"
+        pick=$(( (doy - 1) % count + 1 ))
+        motto="$(motto_list | sed -n "${pick}p")"
+      fi
+    fi
+  fi
+  printf '%s\n' "$motto"
+}
+
+cmd_motto() {
+  local sub="${1:-show}"
+  local date_args=()
+  shift || true
+  if [[ "${1:-}" == "--date" ]]; then
+    [[ "$#" -ge 2 ]] || die "usage: monarchy motto [show|list|random|feast] [--date YYYY-MM-DD]"
+    date_args=(--date "$2")
+  fi
+  case "$sub" in
+    show)
+      branding_enabled || return 0
+      current_motto
+      if [[ "$(conf_get "$(branding_conf)" BRANDING_FEAST_GREETING on)" == "on" ]]; then
+        local feast
+        if [[ "${#date_args[@]}" -gt 0 ]]; then
+          feast="$("$(find_feast)" "${date_args[@]}" 2>/dev/null || true)"
+        else
+          feast="$(feast_greeting)"
+        fi
+        [[ -n "$feast" ]] && printf '%s\n' "$feast"
+      fi
+      ;;
+    list)
+      motto_list || die "motto ledger not found"
+      ;;
+    random)
+      local -a m=()
+      mapfile -t m < <(motto_list)
+      (( ${#m[@]} > 0 )) || die "motto ledger is empty or missing"
+      printf '%s\n' "${m[$(( RANDOM % ${#m[@]} ))]}"
+      ;;
+    feast)
+      local bin out
+      bin="$(find_feast)" || die "monarchy-feast not found"
+      out="$("$bin" "${date_args[@]}" 2>/dev/null || true)"
+      if [[ -n "$out" ]]; then
+        printf '%s\n' "$out"
+      else
+        printf 'No major feast today.\n'
+      fi
+      ;;
+    -h|--help|help)
+      printf 'Usage: monarchy motto [show|list|random|feast] [--date YYYY-MM-DD]\n'
+      ;;
+    *)
+      die "unknown motto command: $sub (show|list|random|feast)"
+      ;;
+  esac
+}
+
+cmd_version() {
+  local rel="unknown"
+  if [[ -r /etc/monarchy-release ]]; then
+    rel="$(head -n 1 /etc/monarchy-release)"
+  elif [[ -r "$REPO_ROOT/etc/monarchy-release" ]]; then
+    rel="$(head -n 1 "$REPO_ROOT/etc/monarchy-release")"
+  fi
+  printf 'MonarchyOS control CLI (%s)\n' "$rel"
+  if branding_enabled; then
+    printf 'Finis coronat opus — Ave Christus Rex\n'
+  fi
+}
+
+# --- Session (Openbox or dwm) ------------------------------------------------
+
+user_config_dir() {
+  printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/monarchy"
+}
+
+session_system_file() {
+  printf '%s\n' "${MONARCHY_SYSTEM_SESSION:-/etc/monarchy/session}"
+}
+
+session_read() {
+  local f="$1" v=""
+  [[ -r "$f" ]] || return 1
+  IFS= read -r v < "$f" || true
+  case "$v" in
+    openbox|dwm) printf '%s\n' "$v" ;;
+    *) return 1 ;;
+  esac
+}
+
+cmd_session() {
+  local system=0 args=() a
+  for a in "$@"; do
+    case "$a" in
+      --system) system=1 ;;
+      *) args+=("$a") ;;
+    esac
+  done
+  local sub="${args[0]:-show}"
+  local user_file
+  user_file="$(user_config_dir)/session"
+  case "$sub" in
+    show)
+      local cur=""
+      if cur="$(session_read "$user_file")"; then
+        printf '%s (user: %s)\n' "$cur" "$user_file"
+      elif cur="$(session_read "$(session_system_file)")"; then
+        printf '%s (system: %s)\n' "$cur" "$(session_system_file)"
+      else
+        printf 'openbox (default)\n'
+      fi
+      ;;
+    openbox|dwm)
+      local dst="$user_file"
+      if (( system )); then
+        [[ "$(id -u)" -eq 0 ]] || die "--system requires root"
+        dst="$(session_system_file)"
+      fi
+      mkdir -p "$(dirname "$dst")"
+      printf '%s\n' "$sub" > "$dst"
+      printf 'Session: %s (written to %s; applies at the next startx/login)\n' "$sub" "$dst"
+      if [[ "$sub" == "dwm" ]] && ! command -v dwm >/dev/null 2>&1; then
+        warn "dwm is not installed; the session falls back to Openbox until monarchy-dwm is installed"
+      fi
+      ;;
+    -h|--help|help)
+      printf 'Usage: monarchy session [show|openbox|dwm] [--system]\n'
+      ;;
+    *)
+      die "unknown session: $sub (show|openbox|dwm)"
+      ;;
+  esac
+}
+
+# --- Themes ------------------------------------------------------------------
+
+THEME_DEFAULT="sable-gold"
+THEME_BEGIN='! >>> monarchy theme >>>'
+THEME_END='! <<< monarchy theme <<<'
+
+themes_dir() {
+  if [[ -d "$REPO_ROOT/desktop/themes" ]]; then
+    printf '%s\n' "$REPO_ROOT/desktop/themes"
+  else
+    printf '%s\n' /usr/share/monarchy/themes
+  fi
+}
+
+theme_names() {
+  local f
+  for f in "$(themes_dir)"/*.theme; do
+    [[ -f "$f" ]] || continue
+    basename "$f" .theme
+  done | awk -v d="$THEME_DEFAULT" '$0 == d { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }'
+}
+
+theme_current() {
+  local f name=""
+  f="$(user_config_dir)/theme"
+  if [[ -r "$f" ]]; then
+    IFS= read -r name < "$f" || true
+  fi
+  case "$name" in
+    ''|*[!a-z0-9-]*) name="$THEME_DEFAULT" ;;
+  esac
+  [[ -r "$(themes_dir)/$name.theme" ]] || name="$THEME_DEFAULT"
+  printf '%s\n' "$name"
+}
+
+theme_valid() {
+  case "$1" in
+    ''|*[!a-z0-9-]*) return 1 ;;
+  esac
+  [[ -r "$(themes_dir)/$1.theme" ]]
+}
+
+# theme_color <theme-file> <KEY> <fallback>
+theme_color() {
+  local v
+  v="$(conf_get "$1" "$2" "$3")"
+  [[ "$v" =~ ^#[0-9A-Fa-f]{6}$ ]] || v="$3"
+  printf '%s\n' "$v"
+}
+
+# Replace the managed theme block in ~/.Xresources.
+theme_write_xresources() {
+  local xres="$1" tf="$2" tmp i
+  local canvas fg gold
+  canvas="$(theme_color "$tf" CANVAS '#121110')"
+  fg="$(theme_color "$tf" FG '#EFE9DC')"
+  gold="$(theme_color "$tf" GOLD '#C6A14A')"
+  mkdir -p "$(dirname "$xres")"
+  tmp="$(mktemp "$(dirname "$xres")/.Xresources.XXXXXX")"
+  if [[ -r "$xres" ]]; then
+    awk -v b="$THEME_BEGIN" -v e="$THEME_END" '
+      $0 == b { skip = 1; next }
+      $0 == e { skip = 0; next }
+      !skip { print }
+    ' "$xres" > "$tmp"
+  fi
+  {
+    printf '%s\n' "$THEME_BEGIN"
+    printf '! Written by: monarchy theme set (edit the theme file, not this block)\n'
+    printf '*.background:   %s\n' "$canvas"
+    printf '*.foreground:   %s\n' "$fg"
+    printf '*.cursorColor:  %s\n' "$gold"
+    for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+      printf '*.color%-2d       %s\n' "$i" "$(theme_color "$tf" "C$i" "$fg")"
+    done
+    printf '%s\n' "$THEME_END"
+  } >> "$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$xres"
+}
+
+# Recolor a shipped default (sable-gold) config by mapping each default
+# tincture to the chosen theme's tincture. Single pass, so no double swaps.
+theme_recolor() {
+  local src="$1" tf="$2"
+  local keys=(CANVAS SURFACE INACTIVE ELEVATED HAIRLINE FG GOLD GOLD_HI MUTED ACCENT)
+  local defs=("#121110" "#181614" "#141210" "#211E1B" "#2E2A24" "#EFE9DC" "#C6A14A" "#DEC073" "#9B9283" "#8E2424")
+  local froms="" tos="" idx k
+  for idx in "${!keys[@]}"; do
+    k="${keys[$idx]}"
+    froms="$froms ${defs[$idx],,}"
+    tos="$tos $(theme_color "$tf" "$k" "${defs[$idx]}")"
+  done
+  awk -v froms="$froms" -v tos="$tos" '
+    BEGIN {
+      nf = split(froms, from, " ")
+      split(tos, to, " ")
+    }
+    {
+      line = $0
+      out = ""
+      while (match(tolower(line), /#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/)) {
+        c = substr(line, RSTART, RLENGTH)
+        out = out substr(line, 1, RSTART - 1)
+        rep = substr(line, RSTART, RLENGTH)
+        for (i = 1; i <= nf; i++) {
+          if (tolower(c) == from[i]) { rep = to[i]; break }
+        }
+        out = out rep
+        line = substr(line, RSTART + RLENGTH)
+      }
+      print out line
+    }
+  ' "$src"
+}
+
+theme_set() {
+  local name="$1" tf cfgdir xres
+  theme_valid "$name" || die "unknown theme: $name (see: monarchy theme list)"
+  tf="$(themes_dir)/$name.theme"
+  cfgdir="$(user_config_dir)"
+  mkdir -p "$cfgdir"
+  printf '%s\n' "$name" > "$cfgdir/theme"
+
+  xres="$HOME/.Xresources"
+  theme_write_xresources "$xres" "$tf"
+
+  # dmenu colors used by "monarchy menu" (plain text, read by the menu).
+  {
+    printf '# Written by: monarchy theme set %s\n' "$name"
+    printf 'DMENU_NB="%s"\n' "$(theme_color "$tf" SURFACE '#181614')"
+    printf 'DMENU_NF="%s"\n' "$(theme_color "$tf" FG '#EFE9DC')"
+    printf 'DMENU_SB="%s"\n' "$(theme_color "$tf" ELEVATED '#211E1B')"
+    printf 'DMENU_SF="%s"\n' "$(theme_color "$tf" GOLD_HI '#DEC073')"
+  } > "$cfgdir/dmenu.colors"
+
+  # Openbox theme and Crown Bar (tint2): recolored copies of the shipped defaults.
+  local ob_src="$REPO_ROOT/desktop/openbox/themes/Monarchy/openbox-3/themerc"
+  [[ -r "$ob_src" ]] || ob_src="/usr/share/themes/Monarchy/openbox-3/themerc"
+  if [[ -r "$ob_src" ]]; then
+    local ob_dst="$HOME/.themes/Monarchy/openbox-3/themerc"
+    mkdir -p "$(dirname "$ob_dst")"
+    theme_recolor "$ob_src" "$tf" > "$ob_dst"
+    local mask
+    for mask in close.xbm iconify.xbm max.xbm max_toggled.xbm; do
+      if [[ -f "$(dirname "$ob_src")/$mask" && ! -f "$(dirname "$ob_dst")/$mask" ]]; then
+        cp "$(dirname "$ob_src")/$mask" "$(dirname "$ob_dst")/$mask"
+      fi
+    done
+  fi
+  local t2_src="$REPO_ROOT/desktop/tint2/tint2rc"
+  if [[ -r "$t2_src" ]]; then
+    mkdir -p "$HOME/.config/tint2"
+    theme_recolor "$t2_src" "$tf" > "$HOME/.config/tint2/tint2rc"
+  fi
+
+  if [[ -n "${DISPLAY:-}" ]]; then
+    if command -v xrdb >/dev/null 2>&1; then
+      xrdb -merge "$xres" >/dev/null 2>&1 || true
+    fi
+    if command -v openbox >/dev/null 2>&1 && pgrep -x openbox >/dev/null 2>&1; then
+      openbox --reconfigure >/dev/null 2>&1 || true
+    fi
+    if command -v tint2 >/dev/null 2>&1 && pgrep -x tint2 >/dev/null 2>&1; then
+      pkill -x tint2 2>/dev/null || true
+      (tint2 >/dev/null 2>&1 &)
+    fi
+  fi
+  printf 'Theme: %s\n' "$name"
+  if [[ "$name" != "$THEME_DEFAULT" ]] && command -v dwm >/dev/null 2>&1; then
+    printf 'Note: dwm bar colors are compiled in; run "monarchy dwm edit" to rebuild dwm with this palette.\n'
+  fi
+}
+
+cmd_theme() {
+  local sub="${1:-show}"
+  [[ "$#" -gt 0 ]] && shift
+  case "$sub" in
+    list)
+      local cur name
+      cur="$(theme_current)"
+      while IFS= read -r name; do
+        if [[ "$name" == "$cur" ]]; then printf '* %s\n' "$name"; else printf '  %s\n' "$name"; fi
+      done < <(theme_names)
+      ;;
+    show)
+      theme_current
+      ;;
+    set)
+      [[ "$#" -eq 1 ]] || die "usage: monarchy theme set <name>"
+      theme_set "$1"
+      ;;
+    -h|--help|help)
+      printf 'Usage: monarchy theme [list|show|set <name>]\n'
+      ;;
+    *)
+      die "unknown theme command: $sub (list|show|set <name>)"
+      ;;
+  esac
+}
+
+# --- Audio profiles (always validated by monarchy-audiocheck) ----------------
+
+audio_conf_path() {
+  printf '%s\n' "${MONARCHY_AUDIO_CONF:-/etc/monarchy/audio.conf}"
+}
+
+find_audiocheck() {
+  if [[ -n "${MONARCHY_JUDGE_DIR:-}" && -x "${MONARCHY_JUDGE_DIR}/monarchy-audiocheck" ]]; then
+    printf '%s\n' "${MONARCHY_JUDGE_DIR}/monarchy-audiocheck"
+  elif command -v monarchy-audiocheck >/dev/null 2>&1; then
+    command -v monarchy-audiocheck
+  elif [[ -x "$REPO_ROOT/tools/monarchy-judges/build/monarchy-audiocheck" ]]; then
+    printf '%s\n' "$REPO_ROOT/tools/monarchy-judges/build/monarchy-audiocheck"
+  else
+    return 1
+  fi
+}
+
+audio_profile_show() {
+  local conf rate period nper name="custom"
+  conf="$(audio_conf_path)"
+  rate="$(conf_get "$conf" AUDIO_RATE 48000)"
+  period="$(conf_get "$conf" AUDIO_PERIOD 64)"
+  nper="$(conf_get "$conf" AUDIO_NPERIODS 2)"
+  if [[ "$rate" == "48000" && "$nper" == "2" ]]; then
+    case "$period" in
+      32)  name="ultra" ;;
+      64)  name="studio" ;;
+      256) name="relaxed" ;;
+    esac
+  fi
+  printf 'Audio profile: %s (%s Hz, %sx%s) in %s\n' "$name" "$rate" "$period" "$nper" "$conf"
+}
+
+audio_profile_set() {
+  local profile="$1" period latency
+  case "$profile" in
+    ultra)   period=32;  latency="1.33 ms" ;;
+    studio)  period=64;  latency="2.67 ms" ;;
+    relaxed) period=256; latency="10.67 ms" ;;
+    *) die "unknown audio profile: $profile (ultra|studio|relaxed)" ;;
+  esac
+  local conf dir tmp judge out
+  conf="$(audio_conf_path)"
+  [[ -f "$conf" ]] || die "audio config not found: $conf"
+  [[ -w "$conf" ]] || die "cannot write $conf (run as root, e.g. doas monarchy audio profile $profile)"
+  judge="$(find_audiocheck)" || die "REFUSED: mandatory judge 'monarchy-audiocheck' not found; $conf left unchanged"
+  dir="$(dirname "$conf")"
+  tmp="$(mktemp "$dir/.audio.conf.XXXXXX")"
+  awk -v period="$period" '
+    /^AUDIO_RATE=/     { print "AUDIO_RATE=\"48000\""; next }
+    /^AUDIO_PERIOD=/   { print "AUDIO_PERIOD=\"" period "\""; next }
+    /^AUDIO_NPERIODS=/ { print "AUDIO_NPERIODS=\"2\""; next }
+    { print }
+  ' "$conf" > "$tmp"
+  if ! out="$("$judge" < "$tmp" 2>&1)"; then
+    rm -f "$tmp"
+    printf '%s\n' "$out" >&2
+    die "REFUSED: monarchy-audiocheck rejected the $profile profile; $conf left unchanged"
+  fi
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$conf"
+  printf 'Audio profile: %s (48000 Hz, %sx2 = %s). Restart audio to apply: /etc/rc.d/rc.audio restart\n' "$profile" "$period" "$latency"
+}
+
+cmd_audio_profile() {
+  if [[ "$#" -eq 0 ]]; then
+    audio_profile_show
+  elif [[ "$#" -eq 1 ]]; then
+    audio_profile_set "$1"
+  else
+    die "usage: monarchy audio profile [ultra|studio|relaxed]"
+  fi
+}
+
+# --- Keybind cheat sheet -----------------------------------------------------
+
+cmd_keys() {
+  cat <<'EOF'
+MonarchyOS keybinds (Super = the Windows/Meta key)
+
+Openbox                                     dwm
+  Super+Return      terminal                  Super+Return        terminal
+  Super+Space       launcher                  Super+Shift+Return  zoom (master)
+  Super+M           Monarchy menu             Super+D / Super+P   dmenu
+  Super+Shift+?     keybind cheat sheet       Super+Shift+D       launcher
+  Super+Q           close window              Super+M             Monarchy menu
+  Super+L           screensaver               Super+Shift+?       keybind cheat sheet
+  Super+Shift+S     screenshot                Super+Q             close window
+  Super+Shift+M     minimize window           Super+W             next wallpaper
+  Super+1..4        switch desktop            Super+Shift+H       handbook
+  Super+Shift+1..4  move window to desktop    Super+Shift+L       lock / screensaver
+  Super+Arrows      tile window               Super+J / K         focus next / previous
+  Super+Tab         next window               Super+H / L         shrink / grow master
+  Alt+Tab           cycle windows             Super+1..9          view tag I..IX
+                                              Super+Shift+1..9    move window to tag
+                                              Super+T / F / Space tile / monocle / toggle
+                                              Super+Shift+Space   toggle floating
+                                              Super+B             toggle bar
+                                              Super+Shift+Q       quit dwm
+
+Monarchy CLI
+  monarchy menu                 customization hub
+  monarchy wallpaper list|set <name>|next|random
+  monarchy theme list|set <name>
+  monarchy session show|openbox|dwm
+  monarchy audio status|profile ultra|studio|relaxed
+  monarchy motto [list|random|feast]
+  monarchy backup [file.tar.gz] / monarchy restore <file.tar.gz>
+  monarchy handbook             the Handbook reader
+EOF
+}
+
+# --- dwm config editing ------------------------------------------------------
+
+dwm_config_source() {
+  local c
+  for c in /usr/share/monarchy/dwm/config.h \
+           "$REPO_ROOT/slackbuilds/monarchy-dwm/config.h" \
+           /usr/share/monarchy/slackbuilds/monarchy-dwm/config.h; do
+    if [[ -r "$c" ]]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+dwm_rebuild() {
+  local user_cfg="$1" sb="" tarball="" work sbdir
+  for sb in "$REPO_ROOT/slackbuilds/monarchy-dwm/monarchy-dwm.SlackBuild" \
+            /usr/share/monarchy/slackbuilds/monarchy-dwm/monarchy-dwm.SlackBuild; do
+    [[ -f "$sb" ]] && break
+    sb=""
+  done
+  if [[ -z "$sb" ]]; then
+    printf 'dwm SlackBuild not found. Your config is saved at %s\n' "$user_cfg"
+    return 0
+  fi
+  sbdir="$(dirname "$sb")"
+  for tarball in "${DWM_TARBALL:-}" "$sbdir/dwm-6.8.tar.gz"; do
+    [[ -n "$tarball" && -f "$tarball" ]] && break
+    tarball=""
+  done
+  if [[ -z "$tarball" ]]; then
+    cat <<EOF
+dwm source tarball not found. Your config is saved at $user_cfg
+To rebuild later:
+  cd $sbdir
+  curl -LO https://dl.suckless.org/dwm/dwm-6.8.tar.gz
+  cp $user_cfg config.h
+  ./monarchy-dwm.SlackBuild
+  doas installpkg /tmp/monarchy-dwm-6.8-*-1_monarchy.txz
+EOF
+    return 0
+  fi
+  if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1; then
+    printf 'No C compiler found. Your config is saved at %s\n' "$user_cfg"
+    return 0
+  fi
+  work="$(mktemp -d)"
+  tar -xzf "$tarball" -C "$work"
+  if [[ ! -d "$work/dwm-6.8" ]]; then
+    rm -rf "$work"
+    die "unexpected dwm source layout in $tarball"
+  fi
+  cp "$user_cfg" "$work/dwm-6.8/config.h"
+  if (cd "$work/dwm-6.8" && { make clean >/dev/null 2>&1 || true; } && make >/dev/null); then
+    mkdir -p "$HOME/.local/bin"
+    cp "$work/dwm-6.8/dwm" "$HOME/.local/bin/dwm"
+    chmod 755 "$HOME/.local/bin/dwm"
+    printf 'Rebuilt dwm: %s (put ~/.local/bin first in PATH to use it)\n' "$HOME/.local/bin/dwm"
+  else
+    printf 'dwm rebuild failed; see compiler output above. Config kept at %s\n' "$user_cfg" >&2
+    rm -rf "$work"
+    return 1
+  fi
+  rm -rf "$work"
+}
+
+cmd_dwm() {
+  local sub="${1:-}"
+  case "$sub" in
+    edit)
+      local cfg src
+      cfg="$(user_config_dir)/dwm/config.h"
+      if [[ ! -f "$cfg" ]]; then
+        src="$(dwm_config_source)" || die "dwm config.h not found (expected /usr/share/monarchy/dwm/config.h)"
+        mkdir -p "$(dirname "$cfg")"
+        cp "$src" "$cfg"
+        printf 'Copied %s to %s\n' "$src" "$cfg"
+      fi
+      if [[ -t 0 && -t 1 ]]; then
+        "${EDITOR:-vi}" "$cfg"
+        local ans=""
+        printf 'Rebuild dwm with this config? [y/N] '
+        IFS= read -r ans || true
+        case "$ans" in
+          y|Y|yes|YES) dwm_rebuild "$cfg" ;;
+          *) printf 'Saved %s (not rebuilt).\n' "$cfg" ;;
+        esac
+      else
+        printf 'dwm config: %s\n' "$cfg"
+      fi
+      ;;
+    rebuild)
+      local cfg
+      cfg="$(user_config_dir)/dwm/config.h"
+      [[ -f "$cfg" ]] || die "no personal dwm config yet (run: monarchy dwm edit)"
+      dwm_rebuild "$cfg"
+      ;;
+    -h|--help|help|"")
+      printf 'Usage: monarchy dwm <edit|rebuild>\n'
+      ;;
+    *)
+      die "unknown dwm command: $sub (edit|rebuild)"
+      ;;
+  esac
+}
+
+# --- Backup and restore ------------------------------------------------------
+# Archive layout: etc/monarchy/... and home/.config/monarchy/...
+
+cmd_backup() {
+  local out="${1:-monarchy-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
+  [[ "$#" -le 1 ]] || die "usage: monarchy backup [file.tar.gz]"
+  local stage items=() ucfg
+  stage="$(mktemp -d)"
+  if [[ -d /etc/monarchy && -r /etc/monarchy && -x /etc/monarchy ]]; then
+    mkdir -p "$stage/etc"
+    cp -a /etc/monarchy "$stage/etc/monarchy"
+    items+=(etc/monarchy)
+  fi
+  ucfg="$(user_config_dir)"
+  if [[ -d "$ucfg" ]]; then
+    mkdir -p "$stage/home/.config"
+    cp -a "$ucfg" "$stage/home/.config/monarchy"
+    items+=(home/.config/monarchy)
+  fi
+  if (( ${#items[@]} == 0 )); then
+    rm -rf "$stage"
+    die "nothing to back up (/etc/monarchy unreadable and no ~/.config/monarchy)"
+  fi
+  if ! tar -czf "$out" -C "$stage" "${items[@]}"; then
+    rm -rf "$stage"
+    die "could not write backup: $out"
+  fi
+  rm -rf "$stage"
+  printf 'Backup written: %s (%s)\n' "$out" "${items[*]}"
+}
+
+# Reject absolute paths, ".." components, anything outside the two backed-up
+# trees, and links or special files, so a restore cannot write elsewhere.
+backup_check_members() {
+  local archive="$1" name type
+  while IFS= read -r name; do
+    case "$name" in
+      /*) printf 'absolute path: %s\n' "$name"; return 1 ;;
+    esac
+    case "/$name/" in
+      */../*) printf 'parent directory component: %s\n' "$name"; return 1 ;;
+    esac
+    case "$name" in
+      etc|etc/|etc/monarchy|etc/monarchy/*) ;;
+      home|home/|home/.config|home/.config/|home/.config/monarchy|home/.config/monarchy/*) ;;
+      *) printf 'unexpected member: %s\n' "$name"; return 1 ;;
+    esac
+  done < <(tar -tzf "$archive")
+  while IFS= read -r type; do
+    case "$type" in
+      -*|d*) ;;
+      *) printf 'links and special files are not allowed in a backup\n'; return 1 ;;
+    esac
+  done < <(tar -tvzf "$archive" | awk '{ print substr($1, 1, 1) }')
+  return 0
+}
+
+cmd_restore() {
+  [[ "$#" -eq 1 ]] || die "usage: monarchy restore <file.tar.gz>"
+  local archive="$1" why stage
+  [[ -r "$archive" ]] || die "backup not found: $archive"
+  tar -tzf "$archive" >/dev/null 2>&1 || die "not a readable tar.gz archive: $archive"
+  if ! why="$(backup_check_members "$archive")"; then
+    die "REFUSED: unsafe backup ($why)"
+  fi
+  stage="$(mktemp -d)"
+  tar -xzf "$archive" -C "$stage" --no-same-owner --no-same-permissions
+  if [[ -d "$stage/home/.config/monarchy" ]]; then
+    mkdir -p "$(user_config_dir)"
+    cp -a "$stage/home/.config/monarchy/." "$(user_config_dir)/"
+    printf 'Restored: %s\n' "$(user_config_dir)"
+  fi
+  if [[ -d "$stage/etc/monarchy" ]]; then
+    if [[ -d /etc/monarchy && -w /etc/monarchy ]]; then
+      cp -a "$stage/etc/monarchy/." /etc/monarchy/
+      printf 'Restored: /etc/monarchy\n'
+    else
+      printf 'Skipped /etc/monarchy (not writable; restore it as root).\n'
+    fi
+  fi
+  rm -rf "$stage"
+}
+
+# --- Menu hub ----------------------------------------------------------------
+
+MENU_ITEMS=(
+  "Wallpaper"
+  "Theme"
+  "Session"
+  "Audio Profile"
+  "Apps"
+  "Keybind Cheat Sheet"
+  "Motto"
+  "Handbook"
+  "System Status"
+)
+
+menu_pick() {
+  local prompt="$1" choice="" item i=1
+  shift
+  if [[ -n "${DISPLAY:-}" ]] && command -v dmenu >/dev/null 2>&1; then
+    local cf nb="#181614" nf="#EFE9DC" sb="#211E1B" sf="#DEC073"
+    cf="$(user_config_dir)/dmenu.colors"
+    if [[ -r "$cf" ]]; then
+      nb="$(conf_get "$cf" DMENU_NB "$nb")"
+      nf="$(conf_get "$cf" DMENU_NF "$nf")"
+      sb="$(conf_get "$cf" DMENU_SB "$sb")"
+      sf="$(conf_get "$cf" DMENU_SF "$sf")"
+    fi
+    choice="$(printf '%s\n' "$@" | dmenu -i -p "$prompt" -nb "$nb" -nf "$nf" -sb "$sb" -sf "$sf")" || return 1
+  elif command -v dialog >/dev/null 2>&1 && [[ -t 0 ]]; then
+    local args=()
+    for item in "$@"; do args+=("$item" ""); done
+    choice="$(dialog --stdout --title "Monarchy" --menu "$prompt" 18 64 10 "${args[@]}")" || return 1
+  else
+    printf '%s\n' "$prompt" >&2
+    for item in "$@"; do
+      printf '  %d) %s\n' "$i" "$item" >&2
+      i=$((i + 1))
+    done
+    printf 'Choice (number, empty to cancel): ' >&2
+    IFS= read -r choice || return 1
+    [[ "$choice" =~ ^[0-9]+$ ]] || return 1
+    (( choice >= 1 && choice <= $# )) || return 1
+    choice="${!choice}"
+  fi
+  [[ -n "$choice" ]] || return 1
+  printf '%s\n' "$choice"
+}
+
+menu_show_text() {
+  local title="$1" out
+  shift
+  if [[ -n "${DISPLAY:-}" ]] && command -v dmenu >/dev/null 2>&1; then
+    "$@" 2>&1 | dmenu -p "$title" -l 20 >/dev/null || true
+  elif command -v dialog >/dev/null 2>&1 && [[ -t 0 ]]; then
+    out="$("$@" 2>&1 || true)"
+    dialog --title "$title" --msgbox "$out" 22 76 || true
+  else
+    "$@" || true
+  fi
+}
+
+menu_in_terminal() {
+  local title="$1" t
+  shift
+  for t in "${TERMINAL:-}" xterm urxvt st; do
+    if [[ -n "$t" ]] && command -v "$t" >/dev/null 2>&1; then
+      "$t" -title "$title" -e "$@" &
+      return 0
+    fi
+  done
+  return 1
+}
+
+menu_pause() {
+  local _
+  if [[ -z "${DISPLAY:-}" && -t 0 ]]; then
+    printf '\nPress Enter to continue '
+    IFS= read -r _ || true
+  fi
+}
+
+cmd_menu() {
+  local choice sub
+  local -a names=()
+  while true; do
+    choice="$(menu_pick "Monarchy" "${MENU_ITEMS[@]}" "Quit")" || break
+    case "$choice" in
+      Quit) break ;;
+      Wallpaper)
+        mapfile -t names < <(wallpaper_names)
+        if sub="$(menu_pick "Wallpaper" "${names[@]}")"; then
+          "$0" wallpaper set "$sub" || true
+        fi
+        ;;
+      Theme)
+        mapfile -t names < <(theme_names)
+        if sub="$(menu_pick "Theme" "${names[@]}")"; then
+          "$0" theme set "$sub" || true
+        fi
+        ;;
+      Session)
+        if sub="$(menu_pick "Session (next login)" openbox dwm)"; then
+          "$0" session "$sub" || true
+        fi
+        ;;
+      "Audio Profile")
+        if sub="$(menu_pick "Audio profile" ultra studio relaxed)"; then
+          "$0" audio profile "$sub" || true
+        fi
+        ;;
+      Apps)
+        menu_show_text "AppImages" "$0" app list
+        ;;
+      "Keybind Cheat Sheet")
+        if [[ -n "${DISPLAY:-}" && ! -t 1 ]] && menu_in_terminal "Monarchy keys" sh -c 'monarchy keys; printf "\nPress Enter to close "; read -r _'; then
+          :
+        else
+          cmd_keys
+          menu_pause
+        fi
+        ;;
+      Motto)
+        menu_show_text "Motto" "$0" motto list
+        ;;
+      Handbook)
+        if [[ -n "${DISPLAY:-}" && ! -t 1 ]] && menu_in_terminal "Monarchy Handbook" monarchy handbook; then
+          :
+        else
+          "$0" handbook --plain || true
+          menu_pause
+        fi
+        ;;
+      "System Status")
+        menu_show_text "Status" "$0" status
+        ;;
+    esac
+  done
+}
+
 main() {
   if [[ "$#" -eq 0 ]]; then
     if [[ -t 0 && -t 1 ]] && command -v dialog >/dev/null 2>&1; then
@@ -1605,6 +2515,15 @@ main() {
     app)         cmd_app "$@" ;;
     flatpak)     cmd_flatpak "$@" ;;
     handbook)    cmd_handbook "$@" ;;
+    menu)        cmd_menu "$@" ;;
+    session)     cmd_session "$@" ;;
+    theme)       cmd_theme "$@" ;;
+    keys)        cmd_keys "$@" ;;
+    motto)       cmd_motto "$@" ;;
+    dwm)         cmd_dwm "$@" ;;
+    backup)      cmd_backup "$@" ;;
+    restore)     cmd_restore "$@" ;;
+    version|--version|-V) cmd_version "$@" ;;
     setup)       cmd_setup "$@" ;;
     help|-h|--help) usage ;;
     *)

@@ -20,7 +20,7 @@ jobs:
       - name: bash -n / sh -n on all shell scripts
         run: |
           set -e
-          scripts="scripts/*.sh scripts/monarchy scripts/demod-autolink etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/dwm/xinitrc.monarchy-dwm desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
+          scripts="scripts/*.sh scripts/monarchy scripts/monarchy-feast scripts/demod-autolink etc/rc.d/* screensavers/bin/* screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh kernel/*.sh tools/*/slackbuild/*.SlackBuild tools/*/tests/*.sh desktop/bin/* desktop/acpi/*.sh desktop/skel/.xinitrc desktop/dwm/xinitrc.monarchy-dwm desktop/openbox/autostart tests/*.sh tests/judges/*.sh tests/boot/*.sh"
           for f in $scripts; do
             echo "bash -n $f"
             bash -n "$f"
@@ -33,7 +33,7 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --version
-          shellcheck scripts/*.sh scripts/monarchy scripts/demod-autolink etc/rc.d/* screensavers/bin/* \
+          shellcheck scripts/*.sh scripts/monarchy scripts/monarchy-feast scripts/demod-autolink etc/rc.d/* screensavers/bin/* \
             screensavers/slackbuild/*.SlackBuild slackbuilds/*/*.SlackBuild vm/*.sh installer/*.sh \
             kernel/*.sh tools/*/slackbuild/*.SlackBuild \
             tools/*/tests/*.sh \
@@ -265,6 +265,9 @@ jobs:
           grep -qx 'MONARCHY_SCREENSAVER_IDLE_MIN="10"' "$s/etc/monarchy/monarchy.conf"
           grep -qx 'ALLOW_TCP_PORTS="22"' "$s/etc/monarchy/firewall.conf"
           grep -Eq '^Xft\.dpi:[[:space:]]*144$' "$s/home/crown/.Xresources"
+
+      - name: Customization and branding tests
+        run: bash tests/customization-branding-test.sh
 
       - name: Install-path regression test (setup choices survive post-install)
         run: tests/install-path-test.sh

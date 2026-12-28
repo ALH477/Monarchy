@@ -1,0 +1,34 @@
+# /usr/share/monarchy/themes/parchment.theme -- Warm daylight manuscript vellum with iron-gall ink
+#
+# Plain KEY="#RRGGBB" data read by "monarchy theme set parchment".
+# canvas/surface/elevated/hairline: backgrounds and borders
+# fg: text, gold/gold_hi: accents, muted: secondary text, accent: urgent
+# c0..c15: terminal ANSI palette
+
+NAME="parchment"
+CANVAS="#F4EFE4"
+SURFACE="#EBE4D4"
+INACTIVE="#F0EADD"
+ELEVATED="#E3D9C4"
+HAIRLINE="#C9BBA0"
+FG="#1E1B18"
+GOLD="#9A7420"
+GOLD_HI="#7A5A14"
+MUTED="#6B5E4E"
+ACCENT="#8B2626"
+C0="#1E1B18"
+C8="#6B5E4E"
+C1="#8B2626"
+C9="#A33A3A"
+C2="#4F6B3A"
+C10="#5F7F48"
+C3="#9A7420"
+C11="#7A5A14"
+C4="#2F4F7A"
+C12="#3F6294"
+C5="#6E4A66"
+C13="#84597A"
+C6="#3F6E68"
+C14="#4F827B"
+C7="#4A443C"
+C15="#1E1B18"

@@ -88,6 +88,12 @@ static const char *handbookcmd[] = {
 	NULL
 };
 static const char *wallnextcmd[] = { "monarchy", "wallpaper", "next", NULL };
+static const char *menucmd[]      = { "monarchy", "menu", NULL };
+static const char *keyscmd[] = {
+	"/bin/sh", "-c",
+	"for t in xterm urxvt st; do command -v \"$t\" >/dev/null 2>&1 || continue; exec \"$t\" -title 'Monarchy keys' -e sh -c 'monarchy keys; echo; printf Enter-to-close; read -r _'; done",
+	NULL
+};
 static const char *lockcmd[]     = { "monarchy-screensaver", NULL };
 
 static const Key keys[] = {
@@ -100,6 +106,8 @@ static const Key keys[] = {
 	{ MODKEY,                       XK_w,      spawn,          {.v = wallnextcmd } },
 	{ MODKEY|ShiftMask,             XK_h,      spawn,          {.v = handbookcmd } },
 	{ MODKEY|ShiftMask,             XK_l,      spawn,          {.v = lockcmd } },
+	{ MODKEY,                       XK_m,      spawn,          {.v = menucmd } },
+	{ MODKEY|ShiftMask,             XK_slash,  spawn,          {.v = keyscmd } },
 	{ MODKEY,                       XK_b,      togglebar,      {0} },
 	{ MODKEY,                       XK_j,      focusstack,     {.i = +1 } },
 	{ MODKEY,                       XK_k,      focusstack,     {.i = -1 } },

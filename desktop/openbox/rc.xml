@@ -153,8 +153,23 @@
     <keybind key="A-F4">
       <action name="Close"/>
     </keybind>
+    <!-- Monarchy menu: wallpaper, theme, session, audio profile, keys (Super+M) -->
     <keybind key="W-m">
+      <action name="Execute">
+        <command>monarchy menu</command>
+      </action>
+    </keybind>
+
+    <!-- Minimize window (Super+Shift+M) -->
+    <keybind key="W-S-m">
       <action name="Iconify"/>
+    </keybind>
+
+    <!-- Keybind cheat sheet (Super+Shift+?) -->
+    <keybind key="W-S-slash">
+      <action name="Execute">
+        <command>sh -c 'for t in xterm urxvt st; do command -v "$t" &gt;/dev/null 2&gt;&amp;1 || continue; exec "$t" -title "Monarchy keys" -e sh -c "monarchy keys; echo; printf Enter-to-close; read -r _"; done; monarchy keys'</command>
+      </action>
     </keybind>
 
     <!-- Window switching (both Alt+Tab and Super+Tab) -->

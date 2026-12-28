@@ -1,0 +1,132 @@
+#!/bin/sh
+# scripts/monarchy-feast -- offline liturgical feast-day helper for MonarchyOS
+#
+# Prints the greeting for today (or --date YYYY-MM-DD) when it is a major
+# feast of the Gregorian calendar, and prints nothing on ordinary days.
+# Movable feasts use the anonymous Gregorian Computus. Pure POSIX sh + awk:
+# no network, no daemon, no external calendar data.
+#
+# Usage: monarchy-feast [--date YYYY-MM-DD] [--name]
+#   --name   print the feast name instead of its greeting
+#
+# Exit status: 0 on a feast day, 1 on an ordinary day, 2 on bad usage.
+# SPDX-License-Identifier: BSD-2-Clause
+
+set -eu
+
+usage() {
+  echo "Usage: monarchy-feast [--date YYYY-MM-DD] [--name]" >&2
+}
+
+FEAST_DATE=""
+NAME_ONLY="no"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --date)
+      [ "$#" -ge 2 ] || { usage; exit 2; }
+      FEAST_DATE="$2"
+      shift 2
+      ;;
+    --date=*)
+      FEAST_DATE="${1#--date=}"
+      shift
+      ;;
+    --name)
+      NAME_ONLY="yes"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage
+      exit 2
+      ;;
+  esac
+done
+
+if [ -z "$FEAST_DATE" ]; then
+  FEAST_DATE="$(date +%Y-%m-%d)"
+fi
+
+case "$FEAST_DATE" in
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+  *)
+    echo "monarchy-feast: invalid date '$FEAST_DATE' (expected YYYY-MM-DD)" >&2
+    exit 2
+    ;;
+esac
+
+YEAR="${FEAST_DATE%%-*}"
+REST="${FEAST_DATE#*-}"
+MONTH="${REST%%-*}"
+DAY="${REST#*-}"
+
+awk -v y="$YEAR" -v m="$MONTH" -v d="$DAY" -v name_only="$NAME_ONLY" '
+function leap(yy) { return (yy % 4 == 0 && yy % 100 != 0) || yy % 400 == 0 }
+function mdays(yy, mm,   t) {
+  t = 31
+  if (mm == 2) t = leap(yy) ? 29 : 28
+  else if (mm == 4 || mm == 6 || mm == 9 || mm == 11) t = 30
+  return t
+}
+# Days since 1970-01-01 (proleptic Gregorian), valid for y >= 1583.
+function days_from_civil(yy, mm, dd,   era, yoe, doy, doe) {
+  if (mm <= 2) yy -= 1
+  era = int(yy / 400)
+  yoe = yy - era * 400
+  doy = int((153 * (mm + (mm > 2 ? -3 : 9)) + 2) / 5) + dd - 1
+  doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+}
+# 0 = Sunday .. 6 = Saturday
+function weekday(z) { return (z + 4) % 7 }
+# Anonymous Gregorian Computus: returns days-since-epoch of Easter Sunday.
+function easter(yy,   a, b, c, dd, e, f, g, h, i, k, l, mm, mo, da) {
+  a = yy % 19
+  b = int(yy / 100)
+  c = yy % 100
+  dd = int(b / 4)
+  e = b % 4
+  f = int((b + 8) / 25)
+  g = int((b - f + 1) / 3)
+  h = (19 * a + b - dd - g + 15) % 30
+  i = int(c / 4)
+  k = c % 4
+  l = (32 + 2 * e + 2 * i - h - k) % 7
+  mm = int((a + 11 * h + 22 * l) / 451)
+  mo = int((h + l - 7 * mm + 114) / 31)
+  da = ((h + l - 7 * mm + 114) % 31) + 1
+  return days_from_civil(yy, mo, da)
+}
+function feast(n, greeting) {
+  if (name_only == "yes") print n
+  else print greeting
+  found = 1
+}
+BEGIN {
+  y += 0; m += 0; d += 0
+  if (y < 1583 || y > 9999 || m < 1 || m > 12 || d < 1 || d > mdays(y, m)) {
+    print "monarchy-feast: invalid date" > "/dev/stderr"
+    exit 2
+  }
+  today = days_from_civil(y, m, d)
+  e = easter(y)
+  found = 0
+
+  if (m == 12 && d == 25)      feast("Christmas", "Gloria in excelsis Deo")
+  else if (m == 1 && d == 6)   feast("Epiphany", "Vidimus stellam eius in Oriente")
+  else if (m == 8 && d == 15)  feast("Assumption", "Assumpta est Maria in caelum")
+  else if (m == 11 && d == 1)  feast("All Saints", "Gaudete et exsultate")
+  else if (today == e)         feast("Easter", "Christus resurrexit -- Vere resurrexit")
+  else if (today == e - 7)     feast("Palm Sunday", "Hosanna Filio David")
+  else if (today == e - 2)     feast("Good Friday", "Ecce lignum Crucis")
+  else if (today == e + 39)    feast("Ascension", "Ascendit Deus in iubilo")
+  else if (today == e + 49)    feast("Pentecost", "Veni, Sancte Spiritus")
+  else if (m == 11 && d >= 20 && d <= 26 && weekday(today) == 0)
+    feast("Christ the King", "Christus Vincit, Christus Regnat, Christus Imperat")
+
+  exit (found ? 0 : 1)
+}
+'

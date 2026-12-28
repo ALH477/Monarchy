@@ -1,0 +1,34 @@
+# /usr/share/monarchy/themes/porphyry.theme -- Byzantine imperial porphyry and imperial gold
+#
+# Plain KEY="#RRGGBB" data read by "monarchy theme set porphyry".
+# canvas/surface/elevated/hairline: backgrounds and borders
+# fg: text, gold/gold_hi: accents, muted: secondary text, accent: urgent
+# c0..c15: terminal ANSI palette
+
+NAME="porphyry"
+CANVAS="#1A1018"
+SURFACE="#241622"
+INACTIVE="#1E121C"
+ELEVATED="#2E1C2C"
+HAIRLINE="#3D2A38"
+FG="#F2ECE1"
+GOLD="#D4AF37"
+GOLD_HI="#E6C86A"
+MUTED="#A898A4"
+ACCENT="#8E2424"
+C0="#241622"
+C8="#7A6876"
+C1="#9E3A4A"
+C9="#C45568"
+C2="#7D9A6A"
+C10="#98B585"
+C3="#D4AF37"
+C11="#E6C86A"
+C4="#5A5A9A"
+C12="#7E7EBC"
+C5="#9A6A8E"
+C13="#B68DAA"
+C6="#6A9A93"
+C14="#88B5AE"
+C7="#D2C8CE"
+C15="#F2ECE1"

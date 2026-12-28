@@ -33,6 +33,73 @@ if [ -r "$CONF" ]; then
 fi
 [ "$SHOW_LOGIN_BANNER" = "yes" ] || exit 0
 
+# --- Motto and feast greeting (/etc/monarchy/branding.conf) ------------------
+# branding.conf is plain data: read KEY="value" lines, never execute it.
+# BRANDING_MOTTO="off" removes the motto and the feast greeting entirely.
+BRANDING_CONF="${MONARCHY_BRANDING_CONF:-/etc/monarchy/branding.conf}"
+MOTTOES_FILE="${MONARCHY_MOTTOES:-/usr/share/monarchy/mottoes.txt}"
+BRANDING_MOTTO="on"
+BRANDING_MOTTO_MODE="fixed"
+BRANDING_DEFAULT_MOTTO="Ave Christus Rex"
+BRANDING_FEAST_GREETING="on"
+
+branding_get() {
+  # branding_get <key>: prints the last KEY="value" assignment, if any.
+  sed -n "s/^$1=\"\\([^\"]*\\)\".*/\\1/p" "$BRANDING_CONF" 2>/dev/null | tail -n 1
+}
+
+# Drop control characters and cap length so an edited motto cannot
+# disturb the terminal or the banner layout.
+branding_clean() {
+  tr -d '[:cntrl:]' | cut -c 1-72
+}
+
+if [ -r "$BRANDING_CONF" ]; then
+  _v="$(branding_get BRANDING_MOTTO)"; [ -n "$_v" ] && BRANDING_MOTTO="$_v"
+  _v="$(branding_get BRANDING_MOTTO_MODE)"; [ -n "$_v" ] && BRANDING_MOTTO_MODE="$_v"
+  _v="$(branding_get BRANDING_DEFAULT_MOTTO)"; [ -n "$_v" ] && BRANDING_DEFAULT_MOTTO="$_v"
+  _v="$(branding_get BRANDING_FEAST_GREETING)"; [ -n "$_v" ] && BRANDING_FEAST_GREETING="$_v"
+fi
+
+MOTTO=""
+FEAST=""
+if [ "$BRANDING_MOTTO" = "on" ]; then
+  MOTTO="$BRANDING_DEFAULT_MOTTO"
+  if [ "$BRANDING_MOTTO_MODE" = "rotate" ] && [ -r "$MOTTOES_FILE" ]; then
+    _count="$(sed -e 's/^[[:space:]]*//' "$MOTTOES_FILE" | grep -v '^#' | grep -c '[^[:space:]]' || true)"
+    if [ "${_count:-0}" -gt 0 ] 2>/dev/null; then
+      _doy="$(date +%j 2>/dev/null || echo 1)"
+      _doy="$(printf '%s' "$_doy" | sed 's/^0*//')"
+      [ -n "$_doy" ] || _doy=1
+      _pick=$(( (_doy - 1) % _count + 1 ))
+      _rot="$(sed -e 's/^[[:space:]]*//' "$MOTTOES_FILE" | grep -v '^#' | grep '[^[:space:]]' | sed -n "${_pick}p")"
+      [ -n "$_rot" ] && MOTTO="$_rot"
+    fi
+  fi
+  MOTTO="$(printf '%s' "$MOTTO" | branding_clean)"
+  if [ "$BRANDING_FEAST_GREETING" = "on" ]; then
+    _feast_bin=""
+    if command -v monarchy-feast >/dev/null 2>&1; then
+      _feast_bin="$(command -v monarchy-feast)"
+    elif [ -x /usr/bin/monarchy-feast ]; then
+      _feast_bin=/usr/bin/monarchy-feast
+    else
+      _self_dir="$(cd "$(dirname "$0")" && pwd)"
+      [ -x "${_self_dir}/../../scripts/monarchy-feast" ] && _feast_bin="${_self_dir}/../../scripts/monarchy-feast"
+    fi
+    if [ -n "$_feast_bin" ]; then
+      if [ -n "${MONARCHY_DATE:-}" ]; then
+        FEAST="$("$_feast_bin" --date "$MONARCHY_DATE" 2>/dev/null || true)"
+      else
+        FEAST="$("$_feast_bin" 2>/dev/null || true)"
+      fi
+      FEAST="$(printf '%s' "$FEAST" | branding_clean)"
+    fi
+  fi
+fi
+
+ISSUE_FILE="${MONARCHY_ISSUE_FILE:-/etc/issue}"
+
 HOST="$(hostname 2>/dev/null || cat /etc/HOSTNAME 2>/dev/null || echo monarchy-riscv)"
 KVER="$(uname -r 2>/dev/null || echo unknown)"
 IPS="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 ": " $4}' | tr '
@@ -50,6 +117,12 @@ fi
   echo ""
   echo "=================================================================="
   echo "  MonarchyOS riscv64 -- Framework Laptop 13 (FML13V01 / JH7110)"
+  if [ -n "$MOTTO" ]; then
+    echo "  ${MOTTO}"
+  fi
+  if [ -n "$FEAST" ]; then
+    echo "  ${FEAST}"
+  fi
   echo "=================================================================="
   echo "  Host:   ${HOST}    Kernel: ${KVER}"
   echo "  IPv4:   ${IPS}"
@@ -67,7 +140,7 @@ fi
   fi
   echo "=================================================================="
   echo ""
-} > /etc/issue
+} > "$ISSUE_FILE"
 
 # Print to framebuffer console (tty1) and serial console when available
-cat /etc/issue
+cat "$ISSUE_FILE"
