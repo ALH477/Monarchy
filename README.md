@@ -64,6 +64,12 @@ and static judges (see [installer/README.md](installer/README.md)).
 
 ## Philosophy
 
+<p align="center">
+  <img src="artwork/mascot/regina.png" width="280" alt="Regina, mascot of Monarchy Linux">
+  <br>
+  <em>Regina — mascot of Monarchy Linux</em>
+</p>
+
 - **Slackware-based, KISS-first, UNIX-traditional.** Plain-text configs in
   `/etc`, POSIX/Bash scripts, transparent plumbing, zero magic.
 - **No systemd.** Classic BSD-style rc scripts in `/etc/rc.d`.
