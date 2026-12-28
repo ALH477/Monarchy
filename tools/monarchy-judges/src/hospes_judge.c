@@ -33,7 +33,7 @@ _Static_assert(offsetof(ExsScriptor, descriptor) == 8, "descriptor at 8");
 typedef struct { unsigned char *ptr; uint64_t len; } ExsTextus;
 _Static_assert(sizeof(ExsTextus) == 16, "ExsTextus must be 16 bytes");
 
-extern uint64_t exs_initium(unsigned char *mundus);
+extern uint64_t exs_initium(unsigned char *christus);
 
 static ExsAmbitus g_ambitus;
 static unsigned char g_in[65536];
@@ -71,8 +71,8 @@ _Noreturn void exsrt_abortus(unsigned kind) {
     _exit(127);
 }
 
-unsigned char *exsrt_mundus_ambitus(unsigned char *p0);
-unsigned char *exsrt_mundus_ambitus(unsigned char *p0) {
+unsigned char *exsrt_christus_ambitus(unsigned char *p0);
+unsigned char *exsrt_christus_ambitus(unsigned char *p0) {
     (void)p0;
     return (unsigned char *)&g_ambitus;
 }
@@ -147,8 +147,8 @@ int main(int argc, char **argv, char **envp) {
     g_ambitus.argc = (uint64_t)(argc > 0 ? argc : 0);
     g_ambitus.argv = argv;
     g_ambitus.envp = envp;
-    unsigned char mundus[8] = {0};
-    uint64_t rc = exs_initium(mundus);
+    unsigned char christus[8] = {0};
+    uint64_t rc = exs_initium(christus);
     flush_out();
     return (int)(rc & 0xffu);
 }

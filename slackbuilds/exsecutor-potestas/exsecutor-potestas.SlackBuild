@@ -12,7 +12,7 @@ cd "$(dirname "$0")"
 CWD="$(pwd)"
 
 PRGNAM="exsecutor-potestas"
-VERSION="${VERSION:-0.0.0_517e1ab}"
+VERSION="${VERSION:-0.0.0_7971bd4}"
 BUILD="${BUILD:-1}"
 TAG="${TAG:-_monarchy}"
 PKGTYPE="${PKGTYPE:-txz}"

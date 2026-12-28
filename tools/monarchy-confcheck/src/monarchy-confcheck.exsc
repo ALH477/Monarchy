@@ -23,7 +23,7 @@
 // once; a later assignment to the same key is an error. The input is only
 // read, never executed.
 //
-// The program derives only `ambitus` (stdin/stdout) from `Mundus`, so the
+// The program derives only `ambitus` (stdin/stdout) from `Christus`, so the
 // freestanding fasmg build needs only read, write and exit_group.
 //
 // Storage: input 1 MiB; up to 1024 distinct keys of at most 64 bytes.
@@ -397,7 +397,7 @@ functio mc_validate(s: Scriptor, buf: acies<u8, 1048576>, len: mensura) -> mensu
     redde errors;
 }
 
-publica functio initium(m: Mundus) -> u8 {
+publica functio initium(m: Christus) -> u8 {
     firma a = m.ambitus();
     sub ambitus = a;
     firma l = Lector.ab_introitu(a);

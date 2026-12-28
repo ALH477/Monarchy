@@ -9,7 +9,7 @@ Each config family gets its own dedicated judge binary rather than one
 multi-mode `--kind` binary:
 
 1. **Zero `argv` attack surface:** Exsecutor's freestanding runtime
-   (`Mundus -> ambitus`) exposes only `stdin` and `stdout`. Separate
+   (`Christus -> ambitus`) exposes only `stdin` and `stdout`. Separate
    binaries require no flag parsing and make **only three syscalls**
    (`read`, `write`, `exit_group`) in their freestanding `fasmg` builds.
 2. **Auditability:** each judge is a small, self-contained `.exsc` file with

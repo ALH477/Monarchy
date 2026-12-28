@@ -52,11 +52,11 @@ keys and invalid port lists itself.
 
 ## Why Exsecutor
 
-The program derives only the standard streams (`ambitus`) from `Mundus`.
+The program derives only the standard streams (`ambitus`) from `Christus`.
 The freestanding fasmg build is a static ELF with no libc and no dynamic
 loader, and its only syscalls are `read`, `write` and `exit_group`
 (checked with exsecutor's `tools/syscall-audit.sh --potestates
-Mundus,ambitus`). The same source builds with the C11 backend.
+Christus,ambitus`). The same source builds with the C11 backend.
 
 ## Build
 

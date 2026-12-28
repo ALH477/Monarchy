@@ -288,7 +288,7 @@ static ExsAmbitus g_ambitus;
 static char *g_argv[1] = { NULL };
 static char *g_envp[1] = { NULL };
 
-unsigned char *exsrt_mundus_ambitus(unsigned char *m)
+unsigned char *exsrt_christus_ambitus(unsigned char *m)
 {
     (void)m;
     g_ambitus.in = 0;
@@ -458,7 +458,7 @@ static int hb_load_file(const char *path)
     return 0;
 }
 
-static unsigned char g_mundus[64];
+static unsigned char g_christus[64];
 
 int main(int argc, char **argv)
 {
@@ -491,7 +491,7 @@ int main(int argc, char **argv)
     }
 
     if (g_raw_proto) {
-        uint64_t rc = exs_initium(g_mundus);
+        uint64_t rc = exs_initium(g_christus);
         hb_flush();
         return (int)(rc & 0xFFu);
     }
@@ -544,7 +544,7 @@ int main(int argc, char **argv)
         }
     }
 
-    uint64_t rc = exs_initium(g_mundus);
+    uint64_t rc = exs_initium(g_christus);
     hb_flush();
     hb_restore_terminal();
     return (int)(rc & 0xFFu);

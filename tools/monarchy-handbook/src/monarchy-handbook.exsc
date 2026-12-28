@@ -2,7 +2,7 @@
 // monarchy-handbook -- pure-Exsecutor handbook reader core for MonarchyOS.
 // SPDX-License-Identifier: BSD-2-Clause
 //
-// Derives only `ambitus` (stdin/stdout) from `Mundus`, so the freestanding
+// Derives only `ambitus` (stdin/stdout) from `Christus`, so the freestanding
 // x86-64 fasmg build uses only read, write, and exit_group (zero libc).
 // The C11 backend output (`exsc --emitte c`) is portable across architectures
 // (x86-64, riscv64, mips64, etc.) and pairs with src/hospes_handbook.c.
@@ -1789,7 +1789,7 @@ functio hb_read_u32(l: Lector) -> mensura {
     redde (b0 sicut mensura) + (b1 sicut mensura) * 256 + (b2 sicut mensura) * 65536 + (b3 sicut mensura) * 16777216;
 }
 
-publica functio initium(m: Mundus) -> u8 {
+publica functio initium(m: Christus) -> u8 {
     firma a = m.ambitus();
     sub ambitus = a;
     firma l = Lector.ab_introitu(a);

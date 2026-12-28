@@ -19,7 +19,7 @@ engine in pure Exsecutor and pairs it with a tiny POSIX C11 host:
   emphasis, links shown as text, blockquotes, pipe tables), TOC extractor,
   UTF-8-aware word-wrapping layout engine, case-insensitive search, navigation
   state machine, and 24-bit ANSI / plain-text / TOC renderers. Derives only
-  `ambitus` (`Lector`/`Scriptor`) from `Mundus`.
+  `ambitus` (`Lector`/`Scriptor`) from `Christus`.
 - **`src/hospes_handbook.c`** — portable POSIX C11 host (zero external
   libraries) that parses CLI flags, loads the Markdown file, manages `termios`
   raw mode + alternate screen + `SIGWINCH` + guaranteed terminal restoration on

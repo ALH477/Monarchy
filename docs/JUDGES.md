@@ -1310,7 +1310,7 @@ AUDIO_DEVICE_MATCH="usbid 123:zzzz"
 
 Judge output (exit 1):
 ```text
-monarchy-audiocheck: line 1, column 21: AUDIO_DEVICE_MATCH must be empty, an ALSA card id, or \"usbid VID:PID\"
+monarchy-audiocheck: line 1, column 21: AUDIO_DEVICE_MATCH must be empty, an ALSA card id, or "usbid VID:PID"
 monarchy-audiocheck: 1 error
 ```
 

@@ -17,7 +17,7 @@
 //   - Strict space-separated ports (1..65535, no leading zeros) and ranges
 //     START-END (1 <= START <= END <= 65535) on port-list keys.
 //
-// Derives only `ambitus` (stdin/stdout) from `Mundus`, so the freestanding
+// Derives only `ambitus` (stdin/stdout) from `Christus`, so the freestanding
 // fasmg build uses only read, write and exit_group.
 
 structura FwSeen {
@@ -591,7 +591,7 @@ functio fw_validate(s: Scriptor, buf: acies<u8, 65536>, len: mensura) -> mensura
     redde errors;
 }
 
-publica functio initium(m: Mundus) -> u8 {
+publica functio initium(m: Christus) -> u8 {
     firma a = m.ambitus();
     sub ambitus = a;
     firma l = Lector.ab_introitu(a);

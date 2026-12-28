@@ -437,9 +437,9 @@ _Alignas(1) static const unsigned char exsi_g4[26] = {
 0x74,0x65,0x20,0x6E,0x6F,0x74,0x20,0x61,0x6C,0x6C,0x6F,0x77,
 0x65,0x64
 };
-_Alignas(1) static const unsigned char exsi_g5[22] = {
+_Alignas(1) static const unsigned char exsi_g5[20] = {
 0x65,0x78,0x70,0x65,0x63,0x74,0x65,0x64,0x20,0x4B,0x45,0x59,
-0x3D,0x5C,0x22,0x76,0x61,0x6C,0x75,0x65,0x5C,0x22
+0x3D,0x22,0x76,0x61,0x6C,0x75,0x65,0x22
 };
 _Alignas(1) static const unsigned char exsi_g6[22] = {
 0x65,0x78,0x70,0x65,0x63,0x74,0x65,0x64,0x20,0x27,0x3D,0x27,
@@ -564,7 +564,7 @@ _Alignas(1) static const unsigned char exsi_g31[65] = {
 0x64,0x61,0x74,0x65,0x64
 };
 
-unsigned char *exsrt_mundus_ambitus(unsigned char *p0);
+unsigned char *exsrt_christus_ambitus(unsigned char *p0);
 void exsrt_scriptor_ad_exitum(unsigned char *p0, unsigned char *p1);
 uint64_t exsrt_scriptor_scribe(unsigned char *p0, unsigned char *p1);
 uint64_t exsrt_scriptor_scribe_octeto(unsigned char *p0, uint64_t p1);
@@ -6503,7 +6503,7 @@ b23:
     v120 = s120;
     v121 = (unsigned char *)(uintptr_t)exsi_g5;
     exsi_st_n(v120 + 0, sizeof(void *), (uint64_t)(uintptr_t)v121);
-    v123 = UINT64_C(22);
+    v123 = UINT64_C(20);
     exsi_st_n(v120 + 8, 8, v123);
     v125 = exs_bd_error(v1, v24, v119, v120);
     (void)v125;
@@ -7972,7 +7972,7 @@ uint64_t exs_initium(unsigned char *p0)
     _Alignas(1) unsigned char s7[65536];
     _Alignas(8) unsigned char s39[16];
     v1 = p0;
-    v2 = exsrt_mundus_ambitus(v1);
+    v2 = exsrt_christus_ambitus(v1);
     v3 = s3;
     exsrt_lector_ab_introitu(v3, v2);
     v5 = s5;
