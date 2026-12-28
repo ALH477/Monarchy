@@ -1747,7 +1747,9 @@ cmd_motto() {
         else
           feast="$(feast_greeting)"
         fi
-        [[ -n "$feast" ]] && printf '%s\n' "$feast"
+        if [[ -n "$feast" ]]; then
+          printf '%s\n' "$feast"
+        fi
       fi
       ;;
     list)

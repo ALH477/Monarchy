@@ -85,6 +85,8 @@ check "branding.conf has no off switch" test "$(grep -c '^BRANDING_MOTTO=' "$REP
 check "canonical cornerstone file is Ave Christus Rex" grep -qx 'Ave Christus Rex' "$REPO_ROOT/share/monarchy/cornerstone"
 check "motto ledger has Ave Christus Rex" grep -qx 'Ave Christus Rex' "$REPO_ROOT/share/monarchy/mottoes.txt"
 check "monarchy motto prints Ave Christus Rex" sh -c "'$M' motto | grep -qx 'Ave Christus Rex'"
+check "monarchy motto exits 0 on ordinary day" sh -c "out=\$('$M' motto show --date 2026-06-15) && printf '%s\n' \"\$out\" | grep -qx 'Ave Christus Rex'"
+check "monarchy motto exits 0 on feast day" sh -c "out=\$('$M' motto show --date 2026-04-05) && printf '%s\n' \"\$out\" | grep -qx 'Ave Christus Rex' && printf '%s\n' \"\$out\" | grep -q 'Christus resurrexit'"
 check "monarchy motto feast --date Easter" sh -c "'$M' motto feast --date 2026-04-05 | grep -q 'Christus resurrexit'"
 check "monarchy motto list has 8 mottoes" test "$("$M" motto list | wc -l)" -eq 8
 "$M" motto list > "$WORK/mottoes.list"
