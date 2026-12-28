@@ -24,7 +24,7 @@ primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
 
 ## Get Monarchy
 
-The current release is **[`v0.1.0-rc4`](https://github.com/ALH477/Monarchy/releases/tag/v0.1.0-rc4)**
+The current release is **[`v0.1.0-rc5`](https://github.com/ALH477/Monarchy/releases/tag/v0.1.0-rc5)**
 (pre-release, signed), an SD-card image for the **Framework Laptop 13 DC-ROMA
 RISC-V Mainboard (FML13V01, StarFive JH7110)**:
 
@@ -44,11 +44,11 @@ signed. **It has not yet run on physical FML13V01 hardware**; the
 walks through the first board run. Flash and verify:
 
 ```sh
-gh release download v0.1.0-rc4 -R ALH477/Monarchy \
-  -p 'monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+gh release download v0.1.0-rc5 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc5-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
 gpg --import GPG-KEY && gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-xz -dc monarchy-v0.1.0-rc4-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync   # check sdX first!
+xz -dc monarchy-v0.1.0-rc5-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync   # check sdX first!
 ```
 
 On x86-64, use the official Slackware64 15.0 DVD with the release's tagfiles
@@ -211,7 +211,7 @@ scripts/monarchy-sb-verify.sh /usr/sbo/repo/system/foo
 
 ## Status
 
-Pre-release (`v0.1.0-rc4`). Proven in emulation: the RISC-V image boots the
+Pre-release (`v0.1.0-rc5`). Proven in emulation: the RISC-V image boots the
 6.18 `PREEMPT_RT` kernel, enforces all 12 judges fail-closed, routes USB audio
 and runs the full DeMoD stack; Monarchy applied to real Slackware64 15.0
 packages passes the same claim. **Next gate: the first physical FML13V01 run**
