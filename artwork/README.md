@@ -86,3 +86,14 @@ hand-traced figures. Sources, seeds and the maths behind each piece are in
 | `andamento` | Byzantine gold mosaic: tesserae laid along distance-field streamlines around a Greek cross pattée. |
 | `dome-and-arch` | Gold line geometry: nested equilateral Gothic arches and a tracery lancet beside a 3D perspective dome on spherical pendentives. |
 | `sinai-voronoi` | Weighted Lloyd-relaxed Voronoi mosaic (about 11,500 cells) computed from a public-domain scan of the 6th-century Sinai *Christ Pantocrator* ([source](generators/christendom-math/SOURCES.md)). |
+
+## Boot splash partner mark and official URL
+
+The boot splash also carries the DeMoD partner mark
+(`partners/DeMoD-Japan.png`, DeMoD LLC) recolored with a gamma-lift into the
+palette's vellum (`#F7F2E7`) so its dark strokes read on the `#121110` field,
+and the official website URL `RegnumOS.com` under the "MonarchyOS" wordmark.
+Both are laid out by `scripts/monarchy-gen-splash.sh --partner ... --url ...`
+with `--placement below` (the partner row sits clear of the fbsplash progress
+bar at ~79% height). The three generated `splash/monarchyos-splash*.ppm.gz`
+files are reproducible from the script and the source PNG.
