@@ -631,6 +631,12 @@ start_audio_unlocked() {
       else
         log "demod-user-start failed (check demod.conf and orchestrator.log)"
       fi
+      # dsp-ctl hardcodes /run/demod/control.sock; expose the per-user socket there.
+      _auid2="$(id -u "$_auser" 2>/dev/null || true)"
+      if [ -n "$_auid2" ]; then
+        mkdir -p /run/demod 2>/dev/null || true
+        ln -sf "/run/user/${_auid2}/demod/control.sock" /run/demod/control.sock 2>/dev/null || true
+      fi
       _pw=0
       while [ "$_pw" -lt 8 ]; do
         if run_as_audio_user "$_auser" "jack_lsp" 2>/dev/null | grep -qx 'demod-rt:out_L'; then

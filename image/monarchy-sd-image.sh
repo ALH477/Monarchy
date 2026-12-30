@@ -32,8 +32,10 @@ DISPLAY_KERNEL=""
 DISPLAY_DTB=""
 DISPLAY_MODULES_DIR=""
 EXTLINUX="${REPO_ROOT}/boards/framework13-riscv/extlinux.conf"
+ROOT_PARTUUID="6d696e69-7374-7261-6379-4f53726f6f74"
 SPL=""
 UBOOT_ITB=""
+SPL_LAYOUT="sdk"
 BOOT_MB=""
 ROOT_MB=64
 SSH_ENABLE="yes"
@@ -71,6 +73,11 @@ Options:
   --root-mb <N>               ext4 root partition size in MiB (default: 64)
   --spl <file>                Optional U-Boot SPL (u-boot-spl.bin.normal.out)
   --uboot-itb <file>          Optional U-Boot FIT image (u-boot.itb)
+  --layout <sdk|ubuntu>       SPL/U-Boot partition geometry (default: sdk).
+                              ubuntu matches the DeepComputing Debian layout
+                              (SPL @1MiB, FIT @2MiB 16MiB, no LBA-0 header).
+                              sdk matches the vendor SDK (SPL @2MiB, FIT @4MiB
+                              + LBA-0 boot-ROM header for sd/emmc boot).
   -h, --help                  Show this help
 EOF
 }
@@ -97,6 +104,7 @@ while [ $# -gt 0 ]; do
     --root-mb)         ROOT_MB="${2:?--root-mb requires an integer}"; shift 2 ;;
     --spl)             SPL="${2:?--spl requires a file}"; shift 2 ;;
     --uboot-itb)       UBOOT_ITB="${2:?--uboot-itb requires a file}"; shift 2 ;;
+    --layout)          SPL_LAYOUT="${2:?--layout requires sdk or ubuntu}"; shift 2 ;;
     -h|--help)         usage; exit 0 ;;
     *)                 echo "monarchy-sd-image.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -114,6 +122,7 @@ if [ -n "$MODULES_DIR" ] && [ ! -d "$MODULES_DIR" ]; then echo "monarchy-sd-imag
 if [ -n "$DISPLAY_MODULES_DIR" ] && [ ! -d "$DISPLAY_MODULES_DIR" ]; then echo "monarchy-sd-image.sh: display modules dir not found: $DISPLAY_MODULES_DIR" >&2; exit 1; fi
 if [ ! -f "$EXTLINUX" ]; then echo "monarchy-sd-image.sh: extlinux.conf not found: $EXTLINUX" >&2; exit 1; fi
 if { [ -n "$SPL" ] && [ -z "$UBOOT_ITB" ]; } || { [ -z "$SPL" ] && [ -n "$UBOOT_ITB" ]; }; then echo "monarchy-sd-image.sh: --spl and --uboot-itb must be passed together" >&2; exit 2; fi
+if [ "$SPL_LAYOUT" != "sdk" ] && [ "$SPL_LAYOUT" != "ubuntu" ]; then echo "monarchy-sd-image.sh: --layout must be sdk or ubuntu (got: $SPL_LAYOUT)" >&2; exit 2; fi
 if ! [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then echo "monarchy-sd-image.sh: invalid --ssh-user: $SSH_USER" >&2; exit 2; fi
 if [ "$SSH_USER" = "root" ]; then echo "monarchy-sd-image.sh: --ssh-user must be a non-root user (root SSH login stays disabled)" >&2; exit 2; fi
 if [ "$X11_SESSION" != "openbox" ] && [ "$X11_SESSION" != "dwm" ]; then echo "monarchy-sd-image.sh: --session must be openbox or dwm (got: $X11_SESSION)" >&2; exit 2; fi
@@ -253,9 +262,13 @@ mount -t tmpfs -o mode=0755 tmpfs /run 2>/dev/null || true
 mount -t tmpfs -o mode=1777 tmpfs /dev/shm 2>/dev/null || chmod 1777 /dev/shm 2>/dev/null || true
 chmod 1777 /tmp 2>/dev/null || true
 if [ -x /sbin/mdev ]; then
-  if [ -w /proc/sys/kernel/hotplug ]; then echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true; fi
   /sbin/mdev -s 2>/dev/null || true
+  # 6.18 has no CONFIG_UEVENT_HELPER (/proc/sys/kernel/hotplug absent), so use
+  # mdev's netlink daemon for hotplug events (USB audio add/remove -> rc.audio).
+  /sbin/mdev -d 2>/dev/null || true
 fi
+chmod 0666 /dev/null 2>/dev/null || true
+if [ -x /etc/rc.d/rc.modules ]; then /etc/rc.d/rc.modules || true; fi
 # Boot splash (shield on /dev/fb0); skips silently without a framebuffer.
 if [ -x /etc/rc.d/rc.splash ]; then /etc/rc.d/rc.splash start || true; fi
 mkdir -p /run/wrappers/bin
@@ -266,13 +279,23 @@ if [ -x /opt/monarchy/openssh/bin/unix_chkpwd ]; then
   ln -sf /opt/monarchy/openssh/bin/unix_chkpwd /run/wrappers/bin/unix_chkpwd
   ln -sf /opt/monarchy/openssh/bin/unix_chkpwd /usr/bin/unix_chkpwd
 fi
+if [ -x /opt/monarchy/shadow/bin/passwd ]; then
+  chown 0:0 /opt/monarchy/shadow/bin/passwd 2>/dev/null || true
+  chmod 4755 /opt/monarchy/shadow/bin/passwd 2>/dev/null || true
+fi
 # Normalize root ownership for files staged rootlessly via mkfs.ext4 -d
-chown -R 0:0 /etc/ssh /var/empty /etc/passwd /etc/group /etc/shadow 2>/dev/null || true
+chown -R 0:0 /etc/ssh /etc/pam.d /etc/security /var/empty /etc/passwd /etc/group /etc/shadow 2>/dev/null || true
+chown 0:0 /etc/doas.conf 2>/dev/null || true
+chmod 0600 /etc/doas.conf 2>/dev/null || true
 chmod 0640 /etc/shadow 2>/dev/null || true
 chmod 0755 /var/empty /etc/ssh /etc/ssh/sshd_config.d 2>/dev/null || true
 if [ -x /opt/monarchy/busybox/bin/busybox ]; then
   chown 0:0 /opt/monarchy/busybox/bin/busybox 2>/dev/null || true
   chmod 4755 /opt/monarchy/busybox/bin/busybox 2>/dev/null || true
+fi
+if [ -x /opt/monarchy/doas/bin/doas ]; then
+  chown 0:0 /opt/monarchy/doas/bin/doas 2>/dev/null || true
+  chmod 4755 /opt/monarchy/doas/bin/doas 2>/dev/null || true
 fi
 if [ -r /etc/monarchy/ssh-firstboot-user ]; then
   u="$(cat /etc/monarchy/ssh-firstboot-user)"
@@ -435,6 +458,12 @@ account    required   /opt/monarchy/openssh/lib/security/pam_unix.so
 password   required   /opt/monarchy/openssh/lib/security/pam_unix.so sha512
 session    required   /opt/monarchy/openssh/lib/security/pam_unix.so
 EOF
+    cat > "$r/etc/pam.d/doas" <<EOF
+auth       required   /opt/monarchy/openssh/lib/security/pam_unix.so
+account    required   /opt/monarchy/openssh/lib/security/pam_unix.so
+password   required   /opt/monarchy/openssh/lib/security/pam_unix.so sha512
+session    required   /opt/monarchy/openssh/lib/security/pam_unix.so
+EOF
 
     # Allow TCP 22 in Monarchy nftables firewall for the first-boot SSH profile
     if [ -f "$r/etc/monarchy/firewall.conf" ]; then
@@ -542,12 +571,102 @@ if [ "${#PACKAGE_DIRS[@]}" -gt 0 ]; then
   install_txz_packages "$ROOTFS"
 fi
 
+# Package payloads may carry /etc/inittab; the image builder owns the final
+# boot table so a package cannot silently replace getty/login with a root shell.
+if [ -d "${ROOTFS}/etc" ]; then
+  cat > "${ROOTFS}/etc/inittab" <<'EOF'
+::sysinit:/etc/rc.d/rc.S
+::wait:/etc/rc.d/rc.M
+ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100
+tty1::respawn:/sbin/getty 38400 tty1
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/umount -a -r
+EOF
+fi
+
+# Normalize modes for auth/config files staged rootlessly. Ownership is
+# finalized at boot by rc.S because mkfs.ext4 -d runs unprivileged here.
+chmod 0640 "${ROOTFS}/etc/shadow" 2>/dev/null || true
+chmod 0755 "${ROOTFS}/var/empty" "${ROOTFS}/etc/ssh" "${ROOTFS}/etc/ssh/sshd_config.d" 2>/dev/null || true
+if [ -f "${ROOTFS}/usr/share/monarchy/defaults/doas.conf" ]; then
+  cp "${ROOTFS}/usr/share/monarchy/defaults/doas.conf" "${ROOTFS}/etc/doas.conf"
+  chmod 0600 "${ROOTFS}/etc/doas.conf"
+fi
+if [ -f "${ROOTFS}/etc/doas.conf.example" ]; then
+  chmod 0600 "${ROOTFS}/etc/doas.conf.example" 2>/dev/null || true
+fi
+if [ -f "${ROOTFS}/etc/pam.d/sshd" ] && [ ! -f "${ROOTFS}/etc/pam.d/doas" ]; then
+  cp "${ROOTFS}/etc/pam.d/sshd" "${ROOTFS}/etc/pam.d/doas"
+  chmod 0644 "${ROOTFS}/etc/pam.d/doas"
+fi
+# shadow's passwd uses the "passwd" PAM service; keep it aligned with sshd's
+# pam_unix stack so first-login password changes produce SHA-512 hashes.
+if [ -f "${ROOTFS}/etc/pam.d/sshd" ]; then
+  cp "${ROOTFS}/etc/pam.d/sshd" "${ROOTFS}/etc/pam.d/passwd"
+  chmod 0644 "${ROOTFS}/etc/pam.d/passwd"
+fi
+# Setuid shadow binaries ignore RUNPATH and search the loader's built-in
+# trusted prefix (/opt/monarchy/openssh/lib), so expose shadow's private
+# shared libraries there too.
+if [ -d "${ROOTFS}/opt/monarchy/shadow/lib" ] && [ -d "${ROOTFS}/opt/monarchy/openssh/lib" ]; then
+  for _f in "${ROOTFS}/opt/monarchy/shadow/lib"/*; do
+    [ -e "$_f" ] || continue
+    [ -d "$_f" ] && continue
+    _bn="$(basename "$_f")"
+    case "$_bn" in *.so|*.so.*) ;; *) continue ;; esac
+    if [ ! -e "${ROOTFS}/opt/monarchy/openssh/lib/${_bn}" ] && [ ! -L "${ROOTFS}/opt/monarchy/openssh/lib/${_bn}" ]; then
+      cp -a "$_f" "${ROOTFS}/opt/monarchy/openssh/lib/${_bn}"
+    fi
+  done
+fi
+# shadow ships login.defs under its prefix; install it at /etc.
+if [ -f "${ROOTFS}/opt/monarchy/shadow/etc/login.defs" ]; then
+  cp "${ROOTFS}/opt/monarchy/shadow/etc/login.defs" "${ROOTFS}/etc/login.defs"
+  chmod 0644 "${ROOTFS}/etc/login.defs"
+fi
+# Password changes must use SHA-512 (libxcrypt/pam_unix cannot verify DES hashes).
+if [ -f "${ROOTFS}/etc/login.defs" ]; then
+  if grep -qE '^ENCRYPT_METHOD' "${ROOTFS}/etc/login.defs"; then
+    sed -i 's/^ENCRYPT_METHOD.*/ENCRYPT_METHOD SHA512/' "${ROOTFS}/etc/login.defs"
+  else
+    printf '\nENCRYPT_METHOD SHA512\n' >> "${ROOTFS}/etc/login.defs"
+  fi
+fi
+# Assert the shipped monarch password is SHA-512 so PAM can always verify it.
+if [ -r "${ROOTFS}/etc/shadow" ]; then
+  _mh="$(awk -F: '$1=="monarch"{print $2; exit}' "${ROOTFS}/etc/shadow")"
+  # shellcheck disable=SC2016 # literal case glob, not expansion
+  case "$_mh" in
+    '$6$'*) ;;
+    *) echo "monarchy-sd-image.sh: ERROR: monarch shadow hash is not SHA-512 (ENCRYPT_METHOD/passwd fix required)" >&2; exit 1 ;;
+  esac
+fi
+
+# Mark PAM/doas/shadow helpers executable; rc.S applies root ownership/setuid at boot.
+for _p in "${ROOTFS}/opt/monarchy/openssh/bin/unix_chkpwd" "${ROOTFS}/opt/monarchy/openssh/bin/pam_timestamp_check" "${ROOTFS}/opt/monarchy/doas/bin/doas" "${ROOTFS}/opt/monarchy/shadow/bin/passwd" "${ROOTFS}/opt/monarchy/shadow/bin/chpasswd"; do
+  if [ -f "$_p" ]; then
+    chmod 0755 "$_p" 2>/dev/null || true
+  fi
+done
+# Route passwd/chpasswd to shadow so first-login password changes honor PAM/SHA-512
+# instead of BusyBox passwd's DES crypt default.
+if [ -x "${ROOTFS}/opt/monarchy/shadow/bin/passwd" ]; then
+  mkdir -p "${ROOTFS}/usr/bin" "${ROOTFS}/bin"
+  ln -sf ../../opt/monarchy/shadow/bin/passwd "${ROOTFS}/usr/bin/passwd"
+  ln -sf ../opt/monarchy/shadow/bin/passwd "${ROOTFS}/bin/passwd"
+fi
+if [ -x "${ROOTFS}/opt/monarchy/shadow/bin/chpasswd" ]; then
+  mkdir -p "${ROOTFS}/usr/bin" "${ROOTFS}/bin"
+  ln -sf ../../opt/monarchy/shadow/bin/chpasswd "${ROOTFS}/usr/bin/chpasswd"
+  ln -sf ../opt/monarchy/shadow/bin/chpasswd "${ROOTFS}/bin/chpasswd"
+fi
+
 # Ensure standard BusyBox init/sh/getty/passwd paths when BusyBox .txz is installed
 if [ -x "${ROOTFS}/opt/monarchy/busybox/bin/busybox" ]; then
   for applet in sh ash; do
     [ -e "${ROOTFS}/bin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/${applet}"
   done
-  for applet in init getty reboot poweroff halt umount mount udhcpc udhcpd ip ifconfig route; do
+  for applet in init getty reboot poweroff halt umount mount udhcpc udhcpd ip ifconfig route mdev modprobe insmod rmmod lsmod depmod; do
     [ -e "${ROOTFS}/sbin/${applet}" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/sbin/${applet}"
   done
   for applet in passwd chpasswd id env awk sed grep cat ls uname hostname chmod chown mkdir rm cp mv tar ps kill killall sleep tr cut head tail find; do
@@ -560,6 +679,70 @@ if [ -x "${ROOTFS}/opt/monarchy/busybox/bin/busybox" ]; then
   done
   [ -e "${ROOTFS}/sbin/nologin" ] || ln -sf /bin/false "${ROOTFS}/sbin/nologin"
   [ -e "${ROOTFS}/bin/false" ] || ln -sf /opt/monarchy/busybox/bin/busybox "${ROOTFS}/bin/false"
+fi
+
+# Optionally load peripheral modules that are modules in the RT kernel
+# (USB-Ethernet, USB audio, UDL). Fail-open so a missing module never blocks
+# boot-to-SSH.
+if [ -d "${ROOTFS}/etc/rc.d" ]; then
+  if [ ! -f "${ROOTFS}/etc/rc.d/rc.modules" ]; then
+    {
+      echo '#!/bin/sh'
+      echo '# /etc/rc.d/rc.modules -- load optional peripheral modules (fail-open)'
+      echo 'for mod in r8152 ax88179_178a cdc_ether cdc_ncm cdc_subset usbnet snd-usb-audio udl libcomposite; do'
+      echo '  [ -x /sbin/modprobe ] || break'
+      # shellcheck disable=SC2016 # literal text written into rc.modules
+      echo '  /sbin/modprobe "$mod" 2>/dev/null || true'
+      echo 'done'
+      echo 'exit 0'
+    } > "${ROOTFS}/etc/rc.d/rc.modules"
+  fi
+  chmod 0755 "${ROOTFS}/etc/rc.d/rc.modules"
+fi
+if [ -f "${ROOTFS}/etc/rc.d/rc.S" ]; then
+  python3 - "${ROOTFS}/etc/rc.d/rc.S" <<'PYDEVNULL'
+import re, sys
+p=sys.argv[1]
+s=open(p).read()
+# Move the /dev/null chmod after mdev (mdev -s resets the devtmpfs node mode)
+# and use mdev's netlink daemon for hotplug (6.18 has no UEVENT_HELPER).
+lines=s.splitlines(True)
+lines=[l for l in lines if 'chmod 0666 /dev/null' not in l]
+out=[]
+done=False
+for l in lines:
+    out.append(l)
+    if not done and '/sbin/mdev -s' in l:
+        out.append('chmod 0666 /dev/null 2>/dev/null || true\n')
+        done=True
+if not done:
+    out.insert(1 if out and out[0].startswith('#!') else 0,
+               'chmod 0666 /dev/null 2>/dev/null || true\n')
+if 'mdev -d' not in ''.join(out):
+    for i,l in enumerate(out):
+        if '/sbin/mdev -s' in l:
+            indent=l[:len(l)-len(l.lstrip())]
+            out.insert(i+1, indent+'/sbin/mdev -d 2>/dev/null || true\n')
+            break
+open(p,'w').write(''.join(out))
+PYDEVNULL
+fi
+if [ -f "${ROOTFS}/etc/rc.d/rc.S" ] && ! grep -q 'rc[.]modules' "${ROOTFS}/etc/rc.d/rc.S"; then
+  python3 - "${ROOTFS}/etc/rc.d/rc.S" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+line = 'if [ -x /etc/rc.d/rc.modules ]; then /etc/rc.d/rc.modules || true; fi\n'
+needle = 'if [ -x /sbin/mdev ]; then'
+i = s.find(needle)
+if i >= 0:
+    s = s[:i] + line + s[i:]
+else:
+    lines = s.splitlines(True)
+    lines.insert(1 if lines and lines[0].startswith('#!') else 0, line)
+    s = ''.join(lines)
+open(p, 'w').write(s)
+PYEOF
 fi
 
 # Boot splash image and fbsplash layout (shield logo on a dark field).
@@ -672,6 +855,10 @@ if [ -n "$DISPLAY_MODULES_DIR" ]; then install_modules_tree "$ROOTFS" "$DISPLAY_
 # --- Build FAT32 boot partition image (rootless via mkfs.vfat + mtools) ---
 EXTLINUX_STAGED="${WORK}/extlinux.conf"
 cp "$EXTLINUX" "$EXTLINUX_STAGED"
+# A bare kernel (booti, no initramfs) cannot resolve root=LABEL=; stamp the
+# deterministic GPT root PARTUUID instead so early root mounting works.
+sed -i -e "s|root=LABEL=MONARCHY_ROOT|root=PARTUUID=${ROOT_PARTUUID}|g" \
+       -e "s|root=PARTUUID=[0-9A-Fa-f-]*|root=PARTUUID=${ROOT_PARTUUID}|g" "$EXTLINUX_STAGED"
 
 # Judge extlinux.conf kernel command lines before writing boot partition (fail closed)
 CMDLINE_JUDGE="${MONARCHY_CMDLINE_JUDGE:-}"
@@ -712,13 +899,24 @@ BOOT_SECTORS=$((BOOT_MB * SECTOR_PER_MB))
 ROOT_SECTORS=$((ROOT_MB * SECTOR_PER_MB))
 
 if [ -n "$SPL" ]; then
-  SPL_START=$((2 * SECTOR_PER_MB))
-  SPL_SECTORS=$((2 * SECTOR_PER_MB))
-  ITB_START=$((4 * SECTOR_PER_MB))
-  ITB_SECTORS=$((4 * SECTOR_PER_MB))
-  BOOT_START=$((8 * SECTOR_PER_MB))
+  if [ "$SPL_LAYOUT" = "ubuntu" ]; then
+    # DeepComputing Debian/Ubuntu SD layout proven to boot on FML13V01:
+    # loader1 (SPL) @1MiB, loader2 (U-Boot FIT) @2MiB/16MiB, boot FAT @18MiB.
+    SPL_START=$((1 * SECTOR_PER_MB))
+    SPL_SECTORS=$((1 * SECTOR_PER_MB))
+    ITB_START=$((2 * SECTOR_PER_MB))
+    ITB_SECTORS=$((16 * SECTOR_PER_MB))
+    BOOT_START=$((ITB_START + ITB_SECTORS))
+  else
+    # Vendor fml13v01 SDK layout: SPL @2MiB, U-Boot FIT @4MiB/4MiB, boot @8MiB.
+    SPL_START=$((2 * SECTOR_PER_MB))
+    SPL_SECTORS=$((2 * SECTOR_PER_MB))
+    ITB_START=$((4 * SECTOR_PER_MB))
+    ITB_SECTORS=$((4 * SECTOR_PER_MB))
+    BOOT_START=$((8 * SECTOR_PER_MB))
+  fi
   ROOT_START=$((BOOT_START + BOOT_SECTORS))
-  TOTAL_MB=$((8 + BOOT_MB + ROOT_MB + 2))
+  TOTAL_MB=$((BOOT_START / SECTOR_PER_MB + BOOT_MB + ROOT_MB + 2))
 else
   BOOT_START=$((2 * SECTOR_PER_MB))
   ROOT_START=$((BOOT_START + BOOT_SECTORS))
@@ -734,9 +932,9 @@ if [ -n "$SPL" ]; then
 label: gpt
 unit: sectors
 start=${SPL_START}, size=${SPL_SECTORS}, type=2E54B353-1271-4842-806F-E436D6AF6985, name="spl"
-start=${ITB_START}, size=${ITB_SECTORS}, type=BC13C2FF-59E6-4262-A352-B275FD6F7172, name="uboot"
+start=${ITB_START}, size=${ITB_SECTORS}, type=5B193300-FC78-40CD-8002-E86C45580B47, name="uboot"
 start=${BOOT_START}, size=${BOOT_SECTORS}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="boot", attrs=LegacyBIOSBootable
-start=${ROOT_START}, size=${ROOT_SECTORS}, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="root"
+start=${ROOT_START}, size=${ROOT_SECTORS}, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="root", uuid=${ROOT_PARTUUID}
 EOF
   dd if="$SPL"       of="$OUTPUT" bs=512 seek="$SPL_START"  conv=notrunc status=none
   dd if="$UBOOT_ITB" of="$OUTPUT" bs=512 seek="$ITB_START"  conv=notrunc status=none
@@ -745,12 +943,20 @@ else
 label: gpt
 unit: sectors
 start=${BOOT_START}, size=${BOOT_SECTORS}, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="boot", attrs=LegacyBIOSBootable
-start=${ROOT_START}, size=${ROOT_SECTORS}, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="root"
+start=${ROOT_START}, size=${ROOT_SECTORS}, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="root", uuid=${ROOT_PARTUUID}
 EOF
 fi
 
 dd if="$BOOT_IMG" of="$OUTPUT" bs=512 seek="$BOOT_START" conv=notrunc status=none
 dd if="$ROOT_IMG" of="$OUTPUT" bs=512 seek="$ROOT_START" conv=notrunc status=none
+
+if [ -n "$SPL" ] && [ "$SPL_LAYOUT" = "sdk" ]; then
+  # StarFive spl_tool -i equivalent: backup-SPL offset 0x200000 at byte 0x04
+  # and deliberate bad-CRC marker 0x5A5A5A5A at byte 0x290, so the boot ROM
+  # retries the backup SPL path when booting from SD/eMMC.
+  printf '\000\000\040\000' | dd of="$OUTPUT" bs=1 seek=4 conv=notrunc status=none
+  printf '\132\132\132\132' | dd of="$OUTPUT" bs=1 seek=656 conv=notrunc status=none
+fi
 
 T1="$(date +%s)"
 ELAPSED=$((T1 - T0))
