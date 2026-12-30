@@ -66,7 +66,7 @@ Five DeMoD components (`demod-rt`, `dsp-ctl`, `demod-quanta`, `demod-ui`, `demod
 
 - `demod-rt`, `dsp-ctl`, and `quanta-analyzer` executed inside the booted RT VM under `taskset -c 2-3 chrt -f 80` with `/sys/devices/system/cpu/isolated` = `2-3` and `nohz_full` = `2-3`.
 - `demod-orchestrator` (Haskell) was skipped on the build box because `riscv64` GHC 9.10.3 is not cached in `cache.nixos.org`; convert a prebuilt closure from your NixOS laptop with `scripts/monarchy-nix2txz.sh`.
-- Real audio I/O (JACK/PipeWire) and physical FML13V01 hardware remain untested until booted on the actual board.
+- Real JACK audio I/O and physical FML13V01 hardware are verified in v0.1.0-rc7 (Komplete Audio 2, 48 kHz/64x2, 0 xruns, 7.33 ms loopback, hotplug).
 
 ## Real-time kernel tuning & `demod-rt` core pinning
 

@@ -102,7 +102,7 @@ image/monarchy-sd-image.sh \
   --kernel /path/to/riscv64/Image \
   --dtb /path/to/jh7110-deepcomputing-fml13v01.dtb \
   --boot-mb 64 \
-  --root-mb 512 \
+  --root-mb 640 \
   --output monarchy-fml13v01-demod.img
 ```
 

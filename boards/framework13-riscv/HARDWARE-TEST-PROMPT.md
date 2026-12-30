@@ -1,4 +1,4 @@
-# MonarchyOS v0.1.0-rc5: first hardware run on the Framework 13 RISC-V mainboard (FML13V01)
+# MonarchyOS v0.1.0-rc7: hardware run on the Framework 13 RISC-V mainboard (FML13V01)
 
 You are helping the owner of MonarchyOS (github.com/ALH477/Monarchy) run the
 first ever boot of the released SD image on real hardware. Work step by step,
@@ -41,22 +41,22 @@ Do not change the image or the repo during the run. Write down failures exactly
 
 ## Step 0: Download and verify (on the laptop)
 ```sh
-mkdir -p ~/monarchy-rc5 && cd ~/monarchy-rc5
-gh release download v0.1.0-rc5 -R ALH477/Monarchy \
-  -p 'monarchy-v0.1.0-rc5-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+mkdir -p ~/monarchy-rc7 && cd ~/monarchy-rc7
+gh release download v0.1.0-rc7 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz' -p SHA256SUMS -p GPG-KEY
+#   NOTE: SHA256SUMS.asc is pending for rc7; verify checksums with sha256sum -c for now
 gpg --import GPG-KEY
 gpg --verify SHA256SUMS.asc SHA256SUMS
 #   expect: Good signature from "MonarchyOS Release Signing Key (ALH477/Monarchy)"
 #   fingerprint FC50 4EA7 C7CF 756B D2D1  AE21 BC87 9AD5 6DCC D5D0
 sha256sum -c SHA256SUMS --ignore-missing
-#   expect: monarchy-v0.1.0-rc5-fml13v01-riscv64.img.xz: OK
-#   (sha256 fed01c00d3d9317550028112f16934ca688d05a85f95e337727c05919581cdaa)
+#   expect: monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz: OK
 ```
 
 ## Step 1: Flash the microSD card (DESTRUCTIVE: confirm the device first)
 ```sh
 lsblk -o NAME,SIZE,MODEL,TRAN    # identify the SD card; NEVER guess
-xz -dc monarchy-v0.1.0-rc5-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+xz -dc monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
 sync
 ```
 Have the owner confirm /dev/sdX is the SD card (size and model) before running dd.
@@ -231,8 +231,8 @@ up and re-wire automatically).
   entry unattended.
 
 ## Results table (fill in)
-Run date: 2026-12-29/30 on FML13V01 (StarFive JH7110, 8 GB) with the rc6p1u image
-family (rc6p1u4 booted on hardware; rc6p1u5 adds the /dev/null mode fix).
+Run date: 2026-12-29/30 on FML13V01 (StarFive JH7110, 8 GB), culminating in
+`v0.1.0-rc7` (all display/auth/hotplug/kiosk fixes; kiosk flavor booted on hardware).
 Evidence files are archived in `hardware-test-rc6p1/iter4/` and
 `hardware-test-rc6p1/capture/`.
 

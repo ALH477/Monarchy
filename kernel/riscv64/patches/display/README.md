@@ -45,8 +45,8 @@ and forward-ports cleanly to 6.18.71 with minimal DRM/platform API updates.
 - **Verified:** Applies cleanly to Linux 6.18.71; builds full riscv64 `Image`
   (29 MiB), `jh7110-deepcomputing-fml13v01.dtb` (35 KiB), and modules; passes
   `rt-audit.sh` 127/127 (`CONFIG_PREEMPT_RT=y`) and peripherals audit 43/43.
-- **Unverified (needs real FML13V01 hardware):** QEMU `virt` does not emulate
-  the JH7110 DC8200 or Innosilicon HDMI TX hardware, so actual panel/HDMI
-  modesetting and backlight control must be confirmed on a physical FML13V01.
-  The official DeepComputing 6.6.20 display kernel is still included as the
-  second entry in `extlinux.conf` as a known-good fallback.
+- **Verified on physical FML13V01 (v0.1.0-rc7):** DC8200 + Innosilicon HDMI TX
+  modeset and fb0 (`card0-HDMI-A-1 connected`, `starfivedrmfb`) work over the
+  USB-C expansion card given patches 0001-0004 (VOUT clock, DTS, non-strict
+  HPD pinctrl, `FOP_UNSIGNED_OFFSET` on the DRM fops) and 64 MB CMA. Internal
+  panel/backlight and the 6.6.20 fallback entry still need a serial console.

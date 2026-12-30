@@ -2,7 +2,7 @@
 
 Target hardware: **DeepComputing DC-ROMA RISC-V Mainboard** (`FML13V01`, Framework SKU `FRANHQ0001`) — **StarFive JH7110** quad-core SiFive U74 (`rv64gc`), 8 GB LPDDR4 RAM, microSD slot, eMMC, M.2 NVMe (PCIe), and Framework 13 expansion bays.
 
-> **Status:** Linux **6.18.71 LTS** `PREEMPT_RT` + forward-ported DC8200/HDMI display kernel (29 MiB `Image`, 35 KiB FML13V01 DTB, `rt-audit.sh` 127/127, peripherals 43/43), official DeepComputing **6.6.20** display fallback kernel (36 MiB `Image`), dual-kernel rootless SD image (484 MiB, built in 6 s), USB xHCI/HID/storage enumeration, first-boot SSH (SHA-512 hashed, forced password change, root refused), and framebuffer login banner are all verified in QEMU `virt`. **Nothing here has been booted on physical FML13V01 hardware yet** — see [`LATENCY.md`](LATENCY.md) and the hardware checklist below.
+> **Status:** Linux **6.18.71 LTS** `PREEMPT_RT` + forward-ported DC8200/HDMI display kernel (29 MiB `Image`, 35 KiB FML13V01 DTB, `rt-audit.sh` 132/132, peripherals 43/43), official DeepComputing **6.6.20** display fallback kernel (36 MiB `Image`), dual-kernel rootless SD image (640 MiB root, `--layout ubuntu`), USB xHCI/HID/storage enumeration, first-boot SSH (SHA-512 hashed, forced password change, root refused), and framebuffer login banner are verified in QEMU `virt`. **Booted and validated on physical FML13V01 hardware (v0.1.0-rc7):** HDMI display up (VOUT clock + non-strict HPD pinctrl + 64 MB CMA + `FOP_UNSIGNED_OFFSET`, patches 0001–0004), USB-Ethernet DHCP on boot, Komplete Audio 2 at 48 kHz/64x2 (2.67 ms, 0 xruns), 7.33 ms measured loopback latency, USB hotplug re-route, cyclictest 10–13 µs avg (max 61–64 µs), kiosk flavor (DeMoD TERMINUS UI on SDL2-KMSDRM + Mesa softpipe). See [`LATENCY.md`](LATENCY.md), the results table in [`HARDWARE-TEST-PROMPT.md`](HARDWARE-TEST-PROMPT.md), and `AGENTS.md`.
 
 ---
 
@@ -124,6 +124,6 @@ sudo dd if=monarchy-fml13v01.img of=/dev/sdX bs=4M status=progress conv=fsync
 
 [`HARDWARE-TEST-PROMPT.md`](HARDWARE-TEST-PROMPT.md) is a self-contained,
 context-loaded prompt for an assistant helping the owner test the released
-`v0.1.0-rc1` SD image on a physical FML13V01: download and signature checks,
+`v0.1.0-rc7` SD image on a physical FML13V01: download and signature checks,
 flashing, serial console, boot menu, display/HDMI, USB, SSH, firewall and
 judge checks, `cyclictest`, and a results table.
