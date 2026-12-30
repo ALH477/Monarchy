@@ -1,0 +1,31 @@
+From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001
+From: ALH477 <146795551+ALH477@users.noreply.github.com>
+Date: Tue, 30 Dec 2026 00:10:00 -0800
+Subject: [PATCH 3/3] pinctrl: starfive: jh7110: restore vendor non-strict pinmux
+
+The vendor Linux 6.6.20 pinctrl-starfive-jh7110 driver (from which the
+FML13V01 DC8200/HDMI enablement is forward-ported) does not set
+pinmux_ops.strict.  Mainline 6.18 added .strict = true, which makes the
+pinctrl core reject the intentional dual claim on GPIO15 in the HDMI
+bind path: the device core claims the pin for the "default" pinctrl
+state (owner 29590000.hdmi), then inno_hdmi_bind() does
+devm_gpiod_get(dev, "hpd") which tries to GPIO-claim the same pin from
+13040000.pinctrl:15 -> -EBUSY/EINVAL, so the HDMI bridge never binds and
+the display stays dark.
+
+Dropping .strict restores the vendor semantics required by the
+DeepComputing FML13V01 HDMI HPD wiring (hpd-gpio + hpd-pins pinmux).
+
+---
+--- a/drivers/pinctrl/starfive/pinctrl-starfive-jh7110.c
++++ b/drivers/pinctrl/starfive/pinctrl-starfive-jh7110.c
+@@ -325,7 +325,6 @@
+ 	.get_function_name   = pinmux_generic_get_function_name,
+ 	.get_function_groups = pinmux_generic_get_function_groups,
+ 	.set_mux	     = jh7110_set_mux,
+-	.strict		     = true,
+ };
+ 
+ static const u8 jh7110_drive_strength_mA[4] = { 2, 4, 8, 12 };
+-- 
+2.47.3
