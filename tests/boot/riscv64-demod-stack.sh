@@ -41,8 +41,13 @@ fi
 
 echo "== 1. Building host + static riscv64 judges (all 12) =="
 for d in tools/monarchy-confcheck tools/monarchy-fwcheck tools/monarchy-judges; do
-  make -C "$REPO_ROOT/$d" build-from-c riscv64 >/dev/null
+  make -C "$REPO_ROOT/$d" build-from-c >/dev/null
 done
+if [ -z "${MONARCHY_TEST_IMAGE:-}" ]; then
+  for d in tools/monarchy-confcheck tools/monarchy-fwcheck tools/monarchy-judges; do
+    make -C "$REPO_ROOT/$d" build-from-c riscv64 >/dev/null
+  done
+fi
 
 echo "== 2. Building tiny static riscv64 AF_UNIX JSON-lines test client (uds-ctl) =="
 cat > "$WORK/uds-ctl.c" <<'CEOF'
@@ -293,8 +298,11 @@ EOF
 chmod 0755 "$WORK/stack-rc.local"
 
 # Inject stack-rc.local, uds-ctl, and VM-only audio.conf into root ext4 (partition 2) rootlessly
-P2_START="$(sfdisk -J "$IMG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["partitiontable"]["partitions"][1]["start"])')"
-P2_SIZE="$(sfdisk -J "$IMG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["partitiontable"]["partitions"][1]["size"])')"
+ROOT_LINE="$(sfdisk -d "$IMG" | grep 'name="root"')"
+P2_START="$(printf '%s\n' "$ROOT_LINE" | sed -E 's/.*start=[[:space:]]*([0-9]+).*/\1/')"
+P2_SIZE="$(printf '%s\n' "$ROOT_LINE" | sed -E 's/.*size=[[:space:]]*([0-9]+).*/\1/')"
+ROOT_UUID="$(printf '%s\n' "$ROOT_LINE" | grep -oE 'uuid=[0-9A-Fa-f-]+' | cut -d= -f2)"
+ROOT_ARG="root=/dev/vda2"; [ -n "$ROOT_UUID" ] && ROOT_ARG="root=PARTUUID=$ROOT_UUID"
 dd if="$IMG" of="$WORK/root.ext4" bs=512 skip="$P2_START" count="$P2_SIZE" status=none
 debugfs -w -R "rm /etc/rc.d/rc.local" "$WORK/root.ext4" >/dev/null 2>&1 || true
 debugfs -w -R "write $WORK/stack-rc.local /etc/rc.d/rc.local" "$WORK/root.ext4" >/dev/null 2>&1
@@ -312,7 +320,7 @@ echo "== 5. Booting QEMU riscv64 with qemu-xhci + usb-audio + full DeMoD stack =
 timeout 150 "$QEMU_BIN" \
   -M virt -smp 4 -m 1024 -nographic \
   -kernel "$WORK/Image" \
-  -append "console=ttyS0,115200n8 root=/dev/vda2 rw isolcpus=2-3 nohz_full=2-3 rcu_nocbs=2-3" \
+  -append "console=ttyS0,115200n8 $ROOT_ARG rw isolcpus=2-3 nohz_full=2-3 rcu_nocbs=2-3" \
   -drive "file=$IMG,format=raw,if=virtio" \
   -audiodev none,id=snd0 \
   -device qemu-xhci \

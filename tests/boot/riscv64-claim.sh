@@ -37,8 +37,13 @@ cp "$KERNEL" "$WORK/Image"
 
 echo '== 1. Building x86-64 (host) and static riscv64 (target) judges =='
 for d in tools/monarchy-confcheck tools/monarchy-fwcheck tools/monarchy-judges; do
-  make -C "$REPO_ROOT/$d" build-from-c riscv64 >/dev/null
+  make -C "$REPO_ROOT/$d" build-from-c >/dev/null
 done
+if [ -z "${MONARCHY_TEST_IMAGE:-}" ]; then
+  for d in tools/monarchy-confcheck tools/monarchy-fwcheck tools/monarchy-judges; do
+    make -C "$REPO_ROOT/$d" build-from-c riscv64 >/dev/null
+  done
+fi
 
 echo '== 2. Proving build-time extlinux.conf cmdline rejection =='
 cat > "$WORK/bad-extlinux.conf" <<'EOF'
@@ -202,14 +207,20 @@ sync
 poweroff -f
 EOF
 
-# Extract rootfs partition (p2), inject claim-rc.local into /etc/rc.d/rc.local via debugfs, write back
-PART2_OFF=$(sfdisk -J "$IMG" | grep -A3 '"node":.*2"' | grep '"start"' | head -n1 | tr -dc "0-9")
-PART2_SZ=$(sfdisk -J "$IMG" | grep -A4 '"node":.*2"' | grep '"size"' | head -n1 | tr -dc "0-9")
-dd if="$IMG" of="$WORK/root.ext4" bs=512 skip="$PART2_OFF" count="$PART2_SZ" status=none
+# Extract the rootfs partition (by GPT name "root"), inject claim-rc.local into
+# /etc/rc.d/rc.local via debugfs, write back. Supports 2- and 4-partition layouts.
+ROOT_LINE="$(sfdisk -d "$IMG" | grep 'name="root"')"
+ROOT_OFF="$(printf '%s\n' "$ROOT_LINE" | sed -E 's/.*start=[[:space:]]*([0-9]+).*/\1/')"
+ROOT_SZ="$(printf '%s\n' "$ROOT_LINE" | sed -E 's/.*size=[[:space:]]*([0-9]+).*/\1/')"
+ROOT_UUID="$(printf '%s\n' "$ROOT_LINE" | grep -oE 'uuid=[0-9A-Fa-f-]+' | cut -d= -f2)"
+[ -n "$ROOT_OFF" ] && [ -n "$ROOT_SZ" ] || { echo "riscv64-claim.sh: root partition not found in $IMG" >&2; exit 1; }
+ROOT_ARG="root=/dev/vda2"
+if [ -n "$ROOT_UUID" ]; then ROOT_ARG="root=PARTUUID=$ROOT_UUID"; fi
+dd if="$IMG" of="$WORK/root.ext4" bs=512 skip="$ROOT_OFF" count="$ROOT_SZ" status=none
 debugfs -w "$WORK/root.ext4" -R "rm /etc/rc.d/rc.local" >/dev/null 2>&1 || true
 debugfs -w "$WORK/root.ext4" -R "write $WORK/claim-rc.local /etc/rc.d/rc.local" >/dev/null 2>&1
 debugfs -w "$WORK/root.ext4" -R "set_inode_field /etc/rc.d/rc.local mode 0100755" >/dev/null 2>&1
-dd if="$WORK/root.ext4" of="$IMG" bs=512 seek="$PART2_OFF" count="$PART2_SZ" conv=notrunc status=none
+dd if="$WORK/root.ext4" of="$IMG" bs=512 seek="$ROOT_OFF" count="$ROOT_SZ" conv=notrunc status=none
 
 echo '== 4. Booting riscv64 PREEMPT_RT VM in QEMU (-M virt, 4 vCPUs) =='
 timeout 120 "$QEMU_BIN" \
@@ -219,7 +230,7 @@ timeout 120 "$QEMU_BIN" \
   -device virtio-blk-device,drive=hd0 \
   -netdev user,id=net0 \
   -device virtio-net-device,netdev=net0 \
-  -append "console=ttyS0,115200n8 earlycon=sbi root=/dev/vda2 rootwait rw isolcpus=domain,managed_irq,2,3 nohz_full=2,3 rcu_nocbs=2,3 rcu_nocb_poll irqaffinity=0,1 skew_tick=1 nowatchdog" \
+  -append "console=ttyS0,115200n8 earlycon=sbi $ROOT_ARG rootwait rw isolcpus=domain,managed_irq,2,3 nohz_full=2,3 rcu_nocbs=2,3 rcu_nocb_poll irqaffinity=0,1 skew_tick=1 nowatchdog" \
   > "$LOG_OUT" 2>&1 || true
 
 echo "== 5. Serial log verification ($LOG_OUT) =="

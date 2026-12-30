@@ -32,7 +32,7 @@ qemu-system-riscv64 -M virt -smp 4 -m 1G -nographic -no-reboot \
   -device virtio-blk-device,drive=hd0 \
   -netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$PORT"-:22 \
   -device virtio-net-device,netdev=net0 \
-  -append 'console=ttyS0,115200n8 earlycon=sbi root=/dev/vda2 rootwait rw' \
+  -append 'console=ttyS0,115200n8 earlycon=sbi root=PARTUUID=6d696e69-7374-7261-6379-4f53726f6f74 rootwait rw' \
   > "$LOG" 2>&1 &
 QPID=$!
 
@@ -196,7 +196,7 @@ qemu-system-riscv64 -M virt -smp 4 -m 1G -nographic -no-reboot \
   -device virtio-blk-device,drive=hd0 \
   -netdev user,id=net0,hostfwd=tcp:127.0.0.1:"$PORT"-:22 \
   -device virtio-net-device,netdev=net0 \
-  -append 'console=ttyS0,115200n8 earlycon=sbi root=/dev/vda2 rootwait rw' \
+  -append 'console=ttyS0,115200n8 earlycon=sbi root=PARTUUID=6d696e69-7374-7261-6379-4f53726f6f74 rootwait rw' \
   > "$WORK/qemu-reboot.log" 2>&1 &
 QPID=$!
 trap cleanup EXIT INT TERM

@@ -645,6 +645,17 @@ if [ -f "${ROOTFS}/etc/login.defs" ]; then
     printf '\nENCRYPT_METHOD SHA512\n' >> "${ROOTFS}/etc/login.defs"
   fi
 fi
+# In --rootfs mode the SSH account is owned by the caller's rootfs, but when
+# --ssh-password is given explicitly we still apply it (expired at first login,
+# SHA-512) so image builds from a prepared rootfs match --minimal-rootfs output.
+if [ "$MINIMAL_ROOTFS" != "yes" ] && [ "$SSH_ENABLE" = "yes" ] && [ "$SSH_PASSWORD_SET" = "yes" ]; then
+  _pw_hash="$(hash_password "$SSH_PASSWORD")"
+  if [ -r "${ROOTFS}/etc/shadow" ] && awk -F: '$1=="monarch"{found=1} END{exit !found}' "${ROOTFS}/etc/shadow"; then
+    _new_shadow="$(awk -F: -v h="$_pw_hash" 'BEGIN{OFS=":"} $1=="monarch"{$2=h; $3=0} {print}' "${ROOTFS}/etc/shadow")"
+    printf '%s\n' "$_new_shadow" > "${ROOTFS}/etc/shadow"
+    chmod 0640 "${ROOTFS}/etc/shadow"
+  fi
+fi
 # Assert the shipped monarch password is SHA-512 so PAM can always verify it.
 if [ -r "${ROOTFS}/etc/shadow" ]; then
   _mh="$(awk -F: '$1=="monarch"{print $2; exit}' "${ROOTFS}/etc/shadow")"
