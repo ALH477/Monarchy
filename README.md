@@ -29,6 +29,7 @@ primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
 - **Generated catalog of rejected cases (12 judges, 143 tests):** [`docs/JUDGES.md`](docs/JUDGES.md)
 - **RISC-V 64-bit `PREEMPT_RT` boot proof (PASS=14 FAIL=0):** [`tests/boot/evidence/riscv64-claim.log`](tests/boot/evidence/riscv64-claim.log)
 - **Real Slackware64 15.0 x86-64 boot proof (PASS=9 FAIL=0):** [`tests/boot/evidence/slackware64-15.0-claim.log`](tests/boot/evidence/slackware64-15.0-claim.log)
+- **Physical FML13V01 hardware validation (v0.1.0-rc7):** `riscv64-hardware-validation.log` release asset (display, USB-Ethernet, audio, loopback, hotplug, cyclictest); agent workflow in [`AGENTS.md`](AGENTS.md)
 
 ## Get Monarchy
 
@@ -58,7 +59,7 @@ cyclictest 10-13 us average (max 61-64 us) idle and under load. See the
 ```sh
 gh release download v0.1.0-rc7 -R ALH477/Monarchy \
   -p 'monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz' -p SHA256SUMS -p GPG-KEY
-gpg --import GPG-KEY && gpg --verify SHA256SUMS.asc SHA256SUMS
+# rc7 SHA256SUMS is not yet signed (SHA256SUMS.asc pending); verify checksums:
 sha256sum -c SHA256SUMS --ignore-missing
 xz -dc monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync   # check sdX first!
 # optional kiosk flavor (DeMoD TERMINUS UI on the DRM framebuffer, no X):
@@ -92,6 +93,11 @@ and static judges (see [installer/README.md](installer/README.md)).
 ## Repository layout
 
 ```
+AGENTS.md                               Agent operating standard: golden path, guardrails, release gate
+docs/agents/bringup-runbook.md          Full FML13V01 bring-up runbook (kernel/image/flash/test/release)
+docs/agents/flash-and-verify.sh         Idempotent SD flash + read-back verification helper
+docs/agents/gc-roots.sh                 Recreate/verify the permanent Nix GC roots for builds
+docs/agents/release-notes-template.md   Release note skeleton
 docs/HANDBOOK.md                         New-user guide (start here) with a hacker appendix
 docs/ARCHITECTURE.md                     System architecture overview
 docs/ROADMAP.md                          What is built, what awaits Slackware VM testing, what is next
@@ -340,6 +346,11 @@ gpg --import GPG-KEY
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 ```
+
+> **Note (v0.1.0-rc7):** `SHA256SUMS.asc` is not attached yet; the release is
+> published with an unsigned `SHA256SUMS` (to be signed within a week). Until
+> then run only `sha256sum -c SHA256SUMS`. Never install a `SHA256SUMS` whose
+> signature you have not verified once `.asc` is available.
 
 `gpg --verify` must report a **Good signature** from
 `MonarchyOS Release Signing Key (ALH477/Monarchy)`, and the fingerprint it
