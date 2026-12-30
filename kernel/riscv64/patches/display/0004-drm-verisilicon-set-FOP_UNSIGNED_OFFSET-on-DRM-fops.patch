@@ -1,0 +1,24 @@
+From 2222222222222222222222222222222222222222 Mon Sep 17 00:00:00 2001
+From: ALH477 <146795551+ALH477@users.noreply.github.com>
+Date: Tue, 30 Dec 2026 04:45:00 -0800
+Subject: [PATCH 4/4] drm/verisilicon: set FOP_UNSIGNED_OFFSET on the DRM fops
+
+Linux 6.18 added a check in drm_open_helper() that the DRM file_operations
+carries FOP_UNSIGNED_OFFSET; without it every open() of /dev/dri/card0 fails
+with -EINVAL (and a kernel WARN), so userspace (SDL2 KMSDRM, Mesa) can never
+acquire the DRM device even though the dc8200/Inno HDMI pipeline binds and
+fb0 works. Set the flag on the verisilicon fops like the other DRM drivers.
+
+---
+--- a/drivers/gpu/drm/verisilicon/vs_drv.c
++++ b/drivers/gpu/drm/verisilicon/vs_drv.c
+@@ -68,6 +68,7 @@
+ 	.read			= drm_read,
+ 	.llseek			= noop_llseek,
+ 	.mmap			= drm_gem_mmap,
++	.fop_flags		= FOP_UNSIGNED_OFFSET,
+ };
+ #endif
+ 
+-- 
+2.47.3

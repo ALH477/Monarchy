@@ -1,3 +1,4 @@
 0001-drm-verisilicon-forward-port-FML13V01-DC8200-and-Inn.patch
 0002-riscv-dts-starfive-enable-DC8200-and-Innosilicon-HDM.patch
 0003-pinctrl-starfive-jh7110-restore-vendor-non-strict-pinmux.patch
+0004-drm-verisilicon-set-FOP_UNSIGNED_OFFSET-on-DRM-fops.patch
