@@ -90,6 +90,7 @@ fi
 
 log() {
   printf 'rc.audio: %s\n' "$*"
+  printf 'rc.audio: %s\n' "$*" >> /var/log/monarchy-audio.log 2>/dev/null || true
 }
 
 # --- Config validation (fail-closed) ----------------------------------------
@@ -606,9 +607,21 @@ start_audio_unlocked() {
 
   if command -v jack_wait >/dev/null 2>&1; then
     if ! run_as_audio_user "$_auser" "jack_wait -w -t 10" >/dev/null 2>&1; then
-      log "jackd failed to become ready on hw:${_card} (see ${JACK_LOG})"
+      log "jackd failed to become ready on hw:${_card}; retrying once at 128x2 (see ${JACK_LOG})"
       stop_audio_unlocked
-      return 1
+      _jack_cmd="jackd -R -P${AUDIO_JACK_PRIO} -d alsa ${_alsa_dev} -r ${_eff_rate} -p 128 -n 2"
+      if command -v taskset >/dev/null 2>&1 && taskset -c "$AUDIO_JACK_CPUS" true 2>/dev/null; then
+        _jack_cmd="taskset -c ${AUDIO_JACK_CPUS} ${_jack_cmd}"
+      fi
+      run_as_audio_user "$_auser" "${_jack_cmd} >'${JACK_LOG}' 2>&1 & echo \$! >'${PIDFILE}'"
+      printf '%s\n' "$_card" > "$CARDFILE"
+      if ! run_as_audio_user "$_auser" "jack_wait -w -t 10" >/dev/null 2>&1; then
+        log "jackd failed to become ready on hw:${_card} after retry (see ${JACK_LOG})"
+        stop_audio_unlocked
+        return 1
+      fi
+      AUDIO_PERIOD=128
+      AUDIO_NPERIODS=2
     fi
   else
     sleep 1

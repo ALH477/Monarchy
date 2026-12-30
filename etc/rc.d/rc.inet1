@@ -9,6 +9,9 @@ UDHCPC_SCRIPT="/usr/share/monarchy/udhcpc.script"
 
 DHCP_INTERFACES="eth* enx* enp* usb*"
 DHCP_TIMEOUT="8"
+# USB-Ethernet adapters on FML13V01 enumerate several seconds after rc.M has
+# already started; wait this long for a matching interface before giving up.
+DHCP_WAIT_NET_SECS="15"
 USB_GADGET_ETHER="no"
 USB_GADGET_IP="10.55.0.1"
 USB_GADGET_NETMASK="255.255.255.0"
@@ -101,29 +104,66 @@ EOF
   fi
 }
 
+iface_matches() {
+  _if="$1"
+  [ "$_if" = "lo" ] && return 1
+  [ "$_if" = "usb0" ] && [ "$USB_GADGET_ETHER" = "yes" ] && return 1
+  for _pat in $DHCP_INTERFACES; do
+    # shellcheck disable=SC2254
+    case "$_if" in $_pat) return 0 ;; esac
+  done
+  return 1
+}
+
+any_dhcp_iface() {
+  for _dev in /sys/class/net/*; do
+    [ -d "$_dev" ] || continue
+    iface_matches "$(basename "$_dev")" && return 0
+  done
+  return 1
+}
+
+dhcp_one() {
+  _if="$1"
+  [ -e "/sys/class/net/${_if}" ] || return 0
+  ip link set "$_if" up 2>/dev/null || ifconfig "$_if" up 2>/dev/null || true
+  echo "rc.inet1: requesting DHCP on ${_if}..."
+  if [ -x "$UDHCPC_SCRIPT" ]; then
+    udhcpc -i "$_if" -s "$UDHCPC_SCRIPT" -t 4 -T "${DHCP_TIMEOUT:-2}" -A 5 -b -p "/run/udhcpc.${_if}.pid" 2>/dev/null || true
+  else
+    udhcpc -i "$_if" -t 4 -T "${DHCP_TIMEOUT:-2}" -A 5 -b -p "/run/udhcpc.${_if}.pid" 2>/dev/null || true
+  fi
+}
+
 start_dhcp() {
   if ! command -v udhcpc >/dev/null 2>&1; then
     echo "rc.inet1: udhcpc not found; skipping DHCP"
     return 0
   fi
+  # Bounded wait for a USB-Ethernet interface to enumerate after boot.
+  _w=0
+  while ! any_dhcp_iface; do
+    [ "$_w" -ge "${DHCP_WAIT_NET_SECS:-15}" ] && break
+    sleep 1
+    _w=$((_w + 1))
+  done
   for devpath in /sys/class/net/*; do
     [ -d "$devpath" ] || continue
     iface="$(basename "$devpath")"
-    [ "$iface" = "lo" ] && continue
-    [ "$iface" = "usb0" ] && [ "$USB_GADGET_ETHER" = "yes" ] && continue
-    matched=no
-    for pat in $DHCP_INTERFACES; do
-      # shellcheck disable=SC2254
-      case "$iface" in $pat) matched=yes; break ;; esac
-    done
-    [ "$matched" = "yes" ] || continue
-    ip link set "$iface" up 2>/dev/null || ifconfig "$iface" up 2>/dev/null || true
-    echo "rc.inet1: requesting DHCP on ${iface}..."
-    if [ -x "$UDHCPC_SCRIPT" ]; then
-      udhcpc -i "$iface" -s "$UDHCPC_SCRIPT" -t 4 -T "${DHCP_TIMEOUT:-2}" -A 5 -b -p "/run/udhcpc.${iface}.pid" 2>/dev/null || true
-    else
-      udhcpc -i "$iface" -t 4 -T "${DHCP_TIMEOUT:-2}" -A 5 -b -p "/run/udhcpc.${iface}.pid" 2>/dev/null || true
-    fi
+    iface_matches "$iface" || continue
+    dhcp_one "$iface"
+  done
+}
+
+retry_dhcp() {
+  # Late hotplug: give a freshly-appeared interface a DHCP lease.
+  load_conf
+  for devpath in /sys/class/net/*; do
+    [ -d "$devpath" ] || continue
+    iface="$(basename "$devpath")"
+    iface_matches "$iface" || continue
+    ip -4 addr show dev "$iface" 2>/dev/null | grep -q 'inet ' && continue
+    dhcp_one "$iface"
   done
 }
 
@@ -153,6 +193,7 @@ case "${1:-start}" in
   start)   start ;;
   stop)    stop ;;
   restart) stop; start ;;
+  retry|hotplug) retry_dhcp ;;
   status)  ip -4 addr show 2>/dev/null || ifconfig ;;
-  *)       echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+  *)       echo "Usage: $0 {start|stop|restart|status|retry}" >&2; exit 2 ;;
 esac
