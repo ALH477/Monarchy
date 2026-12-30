@@ -1,0 +1,37 @@
+#!/bin/bash
+# Slackware build script for demod-terminus -- TERMINUS Lua UI data for demod-ui.
+# Architecture-independent (noarch) data package installed to
+# /usr/share/demod/terminus/, the path scripts/demod and demod-ui expect.
+# Build: DEMOD_SRC=/path/to/DeMoD ./demod-terminus.SlackBuild
+set -e
+
+PRGNAM=demod-terminus
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_monarchy}
+PKGTYPE=${PKGTYPE:-txz}
+ARCH=noarch
+DEMOD_SRC=${DEMOD_SRC:-/usr/local/src/DeMoD}
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+if [ ! -d "$DEMOD_SRC/apps/terminus" ]; then
+  echo "demod-terminus.SlackBuild: set DEMOD_SRC to a checkout of https://github.com/ALH477/DeMoD" >&2
+  exit 1
+fi
+
+rm -rf "$PKG" "$TMP/$PRGNAM-$VERSION"
+mkdir -p "$TMP" "$PKG/usr/share/demod/terminus" "$PKG/usr/doc/$PRGNAM-$VERSION" "$PKG/install" "$OUTPUT"
+cp -a "$DEMOD_SRC/apps/terminus/." "$TMP/$PRGNAM-$VERSION/"
+cd "$TMP/$PRGNAM-$VERSION"
+
+# Data-only: Lua shells, patch bundles and bundled Faust assets.
+cp -a . "$PKG/usr/share/demod/terminus/"
+cp "$CWD/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+cp "$CWD/slack-desc" "$PKG/install/slack-desc"
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"
