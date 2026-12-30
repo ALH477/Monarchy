@@ -602,30 +602,43 @@ start_audio_unlocked() {
     : > "$PIDFILE"
     chown "$_auser" "$JACK_LOG" "$PIDFILE" 2>/dev/null || true
   fi
-  run_as_audio_user "$_auser" "${_jack_cmd} >'${JACK_LOG}' 2>&1 & echo \$! >'${PIDFILE}'"
-  printf '%s\n' "$_card" > "$CARDFILE"
-
-  if command -v jack_wait >/dev/null 2>&1; then
-    if ! run_as_audio_user "$_auser" "jack_wait -w -t 10" >/dev/null 2>&1; then
-      log "jackd failed to become ready on hw:${_card}; retrying once at 128x2 (see ${JACK_LOG})"
-      stop_audio_unlocked
-      _jack_cmd="jackd -R -P${AUDIO_JACK_PRIO} -d alsa ${_alsa_dev} -r ${_eff_rate} -p 128 -n 2"
+  # Start jackd, then verify it actually stayed healthy: at boot the ALSA
+  # driver thread can die right after jack_wait succeeds ("Process error" /
+  # "Driver is not running" loop), which a single retry clears.
+  _attempt=1
+  while true; do
+    if [ "$_attempt" -eq 2 ]; then
+      _jack_cmd="jackd -R -P${AUDIO_JACK_PRIO} -d alsa ${_alsa_dev} -r ${_eff_rate} -p ${AUDIO_PERIOD} -n ${AUDIO_NPERIODS}"
       if command -v taskset >/dev/null 2>&1 && taskset -c "$AUDIO_JACK_CPUS" true 2>/dev/null; then
         _jack_cmd="taskset -c ${AUDIO_JACK_CPUS} ${_jack_cmd}"
       fi
-      run_as_audio_user "$_auser" "${_jack_cmd} >'${JACK_LOG}' 2>&1 & echo \$! >'${PIDFILE}'"
-      printf '%s\n' "$_card" > "$CARDFILE"
-      if ! run_as_audio_user "$_auser" "jack_wait -w -t 10" >/dev/null 2>&1; then
-        log "jackd failed to become ready on hw:${_card} after retry (see ${JACK_LOG})"
-        stop_audio_unlocked
-        return 1
-      fi
-      AUDIO_PERIOD=128
-      AUDIO_NPERIODS=2
     fi
-  else
+    run_as_audio_user "$_auser" "${_jack_cmd} >'${JACK_LOG}' 2>&1 & echo \$! >'${PIDFILE}'"
+    printf '%s\n' "$_card" > "$CARDFILE"
+    _ready=yes
+    if command -v jack_wait >/dev/null 2>&1; then
+      run_as_audio_user "$_auser" "jack_wait -w -t 10" >/dev/null 2>&1 || _ready=no
+      if [ "$_ready" = "yes" ]; then
+        sleep 1
+        if grep -qE 'Process error|Driver is not running' "$JACK_LOG" 2>/dev/null; then
+          _ready=no
+        fi
+      fi
+    else
+      sleep 1
+    fi
+    if [ "$_ready" = "yes" ]; then
+      break
+    fi
+    log "jackd unhealthy on hw:${_card} (attempt ${_attempt}, see ${JACK_LOG})"
+    stop_audio_unlocked
+    if [ "$_attempt" -ge 2 ]; then
+      log "jackd failed to become ready on hw:${_card} after retry (see ${JACK_LOG})"
+      return 1
+    fi
+    _attempt=2
     sleep 1
-  fi
+  done
 
   _demod_running="no"
   if pid_alive "$DEMOD_PIDFILE"; then

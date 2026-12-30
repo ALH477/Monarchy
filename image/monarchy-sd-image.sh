@@ -43,6 +43,7 @@ SSH_USER="monarch"
 SSH_PASSWORD="monarchy"
 SSH_PASSWORD_SET="no"
 X11_SESSION="openbox"
+KIOSK="no"
 STAGE_BINS=()
 PACKAGE_DIRS=()
 
@@ -73,6 +74,9 @@ Options:
   --root-mb <N>               ext4 root partition size in MiB (default: 64)
   --spl <file>                Optional U-Boot SPL (u-boot-spl.bin.normal.out)
   --uboot-itb <file>          Optional U-Boot FIT image (u-boot.itb)
+  --kiosk                     Boot straight into the DeMoD TERMINUS UI on the
+                              framebuffer (tty1 respawns /usr/bin/kiosk-start;
+                              hidden fallback to getty if DRM is unavailable).
   --layout <sdk|ubuntu>       SPL/U-Boot partition geometry (default: sdk).
                               ubuntu matches the DeepComputing Debian layout
                               (SPL @1MiB, FIT @2MiB 16MiB, no LBA-0 header).
@@ -105,6 +109,7 @@ while [ $# -gt 0 ]; do
     --spl)             SPL="${2:?--spl requires a file}"; shift 2 ;;
     --uboot-itb)       UBOOT_ITB="${2:?--uboot-itb requires a file}"; shift 2 ;;
     --layout)          SPL_LAYOUT="${2:?--layout requires sdk or ubuntu}"; shift 2 ;;
+    --kiosk)           KIOSK="yes"; shift ;;
     -h|--help)         usage; exit 0 ;;
     *)                 echo "monarchy-sd-image.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -574,14 +579,22 @@ fi
 # Package payloads may carry /etc/inittab; the image builder owns the final
 # boot table so a package cannot silently replace getty/login with a root shell.
 if [ -d "${ROOTFS}/etc" ]; then
-  cat > "${ROOTFS}/etc/inittab" <<'EOF'
-::sysinit:/etc/rc.d/rc.S
-::wait:/etc/rc.d/rc.M
-ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100
-tty1::respawn:/sbin/getty 38400 tty1
-::ctrlaltdel:/sbin/reboot
-::shutdown:/sbin/umount -a -r
-EOF
+  TTY1_RUN="/sbin/getty 38400 tty1"
+  if [ "$KIOSK" = "yes" ]; then TTY1_RUN="/usr/bin/kiosk-start"; fi
+  {
+    echo '::sysinit:/etc/rc.d/rc.S'
+    echo '::wait:/etc/rc.d/rc.M'
+    echo 'ttyS0::respawn:/sbin/getty -L ttyS0 115200 vt100'
+    echo "tty1::respawn:${TTY1_RUN}"
+    echo '::ctrlaltdel:/sbin/reboot'
+    echo '::shutdown:/sbin/umount -a -r'
+  } > "${ROOTFS}/etc/inittab"
+fi
+# Install the kiosk launcher whenever the rootfs has the kiosk flavor.
+if [ "$KIOSK" = "yes" ] && [ -f "${REPO_ROOT}/scripts/kiosk-start" ]; then
+  mkdir -p "${ROOTFS}/usr/bin"
+  cp "${REPO_ROOT}/scripts/kiosk-start" "${ROOTFS}/usr/bin/kiosk-start"
+  chmod 0755 "${ROOTFS}/usr/bin/kiosk-start"
 fi
 
 # Normalize modes for auth/config files staged rootlessly. Ownership is

@@ -1,0 +1,39 @@
+#!/bin/sh
+# /usr/bin/kiosk-start -- MonarchyOS DeMoD TERMINUS kiosk session on tty1.
+# Runs as root from inittab; drops to the kiosk user (monarch) and starts the
+# TERMINUS UI fullscreen on the DRM framebuffer via SDL2 KMSDRM.
+# Hidden fallback: if KMSDRM/DRM is unavailable, or the UI exits, fall back to
+# the normal getty login so the console is never lost.
+set -u
+
+KIOSK_USER="${MONARCHY_KIOSK_USER:-monarch}"
+KIOSK_UI="${MONARCHY_KIOSK_UI:-/usr/bin/demod}"
+HOME_LUA="${MONARCHY_KIOSK_HOME_LUA:-/usr/share/demod/terminus/home.lua}"
+
+[ -c /dev/dri/card0 ] || exec /sbin/getty 38400 tty1
+[ -f "$HOME_LUA" ] || exec /sbin/getty 38400 tty1
+
+uid="$(id -u "$KIOSK_USER" 2>/dev/null || true)"
+[ -n "$uid" ] || exec /sbin/getty 38400 tty1
+
+export XDG_RUNTIME_DIR="/run/user/$uid"
+export SDL_VIDEODRIVER=kmsdrm
+export SDL_AUDIODRIVER=dummy
+mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null || true
+chown "$KIOSK_USER" "$XDG_RUNTIME_DIR" 2>/dev/null || true
+chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+# make the active DRM node usable by the kiosk user (no video group in image)
+chmod 0666 /dev/dri/card0 2>/dev/null || true
+
+run_kiosk() {
+  if command -v su >/dev/null 2>&1; then
+    su -s /bin/sh "$KIOSK_USER" -c "exec $KIOSK_UI"
+  else
+    setpriv --reuid="$uid" --regid="$(id -g "$KIOSK_USER")" --clear-groups \
+      "$KIOSK_UI"
+  fi
+}
+
+# Run the UI; if it exits (crash/quit), fall through to a normal login.
+run_kiosk
+exec /sbin/getty 38400 tty1
