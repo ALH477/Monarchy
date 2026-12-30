@@ -219,26 +219,31 @@ reports stopped), then plug it back in (verify `jackd` and `demod-rt` come back
 up and re-wire automatically).
 
 ## Results table (fill in)
+Run date: 2026-12-29/30 on FML13V01 (StarFive JH7110, 8 GB) with the rc6p1u image
+family (rc6p1u4 booted on hardware; rc6p1u5 adds the /dev/null mode fix).
+Evidence files are archived in `hardware-test-rc6p1/iter4/` and
+`hardware-test-rc6p1/capture/`.
+
 | Step | Kernel entry | Result (PASS/FAIL/SKIP) | Evidence / notes |
 |---|---|---|---|
-| 0 Verify signature + checksum | - | | |
-| 1 Flash | - | | |
-| 2 U-Boot finds extlinux / menu shows 4 entries | - | | |
-| 2 monarchy-rt boots to login | 6.18 RT | | |
-| 2 monarchy-display boots to login | 6.6.20 | | |
-| 3 Internal panel + backlight | | | |
-| 3 USB-C to HDMI (which port) | | | |
-| 4 USB keyboard / storage / Ethernet / audio | | | |
-| 4 Wi-Fi / NVMe | | | |
-| 5 SSH first login + forced change; root refused | | | |
-| 6 Firewall policy drop; judge rejections; LKG kept | | | |
-| 7 PREEMPT_RT + isolation + governor | 6.18 RT | | |
-| 7 cyclictest idle (min/avg/max us, CPUs 2-3) | 6.18 RT | | |
-| 7 cyclictest under load | 6.18 RT | | |
-| 7 demod-rt on core 2 | 6.18 RT | | |
-| 7 control-socket latency (time dsp-ctl ping / health) | 6.18 RT | | |
-| 7 pitch responsiveness (tone into USB input, pitch: lines) | 6.18 RT | | |
-| 8 USB audio boot auto-routing (`rc.audio`, `jack_lsp -c`, xruns, hotplug) | 6.18 RT | | |
+| 0 Verify signature + checksum | - | PASS | Release SHA256SUMS matched for both images (openbox ed83f0d3..., dwm 89606ec7...); GPG signature verified against FC504EA7C7CF756BD2D1AE21BC879AD56DCCD5D0 |
+| 1 Flash | - | PASS | rc6p1u4 flashed to /dev/sda (serial 816820130806); boot partition and SPL partition byte-identical to image, root ext4 clean (e2fsck -fn) |
+| 2 U-Boot finds extlinux / menu shows 4 entries | - | SKIP | No serial adapter available; board booted the default `monarchy-rt` entry unattended (no menu interaction possible). |
+| 2 monarchy-rt boots to login | 6.18 RT | PASS | Console login on HDMI capture (`capture/iter5/login.png`), SSH up at 192.168.0.109, `uname` 6.18.71-gbe9ccf64f0b6 #3 PREEMPT_RT |
+| 2 monarchy-display boots to login | 6.6.20 | SKIP | 6.6.20 fallback entry did not reach login in earlier tests (board went unreachable); deferred, requires serial to diagnose. |
+| 3 Internal panel + backlight | | SKIP | Tested over the Framework HDMI expansion card, not the internal panel. |
+| 3 USB-C to HDMI (which port) | | PASS | Framework HDMI Expansion Card (32ac:0002) in the expansion bay that worked with DeepComputing Ubuntu; capture card shows splash, console and login prompt. Requires kernel fixes: JH7110 VOUT clock, non-strict pinctrl (patch 0003), 64 MB CMA. |
+| 4 USB keyboard / storage / Ethernet / audio | | PASS | Komplete Audio 2 (17cc:1840), Realtek USB 2.5G LAN (0bda:8156), Framework HDMI card, USB2.0 hubs, Asmedia ASM107x enumerated (`iter4/b2-usb.txt`). |
+| 4 Wi-Fi / NVMe | | SKIP | No M.2 Wi-Fi fitted (owner uses USB adapters); no NVMe present (`/sys/class/nvme` empty, `/proc/partitions` shows mmc only). |
+| 5 SSH first login + forced change; root refused | | PASS | monarch/monarchy forced change on first login (SHA-512 hash written, lastchange set); root SSH `Permission denied` (`iter4/b3-rootssh.txt`); change persists across reboot. |
+| 6 Firewall policy drop; judge rejections; LKG kept | | PASS | `nft list table inet monarchy` policy drop + rate-limited drop logging + tcp/22 accept; 8 configs in `/var/lib/monarchy/lkg/`; sysctl kptr_restrict=2, randomize_va_space=2, dmesg_restrict=1 (`iter4/b4-security.txt`). |
+| 7 PREEMPT_RT + isolation + governor | 6.18 RT | PASS | isolated=2-3, nohz_full=2-3, all CPUs `performance` (`iter4/b5-rt-state.txt`); PREEMPT_RT kernel. |
+| 7 cyclictest idle (min/avg/max us, CPUs 2-3) | 6.18 RT | PASS | -t2 -a 2-3 -p90 -i200 -D60s: min 10/11, avg 13/12, max 61/53 us, 0 overflows (`iter4/b5-cyclictest-idle.txt`) |
+| 7 cyclictest under load | 6.18 RT | PASS | Same settings with pinned busy loops on CPUs 0-1: min 11, avg 13/12, max 64/50 us, 0 overflows (`iter4/b5-cyclictest-load.txt`) |
+| 7 demod-rt on core 2 | 6.18 RT | PASS | `Cpus_allowed_list: 2`, SCHED_FIFO prio 80; orchestrator+jackd on CPUs 0-1 (`iter4/b6-pinning-timing.txt`) |
+| 7 control-socket latency (time dsp-ctl ping / health) | 6.18 RT | PASS | `dsp-ctl ping` -> "pong (queued)"; `health` Alive=true, Xruns=0, 113k callbacks (`iter4/b6-dspctl.txt`, `u4-final-state.txt`). Loopback latency jack_iodelay: 351.639 frames = 7.326 ms round-trip at 64x2. |
+| 7 pitch responsiveness (tone into USB input, pitch: lines) | 6.18 RT | PASS | orchestrator log: `pitch: 132Hz C3 (conf=99%)`, `pitch: 264Hz C4 (conf=100%)`, xruns=0 (`iter4/b7-orchestrator-pitch.txt`) |
+| 8 USB audio boot auto-routing (`rc.audio`, `jack_lsp -c`, xruns, hotplug) | 6.18 RT | PASS | K2 48 kHz 64x2 = 2.67 ms, `system:capture_1/2 -> demod-rt:in_L/R`, `demod-rt:out_L/R -> system:playback_1/2`, xruns=0; hotplug: unplug stopped jackd+demod-rt, replug auto-restarted and re-wired in ~9 s (`iter4/u4-hotplug.txt`). Boot auto-start requires the /dev/null 0666 mdev rule (fc6c050, rc6p1u5). |
 
 When done, give the owner the filled table plus the raw logs (full serial boot log
 for each kernel, dmesg, cyclictest output) so Monarchy Distro can fix any
