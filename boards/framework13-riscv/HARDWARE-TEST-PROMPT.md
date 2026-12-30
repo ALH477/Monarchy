@@ -218,6 +218,18 @@ Also test hotplug: unplug the USB interface (verify `/etc/rc.d/rc.audio status`
 reports stopped), then plug it back in (verify `jackd` and `demod-rt` come back
 up and re-wire automatically).
 
+## Known hardware quirks (FML13V01)
+
+- **ASM107x USB hub can miss a device at boot.** If a USB device that is
+  plugged in and powered does not appear in `lsusb`/`/proc/asound/cards`,
+  rebind the hub to force re-enumeration:
+  `doas sh -c 'echo 1-1:1.0 > /sys/bus/usb/drivers/hub/unbind; sleep 1; echo 1-1:1.0 > /sys/bus/usb/drivers/hub/bind'`
+  Then `doas /etc/rc.d/rc.audio start` (or let mdev -d hotplug handle it).
+- **6.6.20 fallback entry** needs a serial console to diagnose; leave
+  `default monarchy-rt`.
+- **U-Boot menu** is serial-only (no HDMI text); the board boots the default
+  entry unattended.
+
 ## Results table (fill in)
 Run date: 2026-12-29/30 on FML13V01 (StarFive JH7110, 8 GB) with the rc6p1u image
 family (rc6p1u4 booted on hardware; rc6p1u5 adds the /dev/null mode fix).

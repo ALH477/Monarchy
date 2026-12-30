@@ -32,8 +32,8 @@ primary target; x86-64 Slackware64 15.0 is our secondary reference platform.
 
 ## Get Monarchy
 
-The current release is **[`v0.1.0-rc6`](https://github.com/ALH477/Monarchy/releases/tag/v0.1.0-rc6)**
-(pre-release, signed), an SD-card image for the **Framework Laptop 13 DC-ROMA
+The current release is **[`v0.1.0-rc7`](https://github.com/ALH477/Monarchy/releases/tag/v0.1.0-rc7)**
+(pre-release, hardware-validated), an SD-card image for the **Framework Laptop 13 DC-ROMA
 RISC-V Mainboard (FML13V01, StarFive JH7110)**:
 
 - Linux 6.18.71 LTS `PREEMPT_RT` with forward-ported DC8200/HDMI display
@@ -46,17 +46,23 @@ RISC-V Mainboard (FML13V01, StarFive JH7110)**:
   (forced password change, no root login), and the shield boot splash.
 
 Every release is proven in QEMU against the exact published image (claim
-14/14, USB audio 8/8, full DeMoD stack 11/11, Slackware64 9/9) before it is
-signed. **It has not yet run on physical FML13V01 hardware**; the
-[hardware test prompt](boards/framework13-riscv/HARDWARE-TEST-PROMPT.md)
-walks through the first board run. Flash and verify:
+14/14, USB audio 8/8, full DeMoD stack 11/11, Slackware64 9/9). **v0.1.0-rc7
+has also run on physical FML13V01 silicon**: HDMI display up (DC8200/Inno HDMI
+with the JH7110 VOUT clock, non-strict HPD pinmux and 64 MB CMA), USB-Ethernet
+DHCP on boot, Komplete Audio 2 at 48 kHz / 64x2 (2.67 ms) with 0 xruns, live
+pitch detection, 7.33 ms measured loopback latency, USB hotplug re-route, and
+cyclictest 10-13 us average (max 61-64 us) idle and under load. See the
+`riscv64-hardware-validation.log` asset and
+[hardware test prompt](boards/framework13-riscv/HARDWARE-TEST-PROMPT.md). Flash and verify:
 
 ```sh
-gh release download v0.1.0-rc6 -R ALH477/Monarchy \
-  -p 'monarchy-v0.1.0-rc6-fml13v01-riscv64.img.xz' -p SHA256SUMS -p SHA256SUMS.asc -p GPG-KEY
+gh release download v0.1.0-rc7 -R ALH477/Monarchy \
+  -p 'monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz' -p SHA256SUMS -p GPG-KEY
 gpg --import GPG-KEY && gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
-xz -dc monarchy-v0.1.0-rc6-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync   # check sdX first!
+xz -dc monarchy-v0.1.0-rc7-fml13v01-riscv64.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync   # check sdX first!
+# optional kiosk flavor (DeMoD TERMINUS UI on the DRM framebuffer, no X):
+#   monarchy-v0.1.0-rc7-kiosk-fml13v01-riscv64.img.xz
 ```
 
 On x86-64, use the official Slackware64 15.0 DVD with the release's tagfiles
@@ -226,13 +232,13 @@ scripts/monarchy-sb-verify.sh /usr/sbo/repo/system/foo
 
 ## Status
 
-Pre-release (`v0.1.0-rc6`). Proven in emulation: the RISC-V image boots the
-6.18 `PREEMPT_RT` kernel, enforces all 12 judges fail-closed, routes USB audio
-and runs the full DeMoD stack; Monarchy applied to real Slackware64 15.0
-packages passes the same claim. **Next gate: the first physical FML13V01 run**
-(display/HDMI, USB, Wi-Fi, NVMe, and `cyclictest` latency on CPUs 2–3).
-Not yet available: a standalone x86-64 installer ISO and the X11 desktop in the
-RISC-V image. See [docs/ROADMAP.md](docs/ROADMAP.md).
+Pre-release (`v0.1.0-rc7`). Proven in emulation and on physical FML13V01
+hardware: the RISC-V image boots the 6.18 `PREEMPT_RT` kernel with HDMI
+display, enforces all 12 judges fail-closed, routes USB audio and runs the
+full DeMoD stack; Monarchy applied to real Slackware64 15.0 packages passes
+the same claim. The `kiosk` flavor boots straight into the DeMoD TERMINUS UI
+on the DRM framebuffer. Not yet available: a standalone x86-64 installer ISO
+and an X11 desktop in the RISC-V image. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Screenshots & wallpapers
 
