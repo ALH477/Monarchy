@@ -19,6 +19,10 @@ uid="$(id -u "$KIOSK_USER" 2>/dev/null || true)"
 export XDG_RUNTIME_DIR="/run/user/$uid"
 export SDL_VIDEODRIVER=kmsdrm
 export SDL_AUDIODRIVER=dummy
+# Mesa softpipe EGL/GLES over GBM (kiosk-gfx package)
+export GBM_BACKENDS_PATH="/opt/monarchy/demod-ui/lib/gbm"
+export LIBGL_ALWAYS_SOFTWARE=1
+export GALLIUM_DRIVER=softpipe
 mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null || true
 chown "$KIOSK_USER" "$XDG_RUNTIME_DIR" 2>/dev/null || true
 chmod 0700 "$XDG_RUNTIME_DIR" 2>/dev/null || true

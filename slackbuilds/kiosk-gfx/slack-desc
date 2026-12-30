@@ -1,0 +1,9 @@
+            |-----handy-ruler------------------------------------------------------|
+kiosk-gfx: kiosk-gfx (SDL2-KMSDRM + Mesa softpipe EGL runtime for DeMoD TERMINUS)
+kiosk-gfx:
+kiosk-gfx: SDL2 2.32.10 cross-built for riscv64 with the KMS/DRM video driver,
+kiosk-gfx: plus Mesa 26.1.3 EGL/GLES/GBM built with only the pure-C softpipe
+kiosk-gfx: gallium driver (no LLVM), libdrm and the dri_gbm backend. Gives
+kiosk-gfx: demod-ui fullscreen rendering on the DRM framebuffer without X11 or
+kiosk-gfx: Wayland.
+kiosk-gfx: Homepage: https://www.libsdl.org
